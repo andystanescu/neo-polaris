@@ -1,0 +1,291 @@
+.login {
+  --login-brand-padding: clamp(32px, 4.45vw, var(--polaris-spacing-6xl));
+  --login-brand-background:
+    linear-gradient(90deg,
+      color-mix(in srgb, var(--polaris-color-bg-nav) 65%, transparent),
+      color-mix(in srgb, var(--polaris-color-bg-nav) 18%, transparent)),
+    var(--polaris-color-bg-nav) url('./assets/login-compass-background.jpg') right bottom / cover no-repeat;
+  --login-version-line-height: 16px;
+  display: grid;
+  grid-template-columns: 40% minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-block-size: 100dvh;
+}
+
+.login-brand {
+  grid-area: 1 / 1 / 3 / 2;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: var(--polaris-spacing-4xl);
+  padding: var(--login-brand-padding);
+  padding-block-end: calc(var(--login-brand-padding) + var(--login-version-line-height));
+  border-inline-end: 1px solid var(--polaris-color-border-nav);
+  background: var(--login-brand-background);
+  color: var(--polaris-color-text-nav);
+}
+
+.login-wordmark {
+  display: flex;
+  align-items: center;
+  gap: var(--polaris-spacing-md);
+  padding: var(--polaris-spacing-md) var(--polaris-spacing-xl) var(--polaris-spacing-md) var(--polaris-spacing-lg);
+}
+
+.login-wordmark span, .login-wordmark strong { display: block; }
+.login-wordmark .polaris-compass { display: block; flex: 0 0 auto; }
+.login-wordmark strong {
+  color: var(--polaris-color-text-nav-active);
+  font: 700 20px/28px var(--polaris-font-heading);
+}
+.login-wordmark span, .login-brand-footer, .login-invitation { font-size: 12px; line-height: 16px; }
+
+.login-purpose { display: grid; align-self: center; gap: var(--polaris-spacing-lg); font-size: 16px; line-height: 24px; }
+.login-purpose p:first-child {
+  color: var(--polaris-color-text-nav-active);
+  font: 800 40px/48px var(--polaris-font-heading);
+  letter-spacing: -.02em;
+}
+.login-brand-footer {
+  grid-area: 2 / 1 / 3 / 2;
+  z-index: 1;
+  padding: 0 var(--login-brand-padding) var(--login-brand-padding);
+  color: var(--polaris-color-text-nav);
+  line-height: var(--login-version-line-height);
+}
+
+.login-area {
+  grid-area: 1 / 2 / 3 / 3;
+  display: grid;
+  place-items: center;
+  min-inline-size: 0;
+  padding: var(--polaris-spacing-2xl);
+}
+.login-area .login-card {
+  display: grid;
+  gap: var(--polaris-spacing-2xl);
+  inline-size: min(100%, 440px);
+  padding: var(--polaris-spacing-4xl);
+  background: var(--polaris-color-bg-surface);
+  border: 1px solid var(--polaris-color-border-subtle);
+  border-radius: var(--polaris-radius-xl);
+  box-shadow: var(--polaris-elevation-card);
+}
+
+.login-heading { display: grid; gap: var(--polaris-spacing-sm); }
+.login-heading h1 { font-size: 24px; font-weight: 700; line-height: 32px; letter-spacing: -.01em; }
+.login-heading p, .login-invitation, .login-recovery-status { color: var(--polaris-color-text-secondary); }
+.login-fields { display: grid; gap: var(--polaris-spacing-lg); }
+.login-fields .field { display: grid; gap: var(--polaris-spacing-xs); min-inline-size: 0; }
+.login-fields label { font-weight: 600; }
+.field > input, .field-accessory {
+  min-block-size: 44px;
+  border: 1px solid var(--polaris-color-border-control);
+  border-radius: var(--polaris-radius-md);
+  background: var(--polaris-color-bg-surface);
+  padding-inline: var(--polaris-spacing-md);
+}
+.field > input { inline-size: 100%; min-inline-size: 0; }
+.field-accessory { display: flex; align-items: center; padding-inline-end: var(--polaris-spacing-xs); }
+.field-accessory input { flex: 1; min-inline-size: 0; min-block-size: 42px; border: 0; padding: 0; background: transparent; outline: none; }
+.field-accessory:has(input:focus-visible), .field > input:focus-visible {
+  outline: 2px solid var(--polaris-color-border-focus); outline-offset: -2px;
+}
+.field > input[aria-invalid='true'], .field-accessory:has([aria-invalid='true']) {
+  outline: 2px solid var(--polaris-color-border-danger); outline-offset: -2px;
+}
+.field[data-disabled='true'], .field input:disabled, .login-recovery:disabled {
+  color: var(--polaris-color-text-disabled);
+  opacity: 1;
+}
+.field > input:disabled, .field-accessory:has(input:disabled) {
+  border-color: var(--polaris-color-border-subtle);
+  background: var(--polaris-color-bg-disabled);
+}
+.login-fields input::placeholder { color: var(--polaris-color-text-secondary); opacity: 1; }
+.login-fields input:disabled::placeholder { color: var(--polaris-color-text-disabled); }
+.field-reveal {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  block-size: 32px;
+  border: 0;
+  border-radius: var(--polaris-radius-full);
+  padding: 0;
+  background: transparent;
+}
+.form-icon {
+  display: block;
+  inline-size: 18px;
+  block-size: 18px;
+  flex: 0 0 auto;
+  background: currentColor;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+.form-icon-eye { mask-image: url('./assets/eye.svg'); }
+.form-icon-eye-off { mask-image: url('./assets/icon-eye-off.svg'); }
+.form-icon-alert { mask-image: url('./assets/icon-alert-triangle.svg'); }
+.field-reveal .form-icon { color: var(--polaris-color-text-secondary); }
+.field-reveal:hover:not(:disabled) { background: var(--polaris-color-bg-canvas); }
+.field-reveal:disabled { opacity: .55; }
+.field-error {
+  display: flex; align-items: flex-start; gap: var(--polaris-spacing-xs);
+  color: var(--polaris-color-text-danger); font-size: 12px; line-height: 16px;
+}
+.field-error .form-icon { inline-size: 14px; block-size: 14px; }
+.login-password-group { display: grid; gap: var(--polaris-spacing-xs); }
+.login-recovery {
+  justify-self: end;
+  min-block-size: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--polaris-color-text-link);
+  font-weight: 600;
+}
+.login-recovery:hover:not(:disabled) { text-decoration: underline; }
+.login-recovery-status { justify-self: end; font-size: 12px; line-height: 16px; }
+.login-submit {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--polaris-spacing-sm);
+  min-block-size: 52px;
+  border: 0;
+  border-radius: var(--polaris-radius-md);
+  padding-inline: var(--polaris-spacing-xl);
+  background: var(--polaris-color-bg-brand);
+  color: var(--polaris-color-text-on-brand);
+  font-size: 16px;
+  font-weight: 600;
+}
+.login-submit:hover:not(:disabled) { background: var(--polaris-color-bg-brand-hover); }
+.login-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--polaris-spacing-md);
+  padding: var(--polaris-spacing-md) var(--polaris-spacing-lg);
+  border-inline-start: 4px solid var(--polaris-color-border-danger);
+  border-radius: var(--polaris-radius-md);
+  background: var(--polaris-color-bg-danger-subtle);
+}
+.login-alert .form-icon { inline-size: 20px; block-size: 20px; color: var(--polaris-color-border-danger); }
+.login-alert strong { display: block; margin-block-end: 2px; font-weight: 600; }
+.login-alert p { font-size: 12px; line-height: 16px; }
+.login-spinner {
+  inline-size: 20px;
+  block-size: 20px;
+  border: 2px solid var(--polaris-color-text-on-brand);
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: login-spin .8s linear infinite;
+}
+@keyframes login-spin { to { transform: rotate(360deg); } }
+
+.polaris-compass {
+  --compass-orange: #f97316;
+  --compass-sand: var(--polaris-color-text-nav-active);
+}
+.polaris-compass-arc { stroke: var(--arc-ne, var(--compass-sand)); }
+.arc-ne { --arc-ne: var(--compass-orange); }
+.arc-se { --arc-se: var(--compass-orange); }
+.arc-sw { --arc-sw: var(--compass-orange); }
+.arc-nw { --arc-nw: var(--compass-orange); }
+
+.login[data-handoff='true'] .login-wordmark .polaris-compass { visibility: hidden; }
+.login-handoff {
+  --login-sweep-duration: 480ms;
+  --login-turn-duration: 1300ms;
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+}
+.login-handoff::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  inline-size: 100%;
+  background: var(--login-brand-background);
+  animation: login-panel-sweep var(--login-sweep-duration) cubic-bezier(.22, .74, .27, 1) both;
+}
+.login-handoff .polaris-compass {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  inline-size: 25vmin;
+  block-size: 25vmin;
+  transform: translate(-50%, -50%);
+  animation:
+    login-compass-expand var(--login-sweep-duration) cubic-bezier(.22, .74, .27, 1) both,
+    login-compass-dock 240ms ease-in-out var(--login-turn-duration) forwards;
+}
+.login-handoff .polaris-compass-needle {
+  transform-box: view-box;
+  transform-origin: center;
+  animation: login-needle-turn var(--login-turn-duration) ease-in-out both;
+}
+.login-handoff .polaris-compass-arc {
+  animation: login-beacon-travel var(--login-turn-duration) step-end both;
+}
+
+@keyframes login-panel-sweep { from { inline-size: 40%; } }
+@keyframes login-compass-expand {
+  from {
+    transform:
+      translate(calc(-50% + var(--login-compass-x, 0px)), calc(-50% + var(--login-compass-y, 0px)))
+      scale(var(--login-compass-scale, .16));
+  }
+}
+@keyframes login-needle-turn { from { transform: rotate(0turn); } to { transform: rotate(1turn); } }
+@keyframes login-compass-dock { to { inline-size: 40px; block-size: 40px; } }
+@keyframes login-beacon-travel {
+  0%, 100% { stroke: var(--arc-ne, var(--compass-sand)); }
+  20% { stroke: var(--arc-se, var(--compass-sand)); }
+  40% { stroke: var(--arc-sw, var(--compass-sand)); }
+  60% { stroke: var(--arc-nw, var(--compass-sand)); }
+  80% { stroke: var(--arc-ne, var(--compass-sand)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-spinner { animation: none; }
+  .login-handoff::before, .login-handoff .polaris-compass-arc, .login-handoff .polaris-compass-needle { animation: none; }
+  .login-handoff .polaris-compass {
+    inline-size: 40px;
+    block-size: 40px;
+    animation: login-compass-settle 120ms linear both;
+  }
+}
+@keyframes login-compass-settle { from { opacity: .7; } to { opacity: 1; } }
+
+@media (width < 1024px) {
+  .login { --login-brand-padding: clamp(12px, 2vw, var(--polaris-spacing-2xl)); }
+  .login-brand { gap: var(--polaris-spacing-2xl); }
+  .login-wordmark { gap: var(--polaris-spacing-sm); padding: 0; }
+  .login-wordmark .polaris-compass { inline-size: 32px; block-size: 32px; }
+  .login-purpose { gap: var(--polaris-spacing-sm); }
+}
+
+@media (width < 640px) {
+  .login {
+    --login-brand-padding: var(--polaris-spacing-2xl);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(3, auto);
+    align-content: start;
+    background: var(--login-brand-background);
+  }
+  .login-brand {
+    grid-area: 1 / 1;
+    grid-template-rows: auto auto;
+    border-inline-end: 0;
+    padding-block-end: var(--login-brand-padding);
+    background: transparent;
+  }
+  .login-wordmark .polaris-compass { inline-size: 40px; block-size: 40px; }
+  .login-handoff::before { animation: none; }
+  .login-area {
+    grid-area: 2 / 1;
+    padding: 0 var(--login-brand-padding) var(--login-brand-padding);
+  }
+  .login-area .login-card { padding: var(--polaris-spacing-2xl); }
+  .login-brand-footer { grid-area: 3 / 1; }
+}

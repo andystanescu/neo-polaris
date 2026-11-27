@@ -1,0 +1,76 @@
+:root {
+  color-scheme: light;
+  --polaris-color-bg-canvas: #fbf8f3;
+  --polaris-color-bg-surface: #fff;
+  --polaris-color-bg-brand: #f97316;
+  --polaris-color-bg-brand-hover: #fb923c;
+  --polaris-color-bg-disabled: #ebe4d8;
+  --polaris-color-bg-nav: #14213a;
+  --polaris-color-bg-danger-subtle: #fde2e1;
+  --polaris-color-text-primary: #14213a;
+  --polaris-color-text-secondary: #5b6880;
+  --polaris-color-text-nav: #c9d0dd;
+  --polaris-color-text-nav-active: #fbf8f3;
+  --polaris-color-text-on-brand: #0b1424;
+  --polaris-color-text-link: #1e7a90;
+  --polaris-color-text-disabled: #8e8473;
+  --polaris-color-text-danger: #a51d22;
+  --polaris-color-border-subtle: #ebe4d8;
+  --polaris-color-border-control: #7a879f;
+  --polaris-color-border-focus: #2b8ca3;
+  --polaris-color-border-nav: #2f3d57;
+  --polaris-color-border-danger: #c8282e;
+  --polaris-spacing-xs: 4px;
+  --polaris-spacing-sm: 8px;
+  --polaris-spacing-md: 12px;
+  --polaris-spacing-lg: 16px;
+  --polaris-spacing-xl: 20px;
+  --polaris-spacing-2xl: 24px;
+  --polaris-spacing-3xl: 32px;
+  --polaris-spacing-4xl: 40px;
+  --polaris-spacing-6xl: 64px;
+  --polaris-radius-md: 10px;
+  --polaris-radius-xl: 20px;
+  --polaris-radius-full: 999px;
+  --polaris-elevation-card: 0 1px 2px #0b14240f, 0 2px 6px #0b14240a;
+  --polaris-font-heading: Manrope, 'Segoe UI', system-ui, sans-serif;
+  background: var(--polaris-color-bg-canvas);
+  color: var(--polaris-color-text-primary);
+  font: 400 14px/20px Inter, 'Segoe UI', system-ui, sans-serif;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --polaris-color-bg-canvas: #0b1424;
+  --polaris-color-bg-surface: #14213a;
+  --polaris-color-bg-brand: #fb923c;
+  --polaris-color-bg-brand-hover: #fda968;
+  --polaris-color-bg-disabled: #1f2c45;
+  --polaris-color-bg-nav: #0b1424;
+  --polaris-color-bg-danger-subtle: #432126;
+  --polaris-color-text-primary: #fbf8f3;
+  --polaris-color-text-secondary: #a3aec2;
+  --polaris-color-text-link: #6dbbd0;
+  --polaris-color-text-disabled: #7a879f;
+  --polaris-color-text-danger: #ffadb0;
+  --polaris-color-border-subtle: #1f2c45;
+  --polaris-color-border-focus: #6dbbd0;
+  --polaris-color-border-nav: #1f2c45;
+  --polaris-color-border-danger: #ff8a8e;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, p { margin: 0; }
+h1 { font-family: var(--polaris-font-heading); }
+button, input { color: inherit; font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 2px solid var(--polaris-color-border-focus); outline-offset: 2px; }
+.sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

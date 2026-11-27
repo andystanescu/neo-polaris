@@ -1,0 +1,11 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="440" height="440" viewBox="0 0 440 440" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Decorative mark" opacity="0.08">
+<path id="Ring/North-east (Beacon)" d="M258.912 49.0874C292.707 52.6392 324.257 67.6876 348.285 91.7154C372.312 115.743 387.361 147.293 390.912 181.087" stroke-width="5" stroke-linecap="round" stroke="#F97316"/>
+<path id="Ring" d="M390.912 258.913C387.361 292.707 372.312 324.257 348.285 348.285C324.257 372.312 292.707 387.361 258.912 390.913" stroke-width="5" stroke-linecap="round" stroke="#FBF8F3"/>
+<path id="Ring_2" d="M181.088 390.913C147.293 387.361 115.743 372.312 91.7155 348.285C67.6877 324.257 52.6392 292.707 49.0875 258.913" stroke-width="5" stroke-linecap="round" stroke="#FBF8F3"/>
+<path id="Ring_3" d="M49.0875 181.087C52.6392 147.293 67.6877 115.743 91.7155 91.7154C115.743 67.6876 147.293 52.6392 181.088 49.0874" stroke-width="5" stroke-linecap="round" stroke="#FBF8F3"/>
+<path id="Needle/North (Beacon)" d="M316.25 123.75L251.625 251.625L188.375 188.375L316.25 123.75Z" fill="#F97316"/>
+<path id="Needle/South" d="M123.75 316.25L188.375 188.375L251.625 251.625L123.75 316.25Z" fill="#FBF8F3"/>
+<path id="Pivot" d="M220 237.875C229.872 237.875 237.875 229.872 237.875 220C237.875 210.128 229.872 202.125 220 202.125C210.128 202.125 202.125 210.128 202.125 220C202.125 229.872 210.128 237.875 220 237.875Z" fill="#14213A"/>
+</g>
+</svg>

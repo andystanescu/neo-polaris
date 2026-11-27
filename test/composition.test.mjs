@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { listRegionOptions, resolveComposition } from '../src/domain/composition.ts'
+import { listPropertyTokenOptions } from '../src/domain/project.ts'
+import { phaseOneEntries, phaseOneProject } from '../src/fixtures/phase-one.ts'
+
+test('resolves the Phase 1 composition with responsive arrangements and populated regions only', () => {
+  const layout = resolveComposition(phaseOneProject, phaseOneEntries.layout)
+  const [content] = layout.regions
+  const [pattern] = content.items
+  const [button] = pattern.regions[0].items
+
+  assert.equal(layout.kind, 'layout')
+  assert.equal(content.base.flow, 'column')
+  assert.deepEqual(content.responsive, [{ minWidthPx: 768, flow: 'row', alignment: 'center', gapPx: 24 }])
+  assert.equal(pattern.kind, 'pattern')
+  assert.deepEqual(pattern.regions.map(({ id }) => id), ['primary-action'])
+  assert.equal(button.kind, 'component')
+  assert.equal(button.version.id, phaseOneEntries.component.versionId)
+})
+
+test('uses edits to foundation tokens and attributes from the same snapshot throughout the composition', () => {
+  const draft = structuredClone(phaseOneProject)
+  draft.foundations.spacing['spacing.action'] = 20
+  draft.foundations.breakpoints['breakpoint.wide'] = 840
+  draft.versions[phaseOneEntries.component.versionId].properties.label.value = 'Continue'
+
+  const layout = resolveComposition(draft, phaseOneEntries.layout)
+  const [content] = layout.regions
+  const [action] = content.items[0].regions
+  const [button] = action.items
+
+  assert.equal(content.responsive[0].minWidthPx, 840)
+  assert.equal(action.responsive[0].minWidthPx, 840)
+  assert.equal(button.element.styles.padding, 20)
+  assert.equal(button.element.content, 'Continue')
+  assert.equal(phaseOneProject.foundations.spacing['spacing.action'], 16)
+})
+
+test('keeps the referenced component version when a newer version exists', () => {
+  const project = structuredClone(phaseOneProject)
+  project.versions['version-button-next'] = {
+    ...project.versions[phaseOneEntries.component.versionId],
+    id: 'version-button-next',
+    number: '2.0',
+  }
+
+  const pattern = resolveComposition(project, phaseOneEntries.pattern)
+  assert.equal(pattern.regions[0].items[0].version.id, phaseOneEntries.component.versionId)
+
+  delete project.versions[phaseOneEntries.component.versionId]
+  assert.throws(() => resolveComposition(project, phaseOneEntries.pattern), /Invalid component reference/)
+})
+
+test('rejects incompatible purposes and empty required regions', () => {
+  const project = structuredClone(phaseOneProject)
+  const button = project.versions[phaseOneEntries.component.versionId]
+  const pattern = project.versions[phaseOneEntries.pattern.versionId]
+  button.contract.purpose = 'input'
+  assert.throws(() => resolveComposition(project, phaseOneEntries.pattern), /cannot contain input component/)
+
+  pattern.regions[0].items = []
+  assert.throws(() => resolveComposition(project, phaseOneEntries.pattern), /requires 1–1 items/)
+})
+
+test('reports unresolved token bindings', () => {
+  const project = structuredClone(phaseOneProject)
+  delete project.foundations.colours['colour.action.fill']
+  assert.throws(() => resolveComposition(project, phaseOneEntries.layout), /Unknown foundation token "colour.action.fill"/)
+})
+
+test('reads eligible token options from the current foundations for each kind of entity', () => {
+  const project = structuredClone(phaseOneProject)
+  project.foundations.colours['colour.brand'] = '#245a72'
+  project.foundations.spacing['spacing.section'] = 36
+
+  const { component, pattern, layout } = phaseOneEntries
+  const brand = { token: 'colour.brand', value: '#245a72' }
+  assert.ok(listPropertyTokenOptions(project, component, 'fill').some(({ token }) => token === brand.token))
+  assert.ok(listPropertyTokenOptions(project, pattern, 'surface').some(({ value }) => value === brand.value))
+  assert.ok(listPropertyTokenOptions(project, layout, 'padding').some(({ token }) => token === 'spacing.section'))
+  assert.ok(!listPropertyTokenOptions(project, layout, 'padding').some(({ token }) => token === brand.token))
+})
+
+test('derives eligible components and patterns from the current project and region contracts', () => {
+  const project = structuredClone(phaseOneProject)
+  const { component, pattern, layout } = phaseOneEntries
+  const status = { entityId: 'component-status', versionId: 'version-status-initial', kind: 'component' }
+  project.entities[status.entityId] = { id: status.entityId, kind: status.kind, name: 'Status text' }
+  project.versions[status.versionId] = {
+    ...project.versions[component.versionId],
+    id: status.versionId,
+    entityId: status.entityId,
+    structure: { element: 'span', content: 'message', styles: {} },
+    properties: { message: { kind: 'text', value: 'Available' } },
+    contract: { purpose: 'status', intendedUse: 'Display availability.', behaviour: [], accessibility: [] },
+  }
+
+  assert.deepEqual(listRegionOptions(project, pattern, 'primary-action'), [component])
+  assert.deepEqual(listRegionOptions(project, layout, 'content'), [component, pattern])
+
+  const supportingRegion = project.versions[pattern.versionId].regions[1]
+  supportingRegion.accepts.purposes.push('status')
+  assert.deepEqual(listRegionOptions(project, pattern, 'supporting-action'), [component, status])
+
+  supportingRegion.items.push(status)
+  const composition = resolveComposition(project, layout)
+  const [resolvedPattern] = composition.regions[0].items
+  assert.deepEqual(resolvedPattern.regions[1].items[0].element, { element: 'span', content: 'Available', styles: {} })
+})

@@ -1,2 +1,56 @@
-# polaris
-A platform for convergence and reconciliation of a design system
+# Polaris by ConScept
+
+Polaris is a design-system builder and canonical reconciliation platform. This repository contains the Phase 1 scaffold and the local login preview.
+
+## Development
+
+Use Node.js 24 or later.
+
+```sh
+npm ci
+npm run typecheck
+npm test
+```
+
+The React, TypeScript and Vite versions match the earlier Polaris prototype.
+
+Run `npm run preview` and open [localhost:5173](http://localhost:5173/) for the login preview. Use `?theme=light` or `?theme=dark` to select a theme. The preview uses local simulation. Use `navigator@example.com` and `polaris-preview` for a successful submission. Any other full email and non-empty password trigger the wrong-credentials state.
+
+The Phase 1 sample is available at [localhost:5173/phase-one.json](http://localhost:5173/phase-one.json), including available tokens, eligible region contents and the resolved composition.
+
+## Platform version
+
+The login footer displays the platform version as `x.y.z.abcd`.
+
+| Part | Value |
+| --- | --- |
+| `x` | Major release. Starts at `0` until Polaris is ready to launch. |
+| `y` | Number of completed features. Record each completed feature once in `completedFeatures` in `vite.config.mjs`. Foundations → Colours is one feature. |
+| `z` | Phase version. Set to `1` throughout Phase 1. |
+| `abcd` | Number of Git commits reachable from the checked-out `HEAD`, padded to at least four digits. |
+
+Vite reads the version when a build or preview starts. Restart the preview after committing changes to see the updated count. Use a checkout with full Git history. The npm package version, project schema version and design-system item versions are maintained separately.
+
+## Phase 1 structure
+
+| Module | Responsibility |
+| --- | --- |
+| `src/domain/foundations.ts` | Shared colour, spacing, radius and breakpoint tokens and property bindings. |
+| `src/domain/project.ts` | Project records, stable entity and version references, design contracts and token options for each property. |
+| `src/domain/composition.ts` | Lists eligible region contents and resolves the same composition tree for preview and export. |
+| `src/fixtures/phase-one.ts` | Example records for Button, Call to action and Landing section, with an empty optional action region. |
+| `src/export/react-export.ts` | Defines the React export input and output, including the entry file, source and styles, and React peer dependency. |
+
+The platform shell defines the overall page structure. Section contents and authoring choices come from the current project snapshot.
+
+| Section | Authoring data and available choices |
+| --- | --- |
+| Components | The component record supplies its predefined structure and editable properties. Foundations supply the eligible tokens for each property. |
+| Patterns | The pattern record supplies its properties and regions. Foundations supply tokens and responsive breakpoints. Component records supply candidates that meet each region's purpose and eligibility rules. |
+| Layouts | The layout record supplies its properties and regions. Foundations supply tokens and responsive breakpoints. Component and pattern records supply eligible candidates. |
+
+The fixture's names, labels, primitive structure and region contents are project data. The resolver reads the records and produces a tree a renderer can consume without an implementation keyed to each library item. A preview will resolve the draft snapshot. A manual export will resolve the snapshot selected by the Navigator. Both use the same eligibility rules, token values and responsive arrangements. Empty optional regions are omitted from the resolved tree. Invalid references, incompatible region contents and missing tokens surface explicit errors.
+
+The Phase 1 fixture is in memory. Separate entity and version IDs preserve explicit dependency relationships as the save, recovery and publication workflows are added. The contracts hold purpose, intended use, behaviour and accessibility requirements for each version. Rendering and React source generation will use the resolved tree. The consuming application supplies its action callback and owns the business logic.
+
+The Phase 1 implementation is complete when supported edits reach component, pattern and layout previews, responsive rules and empty-region handling agree across previews and export, and the generated composition runs in a separate React project.
