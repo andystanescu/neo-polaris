@@ -261,6 +261,7 @@ export function UserMenu({ navigator, onboarding = false, hasUnsavedChanges = fa
         {dialog === 'notifications' && <p>Notifications are unavailable in the local preview.</p>}
         {dialog === 'shortcuts' && <dl>
           <dt>Open keyboard shortcuts</dt><dd><kbd>?</kbd></dd>
+          <dt>Search the workspace</dt><dd><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd></dd>
           <dt>Move between menu items</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd>
           <dt>Open Appearance</dt><dd><kbd>→</kbd></dd>
           <dt>Close a menu</dt><dd><kbd>Esc</kbd></dd>

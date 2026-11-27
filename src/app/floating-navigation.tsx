@@ -6,7 +6,7 @@ import chevron from './assets/icon-chevron-down.svg'
 export type NavigationItem = { id: string; label: string; icon: string }
 
 function Brand() {
-  return <><PolarisCompass width={28} height={28} /><span>Polaris</span></>
+  return <><PolarisCompass width={28} height={28} /><span className="polaris-island-label">Polaris</span></>
 }
 
 export function PolarisIsland() {

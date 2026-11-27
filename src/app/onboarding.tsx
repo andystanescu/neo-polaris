@@ -4,6 +4,8 @@ import { TextInput } from './form-fields.tsx'
 import { FloatingNavigation, PolarisIsland } from './floating-navigation.tsx'
 import { Stepper } from './stepper.tsx'
 import { UserMenu } from './user-menu.tsx'
+import { WorkspaceSearch } from './workspace-search.tsx'
+import type { SearchEntry } from './search-index.ts'
 import type { NavigatorProfile } from './user-menu.tsx'
 import { ImportAreaRow } from './import-rows.tsx'
 import { ImportProgress } from './import-progress.tsx'
@@ -267,34 +269,46 @@ const workspaceAreas = [
 ]
 
 function workspaceLocation() {
-  const id = window.location.hash.slice(1)
-  return workspaceAreas.find(area => area.id === id) ?? homeArea
+  const [id, item] = window.location.hash.slice(1).split('/')
+  return { area: workspaceAreas.find(area => area.id === id) ?? homeArea, item }
 }
 
 export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnboarding, onSignOut }: {
   navigator: NavigatorProfile; workspace: WorkspaceDraft; workspaceSaved: boolean; replayOnboarding: boolean; onSignOut: () => void
 }) {
   const title = useRef<HTMLHeadingElement>(null)
-  const [area, setArea] = useState(workspaceLocation)
+  const [{ area, item }, setLocation] = useState(workspaceLocation)
+  const content = useRef<HTMLElement>(null)
   useEffect(() => {
     title.current?.focus()
-    function followHash() { setArea(workspaceLocation()) }
+    function followHash() { setLocation(workspaceLocation()) }
     window.addEventListener('hashchange', followHash)
     return () => window.removeEventListener('hashchange', followHash)
   }, [])
+  useEffect(() => {
+    const target = item && content.current?.querySelector<HTMLElement>(`[data-search-target="${CSS.escape(item)}"]`)
+    if (target) target.focus()
+  }, [area.id, item])
+  function navigate(id: string, entry?: SearchEntry) {
+    window.location.hash = entry ? `${id}/${encodeURIComponent(entry.id)}` : id
+    setLocation(workspaceLocation())
+    if (entry && area.id === id && item === encodeURIComponent(entry.id)) {
+      content.current?.querySelector<HTMLElement>(`[data-search-target="${CSS.escape(item)}"]`)?.focus()
+    }
+  }
   const tokens = Object.values(workspace.project.foundations).reduce((count, group) => count + Object.keys(group).length, 0)
   const entities = Object.values(workspace.project.entities).filter(entity => entity !== undefined)
   const visibleEntities = area.id === 'components' ? entities.filter(entity => entity.kind === 'component') : entities
   return <div className="onboarding workspace-shell">
     <header className="onboarding-header">
       <FloatingNavigation items={workspaceAreas} current={area.id} profile={navigator.name}
-        workspace={workspace.madeBy ? workspace.name + ' by ' + workspace.madeBy : workspace.name} onNavigate={id => {
-        window.location.hash = id
-        setArea(workspaceLocation())
-      }} />
-      <UserMenu navigator={navigator} onSignOut={onSignOut} hasUnsavedChanges={!workspaceSaved} />
+        workspace={workspace.madeBy ? workspace.name + ' by ' + workspace.madeBy : workspace.name} onNavigate={navigate} />
+      <div className="workspace-global-actions">
+        <WorkspaceSearch project={workspace.project} workspaceName={workspace.name} onOpen={entry => navigate(entry.area, entry)} />
+        <UserMenu navigator={navigator} onSignOut={onSignOut} hasUnsavedChanges={!workspaceSaved} />
+      </div>
     </header>
-    <main className="onboarding-body" aria-labelledby="workspace-home">
+    <main className="onboarding-body" aria-labelledby="workspace-home" ref={content}>
       {!workspaceSaved && <p role="status">{replayOnboarding
         ? 'This workspace is for the onboarding replay. It is available until you refresh or sign out.'
         : 'This browser could not save the workspace. It remains available in this tab.'}</p>}
@@ -310,7 +324,8 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       {area.id === 'foundations' && areaKeys.map(key => <section className="onboarding-panel" key={key}>
         <h2>{foundationAreas[key]}</h2>
         {Object.keys(workspace.project.foundations[key]).length > 0 ? <dl className="workspace-tokens">
-          {Object.entries(workspace.project.foundations[key]).map(([token, value]) => <div key={token}>
+          {Object.entries(workspace.project.foundations[key]).map(([token, value]) => <div key={token}
+            className="workspace-search-target" data-search-target={encodeURIComponent(token)} tabIndex={-1}>
             <dt>{token}</dt><dd>{value}{typeof value === 'number' ? 'px' : ''}</dd>
           </div>)}
         </dl> : <p>No tokens yet.</p>}
@@ -318,7 +333,8 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       {(area.id === 'components' || area.id === 'library') && <section className="onboarding-panel">
         <h2>{area.id === 'components' ? 'Workspace components' : 'Workspace library'}</h2>
         {visibleEntities.length > 0 ? <ul className="onboarding-list">{visibleEntities.map(entity =>
-          <li className="import-task-row" key={entity.id}><strong>{entity.name}</strong><small>{entity.kind}</small></li>)}
+          <li className="import-task-row workspace-search-target" key={entity.id}
+            data-search-target={encodeURIComponent(entity.id)} tabIndex={-1}><strong>{entity.name}</strong><small>{entity.kind}</small></li>)}
         </ul> : <p>This workspace has no {area.id === 'components' ? 'components' : 'library items'} yet.</p>}
       </section>}
     </main>
