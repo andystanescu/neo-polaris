@@ -1,9 +1,12 @@
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Login } from './login.tsx'
 import { Onboarding, WorkspaceHome } from './onboarding.tsx'
-import type { NavigatorProfile, WorkspaceDraft } from './onboarding.tsx'
+import type { WorkspaceDraft } from './onboarding.tsx'
+import { initializeTheme } from './theme.ts'
+import { PolarisHelp } from './user-menu.tsx'
+import { previewNavigator, readSession, readWorkspace, saveWorkspace, sessionKey, writeSession } from './preview-session.ts'
 import './tokens.css'
 import './login.css'
 import './onboarding.css'
@@ -11,37 +14,73 @@ import './onboarding.css'
 const root = document.getElementById('root')
 if (!root) throw new Error('Polaris root element is missing')
 
-const preference = new URLSearchParams(window.location.search).get('theme')
-const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
-function applyTheme() {
-  document.documentElement.dataset.theme = preference === 'dark' || preference === 'light'
-    ? preference
-    : systemTheme.matches ? 'dark' : 'light'
-}
-applyTheme()
-systemTheme.addEventListener('change', applyTheme)
+initializeTheme()
 
-const previewNavigator: NavigatorProfile = { name: 'Navigator Admin' }
+const previewParams = new URLSearchParams(window.location.search)
+const replayOnboarding = previewParams.get('onboarding') === 'replay'
+
+function restoreWorkspace() {
+  return replayOnboarding ? undefined : readWorkspace()
+}
 
 function App() {
-  const [navigator, setNavigator] = useState<NavigatorProfile>()
-  const [workspace, setWorkspace] = useState<WorkspaceDraft>()
+  const [signedIn, setSignedIn] = useState(readSession)
+  const [workspace, setWorkspace] = useState(() => signedIn ? restoreWorkspace() : undefined)
+  const [signedOut, setSignedOut] = useState(false)
+  const [workspaceSaved, setWorkspaceSaved] = useState(true)
 
-  function openOnboarding() {
+  useEffect(() => {
+    function syncSession(event: StorageEvent) {
+      if (event.key !== sessionKey && event.key !== null) return
+      if (readSession()) {
+        setWorkspace(restoreWorkspace())
+        setWorkspaceSaved(true)
+        setSignedOut(false)
+        setSignedIn(true)
+      } else {
+        setSignedIn(false)
+        setSignedOut(true)
+        setWorkspace(undefined)
+      }
+    }
+    window.addEventListener('storage', syncSession)
+    return () => window.removeEventListener('storage', syncSession)
+  }, [])
+
+  function signIn() {
+    function restoreSession() {
+      setWorkspace(restoreWorkspace())
+      setWorkspaceSaved(true)
+      setSignedOut(false)
+      setSignedIn(true)
+      window.scrollTo(0, 0)
+    }
+    writeSession(true)
     if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setNavigator(previewNavigator)
+      restoreSession()
       return
     }
     // Commit the destination before the browser captures its real header position.
-    document.startViewTransition(() => {
-      flushSync(() => setNavigator(previewNavigator))
-      window.scrollTo(0, 0)
-    })
+    document.startViewTransition(() => { flushSync(restoreSession) })
   }
 
-  if (!navigator) return <Login onComplete={openOnboarding} />
-  if (workspace) return <WorkspaceHome navigator={navigator} workspace={workspace} />
-  return <Onboarding navigator={navigator} onComplete={setWorkspace} />
+  function signOut() {
+    writeSession(false)
+    setSignedIn(false)
+    setSignedOut(true)
+    setWorkspace(undefined)
+    window.scrollTo(0, 0)
+  }
+
+  function completeOnboarding(draft: WorkspaceDraft) {
+    setWorkspaceSaved(!replayOnboarding && saveWorkspace(draft))
+    setWorkspace(draft)
+  }
+
+  if (!signedIn) return <Login onComplete={signIn} signedOut={signedOut} />
+  if (workspace) return <WorkspaceHome navigator={previewNavigator} workspace={workspace}
+    workspaceSaved={workspaceSaved} replayOnboarding={replayOnboarding} onSignOut={signOut} />
+  return <Onboarding navigator={previewNavigator} onComplete={completeOnboarding} onSignOut={signOut} />
 }
 
-createRoot(root).render(<App />)
+createRoot(root).render(previewParams.has('help') ? <PolarisHelp /> : <App />)

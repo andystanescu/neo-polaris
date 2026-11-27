@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent } from 'react'
 import { PasswordInput, TextInput } from './form-fields.tsx'
 import { PolarisCompass } from './polaris-compass.tsx'
+import { previewNavigator } from './preview-session.ts'
 
 type LoginField = 'email' | 'password'
 type Errors = Partial<Record<LoginField, string>>
@@ -22,10 +23,10 @@ function fieldError(field: LoginField, value: string) {
 
 async function previewSignIn(email: string, password: string) {
   await new Promise(resolve => window.setTimeout(resolve, 850))
-  return email === 'navigator@example.com' && password === 'polaris-preview'
+  return email === previewNavigator.email && password === 'polaris-preview'
 }
 
-export function Login({ onComplete }: { onComplete: () => void }) {
+export function Login({ onComplete, signedOut }: { onComplete: () => void; signedOut: boolean }) {
   const [errors, setErrors] = useState<Errors>({})
   const [revealed, setRevealed] = useState(false)
   const [status, setStatus] = useState<SignInStatus>('idle')
@@ -117,6 +118,7 @@ export function Login({ onComplete }: { onComplete: () => void }) {
             <h1 id="login-heading">Sign in to Polaris</h1>
             <p>Use the email your workspace invited you with.</p>
           </header>
+          {signedOut && !attempted.current && <p role="status">You're signed out.</p>}
           {status === 'rejected' && (
             <div className="login-alert" role="alert">
               <span className="form-icon form-icon-alert" aria-hidden="true" />

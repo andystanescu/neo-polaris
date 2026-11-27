@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import { TextInput } from './form-fields.tsx'
 import { FloatingNavigation, PolarisIsland } from './floating-navigation.tsx'
 import { Stepper } from './stepper.tsx'
+import { UserMenu } from './user-menu.tsx'
+import type { NavigatorProfile } from './user-menu.tsx'
 import { ImportAreaRow } from './import-rows.tsx'
 import { ImportProgress } from './import-progress.tsx'
 import { getDefaultJobs, getImportJobs, getReviewAreas } from './onboarding-import.ts'
@@ -21,7 +23,6 @@ import home from './assets/icon-home.svg'
 import components from './assets/icon-component.svg'
 import library from './assets/icon-book-open.svg'
 
-export type NavigatorProfile = { name: string }
 export type WorkspaceDraft = { name: string; madeBy: string; project: Project }
 
 const steps = ['Workspace', 'Start', 'Review', 'Import'].map((label, index) => ({ id: String(index + 1), label }))
@@ -49,12 +50,9 @@ function Action({ children, direction = 'forward', primary = true, onClick, type
   </button>
 }
 
-function Profile({ navigator }: { navigator: NavigatorProfile }) {
-  const initials = navigator.name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()
-  return <div className="onboarding-user"><span className="onboarding-avatar" aria-hidden="true">{initials}</span>{navigator.name}</div>
-}
-
-export function Onboarding({ navigator, onComplete }: { navigator: NavigatorProfile; onComplete: (draft: WorkspaceDraft) => void }) {
+export function Onboarding({ navigator, onComplete, onSignOut }: {
+  navigator: NavigatorProfile; onComplete: (draft: WorkspaceDraft) => void; onSignOut: () => void
+}) {
   const [step, setStep] = useState(1)
   const [name, setName] = useState('')
   const [madeBy, setMadeBy] = useState('')
@@ -136,7 +134,8 @@ export function Onboarding({ navigator, onComplete }: { navigator: NavigatorProf
     <header className="onboarding-header">
       <PolarisIsland />
       <Stepper steps={activeSteps} current={String(step)} label="Onboarding progress" />
-      <Profile navigator={navigator} />
+      <UserMenu navigator={navigator} onboarding onSignOut={onSignOut}
+        hasUnsavedChanges={Boolean(name || madeBy || file || start !== 'defaults')} />
     </header>
     <main className="onboarding-body" data-wide={step === 3} aria-labelledby="onboarding-title">
       <div className="onboarding-heading">
@@ -272,7 +271,9 @@ function workspaceLocation() {
   return workspaceAreas.find(area => area.id === id) ?? homeArea
 }
 
-export function WorkspaceHome({ navigator, workspace }: { navigator: NavigatorProfile; workspace: WorkspaceDraft }) {
+export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnboarding, onSignOut }: {
+  navigator: NavigatorProfile; workspace: WorkspaceDraft; workspaceSaved: boolean; replayOnboarding: boolean; onSignOut: () => void
+}) {
   const title = useRef<HTMLHeadingElement>(null)
   const [area, setArea] = useState(workspaceLocation)
   useEffect(() => {
@@ -291,9 +292,12 @@ export function WorkspaceHome({ navigator, workspace }: { navigator: NavigatorPr
         window.location.hash = id
         setArea(workspaceLocation())
       }} />
-      <Profile navigator={navigator} />
+      <UserMenu navigator={navigator} onSignOut={onSignOut} hasUnsavedChanges={!workspaceSaved} />
     </header>
     <main className="onboarding-body" aria-labelledby="workspace-home">
+      {!workspaceSaved && <p role="status">{replayOnboarding
+        ? 'This workspace is for the onboarding replay. It is available until you refresh or sign out.'
+        : 'This browser could not save the workspace. It remains available in this tab.'}</p>}
       <div className="onboarding-heading">
         <p className="onboarding-overline">{workspace.name}</p>
         <h1 ref={title} tabIndex={-1} id="workspace-home">{area.label}</h1>

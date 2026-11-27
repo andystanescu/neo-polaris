@@ -32,6 +32,7 @@ export function FloatingNavigation({ items, current, profile, workspace, onNavig
     if (!expanded) return
     function dismiss(event: MouseEvent) {
       if (region.current?.contains(event.target as Node)) return
+      if (event.target instanceof Element && event.target.closest('.user-menu')) return
       setExpanded(false)
       trigger.current?.focus()
     }
@@ -42,9 +43,12 @@ export function FloatingNavigation({ items, current, profile, workspace, onNavig
     }
     document.addEventListener('click', dismiss)
     document.addEventListener('keydown', escape)
+    function closeForAccountMenu() { setExpanded(false) }
+    window.addEventListener('polaris:account-menu-open', closeForAccountMenu)
     return () => {
       document.removeEventListener('click', dismiss)
       document.removeEventListener('keydown', escape)
+      window.removeEventListener('polaris:account-menu-open', closeForAccountMenu)
     }
   }, [expanded])
 
