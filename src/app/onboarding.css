@@ -230,6 +230,9 @@
   --compass-ink: var(--polaris-color-text-primary);
   flex: none;
 }
+.onboarding-header > .polaris-island > .polaris-compass {
+  view-transition-name: polaris-sign-in-compass;
+}
 .polaris-stepper ol li:not(:last-child)::after { flex: none; }
 .stepper-number { flex: none; }
 .stepper-compact, .import-mobile-label { display: none; }
@@ -351,6 +354,8 @@
 .import-sheet li { overflow-wrap: anywhere; }
 .import-fill { display: flex; align-items: center; gap: 8px; }
 .import-fill input { accent-color: var(--polaris-color-bg-brand); }
+.import-progress-meter { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
+.import-progress-meter progress { grid-column: 1 / -1; block-size: 10px; }
 .import-task-row {
   display: flex;
   flex-wrap: wrap;

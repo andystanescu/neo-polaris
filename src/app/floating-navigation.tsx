@@ -30,7 +30,7 @@ export function FloatingNavigation({ items, current, profile, workspace, onNavig
 
   useEffect(() => {
     if (!expanded) return
-    function dismiss(event: PointerEvent) {
+    function dismiss(event: MouseEvent) {
       if (region.current?.contains(event.target as Node)) return
       setExpanded(false)
       trigger.current?.focus()
@@ -40,10 +40,10 @@ export function FloatingNavigation({ items, current, profile, workspace, onNavig
       setExpanded(false)
       trigger.current?.focus()
     }
-    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('click', dismiss)
     document.addEventListener('keydown', escape)
     return () => {
-      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('click', dismiss)
       document.removeEventListener('keydown', escape)
     }
   }, [expanded])

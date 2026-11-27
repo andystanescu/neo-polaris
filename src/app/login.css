@@ -183,12 +183,6 @@
 .arc-sw { --arc-sw: var(--compass-orange); }
 .arc-nw { --arc-nw: var(--compass-orange); }
 
-.login-submit .polaris-compass {
-  flex: none;
-  border-radius: 50%;
-  background: var(--polaris-color-bg-nav);
-}
-
 .login[data-handoff='true'] .login-wordmark .polaris-compass { visibility: hidden; }
 .login-handoff {
   --login-sweep-duration: 480ms;
@@ -211,20 +205,18 @@
   inline-size: 25vmin;
   block-size: 25vmin;
   transform: translate(-50%, -50%);
-  animation:
-    login-compass-expand var(--login-sweep-duration) cubic-bezier(.22, .74, .27, 1) both,
-    login-compass-dock 240ms ease-in-out var(--login-turn-duration) forwards;
+  view-transition-name: polaris-sign-in-compass;
+  animation: login-compass-expand var(--login-sweep-duration) cubic-bezier(.22, .74, .27, 1) both;
 }
-.login :is(.login-handoff, .login-submit) .polaris-compass-needle {
+.login-handoff .polaris-compass-needle {
   /* Match the pivot at the centre of the selected needle in Figma. */
   transform-box: fill-box;
   transform-origin: center;
-  animation: login-needle-turn var(--login-turn-duration, 800ms) ease-in-out var(--login-turn-count, 1) both;
+  animation: login-needle-turn var(--login-turn-duration) ease-in-out both;
 }
-.login :is(.login-handoff, .login-submit) .polaris-compass-arc {
-  animation: login-beacon-travel var(--login-turn-duration, 800ms) step-end var(--login-turn-count, 1) both;
+.login-handoff .polaris-compass-arc {
+  animation: login-beacon-travel var(--login-turn-duration) step-end both;
 }
-.login-submit { --login-turn-count: infinite; }
 
 @keyframes login-panel-sweep { from { inline-size: 40%; } }
 @keyframes login-compass-expand {
@@ -235,7 +227,10 @@
   }
 }
 @keyframes login-needle-turn { from { transform: rotate(0turn); } to { transform: rotate(1turn); } }
-@keyframes login-compass-dock { to { inline-size: 40px; block-size: 40px; } }
+::view-transition-group(polaris-sign-in-compass) {
+  animation-duration: 440ms;
+  animation-timing-function: cubic-bezier(.22, .74, .27, 1);
+}
 @keyframes login-beacon-travel {
   0%, 100% { fill: var(--arc-ne, var(--compass-ink)); }
   20% { fill: var(--arc-se, var(--compass-ink)); }
@@ -246,7 +241,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .login-handoff::before,
-  .login :is(.login-handoff, .login-submit) :is(.polaris-compass-arc, .polaris-compass-needle) { animation: none; }
+  .login-handoff :is(.polaris-compass-arc, .polaris-compass-needle) { animation: none; }
   .login-handoff .polaris-compass {
     inline-size: 40px;
     block-size: 40px;

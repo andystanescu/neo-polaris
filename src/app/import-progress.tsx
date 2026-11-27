@@ -10,6 +10,7 @@ export function ImportProgress({ jobs, onReady }: { jobs: ImportJob[]; onReady: 
   const [error, setError] = useState('')
   const [skipped, setSkipped] = useState<string[]>([])
   const current = jobs[position]
+  const percentage = jobs.length ? Math.round(position / jobs.length * 100) : 100
 
   useEffect(() => {
     if (error) return
@@ -33,8 +34,11 @@ export function ImportProgress({ jobs, onReady }: { jobs: ImportJob[]; onReady: 
   }, [current, draft, error, onReady, position])
 
   return <section className="onboarding-panel">
-    <h2>{current ? 'Import progress' : 'Draft ready'}</h2>
-    <progress aria-label="Import progress" value={position} max={jobs.length} />
+    <div className="import-progress-meter">
+      <h2>{current ? 'Import progress' : 'Draft ready'}</h2>
+      <strong aria-hidden="true">{percentage}%</strong>
+      <progress aria-label="Import progress" value={percentage} max={100} />
+    </div>
     <ol className="onboarding-list" aria-label="Import tasks">
       {jobs.map((job, index) => {
         const status = skipped.includes(job.id) ? 'skipped' : index < position ? 'done'

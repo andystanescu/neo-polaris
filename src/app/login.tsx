@@ -141,7 +141,6 @@ export function Login({ onComplete }: { onComplete: () => void }) {
             </div>
           </div>
           <button className="login-submit" type="submit" disabled={busy}>
-            {busy && <PolarisCompass width={24} height={24} />}
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
           <p className="login-invitation">No account yet? Ask a Polaris admin in your workspace to invite you.</p>
@@ -153,8 +152,7 @@ export function Login({ onComplete }: { onComplete: () => void }) {
         <div className="login-handoff" style={compassOrigin} role="status">
           <span className="sr-only">Opening Polaris…</span>
           <PolarisCompass onAnimationEnd={event => {
-            if (event.target === event.currentTarget &&
-              ['login-compass-dock', 'login-compass-settle'].includes(event.animationName)) {
+            if (event.animationName === 'login-needle-turn' || event.animationName === 'login-compass-settle') {
               onComplete()
             }
           }} />
