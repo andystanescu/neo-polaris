@@ -31,7 +31,8 @@ function colourValue(value: unknown) {
   if (typeof hex === 'string' && /^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i.test(hex)) return hex
   if (!isRecord(value) || value.colorSpace !== 'srgb' || !Array.isArray(value.components)) return
   const components: unknown[] = value.components
-  if (components.length !== 3 || !components.every(part => typeof part === 'number' && part >= 0 && part <= 1)) return
+  if (components.length !== 3 || !components.every((part): part is number =>
+    typeof part === 'number' && part >= 0 && part <= 1)) return
   const alpha = value.alpha ?? 1
   if (typeof alpha !== 'number' || !(alpha >= 0 && alpha <= 1)) return
   return '#' + [...components, ...(alpha === 1 ? [] : [alpha])]

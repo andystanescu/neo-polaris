@@ -4,7 +4,7 @@
     linear-gradient(90deg,
       color-mix(in srgb, var(--polaris-color-bg-nav) 65%, transparent),
       color-mix(in srgb, var(--polaris-color-bg-nav) 18%, transparent)),
-    var(--polaris-color-bg-nav) url('./assets/login-compass-background.jpg') right bottom / cover no-repeat;
+    var(--polaris-color-bg-nav) url('./assets/login-lighthouse-background.jpg') right bottom / cover no-repeat;
   --login-version-line-height: 16px;
   display: grid;
   grid-template-columns: 40% minmax(0, 1fr);
@@ -173,25 +173,21 @@
 .login-alert .form-icon { inline-size: 20px; block-size: 20px; color: var(--polaris-color-border-danger); }
 .login-alert strong { display: block; margin-block-end: 2px; font-weight: 600; }
 .login-alert p { font-size: 12px; line-height: 16px; }
-.login-spinner {
-  inline-size: 20px;
-  block-size: 20px;
-  border: 2px solid var(--polaris-color-text-on-brand);
-  border-inline-end-color: transparent;
-  border-radius: 50%;
-  animation: login-spin .8s linear infinite;
-}
-@keyframes login-spin { to { transform: rotate(360deg); } }
-
 .polaris-compass {
-  --compass-orange: #f97316;
-  --compass-sand: var(--polaris-color-text-nav-active);
+  --compass-orange: #fb923c;
+  --compass-ink: var(--polaris-color-text-nav-active);
 }
-.polaris-compass-arc { stroke: var(--arc-ne, var(--compass-sand)); }
+.polaris-compass-arc { fill: var(--arc-ne, var(--compass-ink)); }
 .arc-ne { --arc-ne: var(--compass-orange); }
 .arc-se { --arc-se: var(--compass-orange); }
 .arc-sw { --arc-sw: var(--compass-orange); }
 .arc-nw { --arc-nw: var(--compass-orange); }
+
+.login-submit .polaris-compass {
+  flex: none;
+  border-radius: 50%;
+  background: var(--polaris-color-bg-nav);
+}
 
 .login[data-handoff='true'] .login-wordmark .polaris-compass { visibility: hidden; }
 .login-handoff {
@@ -219,14 +215,16 @@
     login-compass-expand var(--login-sweep-duration) cubic-bezier(.22, .74, .27, 1) both,
     login-compass-dock 240ms ease-in-out var(--login-turn-duration) forwards;
 }
-.login-handoff .polaris-compass-needle {
-  transform-box: view-box;
+.login :is(.login-handoff, .login-submit) .polaris-compass-needle {
+  /* Match the pivot at the centre of the selected needle in Figma. */
+  transform-box: fill-box;
   transform-origin: center;
-  animation: login-needle-turn var(--login-turn-duration) ease-in-out both;
+  animation: login-needle-turn var(--login-turn-duration, 800ms) ease-in-out var(--login-turn-count, 1) both;
 }
-.login-handoff .polaris-compass-arc {
-  animation: login-beacon-travel var(--login-turn-duration) step-end both;
+.login :is(.login-handoff, .login-submit) .polaris-compass-arc {
+  animation: login-beacon-travel var(--login-turn-duration, 800ms) step-end var(--login-turn-count, 1) both;
 }
+.login-submit { --login-turn-count: infinite; }
 
 @keyframes login-panel-sweep { from { inline-size: 40%; } }
 @keyframes login-compass-expand {
@@ -239,16 +237,16 @@
 @keyframes login-needle-turn { from { transform: rotate(0turn); } to { transform: rotate(1turn); } }
 @keyframes login-compass-dock { to { inline-size: 40px; block-size: 40px; } }
 @keyframes login-beacon-travel {
-  0%, 100% { stroke: var(--arc-ne, var(--compass-sand)); }
-  20% { stroke: var(--arc-se, var(--compass-sand)); }
-  40% { stroke: var(--arc-sw, var(--compass-sand)); }
-  60% { stroke: var(--arc-nw, var(--compass-sand)); }
-  80% { stroke: var(--arc-ne, var(--compass-sand)); }
+  0%, 100% { fill: var(--arc-ne, var(--compass-ink)); }
+  20% { fill: var(--arc-se, var(--compass-ink)); }
+  40% { fill: var(--arc-sw, var(--compass-ink)); }
+  60% { fill: var(--arc-nw, var(--compass-ink)); }
+  80% { fill: var(--arc-ne, var(--compass-ink)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .login-spinner { animation: none; }
-  .login-handoff::before, .login-handoff .polaris-compass-arc, .login-handoff .polaris-compass-needle { animation: none; }
+  .login-handoff::before,
+  .login :is(.login-handoff, .login-submit) :is(.polaris-compass-arc, .polaris-compass-needle) { animation: none; }
   .login-handoff .polaris-compass {
     inline-size: 40px;
     block-size: 40px;
