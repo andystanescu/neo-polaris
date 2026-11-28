@@ -8,6 +8,8 @@
   --polaris-color-bg-nav: #14213a;
   --polaris-color-bg-danger-subtle: #fde2e1;
   --polaris-color-text-primary: #14213a;
+  --polaris-color-bg-inverse: #14213a;
+  --polaris-color-text-inverse: #fbf8f3;
   --polaris-color-text-secondary: #5b6880;
   --polaris-color-text-nav: #c9d0dd;
   --polaris-color-text-nav-active: #fbf8f3;
@@ -29,6 +31,7 @@
   --polaris-spacing-3xl: 32px;
   --polaris-spacing-4xl: 40px;
   --polaris-spacing-6xl: 64px;
+  --polaris-radius-sm: 6px;
   --polaris-radius-md: 10px;
   --polaris-radius-xl: 20px;
   --polaris-radius-full: 999px;
@@ -49,6 +52,8 @@
   --polaris-color-bg-nav: #0b1424;
   --polaris-color-bg-danger-subtle: #432126;
   --polaris-color-text-primary: #fbf8f3;
+  --polaris-color-bg-inverse: #fbf8f3;
+  --polaris-color-text-inverse: #14213a;
   --polaris-color-text-secondary: #a3aec2;
   --polaris-color-text-link: #6dbbd0;
   --polaris-color-text-disabled: #7a879f;

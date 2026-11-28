@@ -1,0 +1,23 @@
+.colours-layout { display: grid; grid-template-columns: 248px minmax(0,1fr); gap: 24px; align-items: start; }
+.palettes-panel { gap: 12px; padding: 16px; }
+.palette-list { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.palette-item { display: grid; gap: 6px; position: relative; min-inline-size: 0; padding: 12px; cursor: pointer; border-radius: var(--polaris-radius-md); }
+.palette-item:hover,.palette-item[aria-selected='true'] { background: var(--onboarding-tint); }
+.palette-item:focus-visible { outline-offset: -2px; }
+.palette-item[aria-selected='true']::before { content: ''; position: absolute; inset-block: 12px; inset-inline-start: 0; width: 3px; border-radius: 2px; background: var(--onboarding-accent); }
+.palette-title { display: flex; min-height: 24px; align-items: center; justify-content: space-between; gap: 8px; }
+.palette-title strong,.palette-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-detail { color: var(--polaris-color-text-secondary); font: 12px/16px ui-monospace, monospace; }
+.palette-title [data-partial='true'] { background: var(--onboarding-selected); color: var(--onboarding-accent); }
+.palette-ramp { display: grid; grid-template-columns: repeat(11,minmax(0,1fr)); height: 10px; border: 1px solid var(--polaris-color-border-subtle); border-radius: 4px; overflow: hidden; }
+.palette-ramp [data-empty='true'] { border: 1px dashed var(--polaris-color-border-control); }
+.palette-item[data-compact='true'] { display: flex; align-items: center; min-height: 44px; padding-block: 6px; }
+.palette-item[data-compact='true'] .palette-detail { display: none; }
+.palette-item[data-compact='true'] .palette-ramp { flex: 1; min-width: 40px; }
+.palette-form { display: grid; gap: 12px; justify-items: start; }
+.palette-form .field { width: 100%; }
+.palette-editor h3 { margin: 0; }
+.colour-table-wrap { overflow-x: auto; }
+.colour-table-wrap table { width: 100%; border-collapse: collapse; }
+.colour-table-wrap th,.colour-table-wrap td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--polaris-color-border-subtle); }
+@media (width < 720px) { .colours-layout { grid-template-columns: minmax(0,1fr); } }

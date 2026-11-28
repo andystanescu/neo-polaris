@@ -1,9 +1,13 @@
+import type { ColourToken } from './foundations.ts'
+import type { ColourHistory } from './colours.ts'
 import type { Project } from './project.ts'
 
 export type WorkspaceDraft = {
   name: string
   madeBy: string
   project: Project
+  colourLocks?: readonly ColourToken[]
+  colourHistory?: readonly ColourHistory[]
   onboardingCompleted?: true
   firstTimeSetupCompleted?: true
   firstSystemVersion?: { savedAt: string; project: Project }

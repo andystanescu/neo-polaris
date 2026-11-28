@@ -13,6 +13,7 @@ import { currentVersion, EntityCard, FoundationCards, FoundationDetails } from '
 import { categories, categoryNames, entityAreas } from '../domain/catalogue.ts'
 import { useWorkspaceScan } from './use-workspace-scan.ts'
 import { HealthByArea } from './health-by-area.tsx'
+import { ColoursPage } from './colours-page.tsx'
 import { HomeUsageStats } from './home-usage-stats.tsx'
 import type { NavigatorProfile } from './user-menu.tsx'
 import { ImportAreaRow } from './import-rows.tsx'
@@ -348,6 +349,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const version = selectedEntity && currentVersion(project, selectedEntity)
   const category = area.id === 'foundations' && item && !setupItem ? categories.find(key => key === item)
     ?? categories.find(key => Object.keys(project.foundations[key] ?? {}).some(token => encodeURIComponent(token) === item)) : undefined
+  const coloursPage = workspace && category === 'colours'
   const previousRoute = useRef(location)
   useEffect(() => {
     const previous = previousRoute.current
@@ -383,6 +385,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         ? 'This workspace is for the onboarding replay. It is available until you refresh or sign out.'
         : 'This browser could not save the workspace. It remains available in this tab.'}</p>}
       {setupItem ? <PageHeader title={setupItem.title} id="workspace-home" titleRef={title} ancestors={[{ label: 'Home', href: '#home' }]} />
+        : coloursPage ? <ColoursPage workspace={workspace} view={view ?? (item !== 'colours' ? item : undefined)} titleRef={title} onSave={onSaveWorkspace} />
         : category ? <PageHeader title={categoryNames[category]} id="workspace-home" titleRef={title}
           ancestors={[{ label: 'Foundations', href: '#foundations' }]} />
         : selectedEntity ? <PageHeader title={selectedEntity.name} id="workspace-home" titleRef={title}
@@ -421,7 +424,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         {findings.length > 0 && <ul>{findings.map((finding, index) => <li key={index}>
           <strong>{finding.severity === 'fails' ? 'Fail' : 'Warning'}</strong> {finding.message}</li>)}</ul>}
       </section>}
-      {!setupItem && area.id === 'foundations' && (category ? <FoundationDetails foundations={project.foundations} category={category} />
+      {!setupItem && !coloursPage && area.id === 'foundations' && (category ? <FoundationDetails foundations={project.foundations} category={category} />
         : <FoundationCards foundations={project.foundations} />)}
       {selectedEntity && (version ? <section className="onboarding-panel workspace-search-target" id={panelId} role="tabpanel"
         aria-labelledby={`${panelId}-${activeView}`} data-search-target={item} tabIndex={0}>

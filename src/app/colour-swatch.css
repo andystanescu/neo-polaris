@@ -1,0 +1,59 @@
+.palette-swatches { display: flex; flex-wrap: wrap; }
+.colour-swatch {
+  position: relative;
+  display: grid;
+  grid-template-rows: 48px 16px;
+  gap: 4px;
+  justify-items: center;
+  inline-size: 42px;
+  block-size: 76px;
+  padding: 3px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--polaris-color-text-secondary);
+  font: 500 12px/16px Inter, 'Segoe UI', sans-serif;
+  letter-spacing: .2px;
+}
+.colour-swatch:focus-visible { outline-offset: -2px; }
+.colour-swatch-chip {
+  inline-size: 36px;
+  block-size: 48px;
+  border: 1px solid var(--polaris-color-border-subtle);
+  border-radius: 8px;
+}
+.colour-swatch[data-kind='Missing'] .colour-swatch-chip {
+  border-style: dashed;
+  border-color: var(--polaris-color-border-control);
+}
+.colour-swatch:hover .colour-swatch-chip { border-color: var(--polaris-color-border-control); }
+.colour-swatch[aria-selected='true'] { color: var(--polaris-color-text-primary); }
+.colour-swatch[aria-selected='true'] .colour-swatch-chip { border: 2px solid var(--polaris-color-border-control); }
+.colour-swatch[aria-selected='true'][data-kind='Missing'] .colour-swatch-chip { border-style: dashed; }
+.colour-swatch[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset-block-end: 0;
+  inline-size: 16px;
+  block-size: 3px;
+  border-radius: 2px;
+  background: var(--onboarding-accent);
+}
+.colour-swatch-label { display: inline-flex; align-items: center; gap: 3px; }
+.colour-swatch-base { inline-size: 6px; block-size: 6px; border-radius: 50%; background: currentColor; }
+.colour-swatch-fail {
+  position: absolute;
+  inset: 0 -3px auto auto;
+  display: grid;
+  place-items: center;
+  inline-size: 16px;
+  block-size: 16px;
+  border: 1px solid var(--polaris-color-border-danger);
+  border-radius: 50%;
+  background: var(--polaris-color-bg-surface);
+}
+[data-theme='dark'] .colour-swatch-label img { filter: brightness(0) invert(.94); }
+.palette-ramp-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.palette-ramp-heading p { color: var(--polaris-color-text-secondary); font-size: 12px; }
+.palette-shade-editor { display: grid; gap: 12px; border-block-start: 1px solid var(--polaris-color-border-subtle); padding-block-start: 12px; }
+.palette-shade-editor .field { max-inline-size: 240px; }

@@ -8,11 +8,12 @@ import checkCircle from './assets/icon-check-circle.svg'
 import warning from './assets/icon-alert-triangle.svg'
 import restore from './assets/icon-rotate-ccw.svg'
 import lock from './assets/icon-lock.svg'
+import { Tooltip } from './tooltip.tsx'
 import './page-header.css'
 
 export type BreadcrumbLink = { label: string; href: string }
-export type HeaderAction = { label: string; icon?: string; destructive?: boolean } & (
-  { href: string; onClick?: never; disabled?: never } | { href?: never; onClick: () => void; disabled?: boolean }
+export type HeaderAction = { label: string; icon?: string; iconOnly?: boolean; destructive?: boolean } & (
+  { href: string; onClick?: never; disabled?: never } | { href?: never; onClick: () => void; disabled?: boolean; disabledReason?: string }
 )
 
 type HeaderTab = { id: string; label: string; href: string }
@@ -25,10 +26,24 @@ function HeaderIcon({ src }: { src: string }) {
 function HeaderButton({ action, primary = false, tertiary = false, mobileOverflow = false }: {
   action: HeaderAction; primary?: boolean; tertiary?: boolean; mobileOverflow?: boolean
 }) {
-  const props = { className: 'onboarding-button page-header-action', 'data-primary': primary, 'data-tertiary': tertiary, 'data-mobile-overflow': mobileOverflow }
-  const content = <>{action.icon && <HeaderIcon src={action.icon} />}{action.label}</>
-  return action.href !== undefined ? <a {...props} href={action.href}>{content}</a>
-    : <button {...props} type="button" disabled={action.disabled} onClick={action.onClick}>{content}</button>
+  const tooltipId = useId()
+  const reason = action.disabled ? action.disabledReason : undefined
+  const tooltip = reason ?? (action.iconOnly ? action.label : undefined)
+  const props = {
+    className: 'onboarding-button page-header-action', 'data-primary': primary, 'data-tertiary': tertiary,
+    'data-mobile-overflow': mobileOverflow, 'data-icon-only': action.iconOnly,
+    'aria-label': action.iconOnly ? action.label : undefined,
+    'aria-describedby': tooltip ? tooltipId : undefined,
+  }
+  const content = <>{action.icon && <HeaderIcon src={action.icon} />}{!action.iconOnly && action.label}</>
+  const button = action.href !== undefined ? <a {...props} href={action.href}>{content}</a>
+    : <button {...props} type="button" disabled={action.disabled && !reason} aria-disabled={reason ? true : undefined}
+      onClick={action.disabled ? undefined : action.onClick}>{content}</button>
+
+  if (!tooltip) return button
+  const anchorClass = primary ? 'page-header-tooltip-primary'
+    : mobileOverflow ? 'page-header-tooltip-mobile-overflow' : undefined
+  return <Tooltip id={tooltipId} label={tooltip} {...(anchorClass ? { className: anchorClass } : {})}>{button}</Tooltip>
 }
 
 function HeaderMenu({ label, actions, breadcrumb = false, narrowAction }: {
@@ -175,10 +190,10 @@ export function SaveStatus({ state, elapsed }: {
   </span>
 }
 
-export function PageHeader({ title, id, titleRef, description, meta, ancestors, version, status, primary, secondary, tertiary, overflow, tabs }: {
+export function PageHeader({ title, id, titleRef, description, meta, ancestors, version, status, primary, secondary, secondaryActions, tertiary, tertiaryActions, overflow, tabs }: {
   title: string; id: string; titleRef?: Ref<HTMLHeadingElement>; description?: string; meta?: string
   ancestors?: BreadcrumbLink[]; version?: string; status?: ReactNode
-  primary?: HeaderAction; secondary?: HeaderAction; tertiary?: HeaderAction; overflow?: HeaderAction[]
+  primary?: HeaderAction; secondary?: HeaderAction; secondaryActions?: HeaderAction[]; tertiary?: HeaderAction; tertiaryActions?: HeaderAction[]; overflow?: HeaderAction[]
   tabs?: { items: HeaderTab[]; active: string; panelId: string; label: string }
 }) {
   const hasOverflow = Boolean(overflow?.length)
@@ -194,11 +209,13 @@ export function PageHeader({ title, id, titleRef, description, meta, ancestors, 
         {description && <p className="page-header-description">{description}</p>}
         {meta && <p className="page-header-meta">{meta}</p>}
       </div>
-      {(primary || secondary || tertiary || hasOverflow) && <div className="page-header-actions" role="group" aria-label="Page actions">
+      {(primary || secondary || secondaryActions?.length || tertiary || tertiaryActions?.length || hasOverflow) && <div className="page-header-actions" role="group" aria-label="Page actions">
         {(hasOverflow || (primary && secondary)) && <HeaderMenu label="More actions" actions={overflow ?? []}
           {...(primary && secondary ? { narrowAction: secondary } : {})} />}
         {tertiary && <HeaderButton action={tertiary} tertiary />}
+        {tertiaryActions?.map(action => <HeaderButton key={action.label} action={action} tertiary />)}
         {secondary && <HeaderButton action={secondary} mobileOverflow={Boolean(primary)} />}
+        {secondaryActions?.map(action => <HeaderButton key={action.label} action={action} />)}
         {primary && <HeaderButton action={primary} primary />}
       </div>}
     </div>

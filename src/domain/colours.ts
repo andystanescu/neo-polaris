@@ -1,0 +1,89 @@
+import type { ColourToken, Foundations } from './foundations.ts'
+
+export const shadeSteps = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const
+export type Shade = typeof shadeSteps[number]
+export type Colours = Foundations['colours']
+export type ColourHistory = { savedAt: string; colours: Colours }
+export type Palette = { id: string; shades: Partial<Record<Shade, string>> }
+
+export function splitColours(colours: Colours) {
+  const palettes = new Map<string, Palette>()
+  const semantic: [ColourToken, string][] = []
+  for (const [token, value] of Object.entries(colours)) {
+    if (value === undefined) continue
+    const match = /^colour\.(.+)\.(\d+)$/.exec(token)
+    const shade = shadeSteps.find(step => step === Number(match?.[2]))
+    if (!match?.[1] || !shade) {
+      semantic.push([token as ColourToken, value])
+      continue
+    }
+    const id = match[1]
+    const palette = palettes.get(id) ?? { id, shades: {} }
+    palette.shades[shade] = value
+    palettes.set(id, palette)
+  }
+  return { palettes: [...palettes.values()], semantic }
+}
+
+export function displayPalette(id: string) {
+  return id.replace(/[._-]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase())
+}
+
+function channels(hex: string) {
+  const raw = hex.slice(1)
+  const expanded = raw.length < 5 ? [...raw].map(digit => digit.repeat(2)).join('') : raw
+  return [0, 2, 4].map(i => parseInt(expanded.slice(i, i + 2), 16) / 255) as [number, number, number]
+}
+
+function linearize(value: number) {
+  return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4
+}
+
+function linearRgb(lightness: number, a: number, b: number) {
+  const l = (lightness + .3963377774 * a + .2158037573 * b) ** 3
+  const m = (lightness - .1055613458 * a - .0638541728 * b) ** 3
+  const s = (lightness - .0894841775 * a - 1.291485548 * b) ** 3
+  return [4.0767416621*l - 3.3077115913*m + .2309699292*s,
+    -1.2684380046*l + 2.6097574011*m - .3413193965*s,
+    -.0041960863*l - .7034186147*m + 1.707614701*s]
+}
+
+export function generateRamp(hex: string) {
+  const [red, green, blue] = channels(hex).map(linearize) as [number, number, number]
+  const l = Math.cbrt(.4122214708*red + .5363325363*green + .0514459929*blue)
+  const m = Math.cbrt(.2119034982*red + .6806995451*green + .1073969566*blue)
+  const s = Math.cbrt(.0883024619*red + .2817188376*green + .6299787005*blue)
+  const baseLightness = .2104542553*l + .793617785*m - .0040720468*s
+  const a = 1.9779984951*l - 2.428592205*m + .4505937099*s
+  const b = .0259040371*l + .7827717662*m - .808675766*s
+  return Object.fromEntries(shadeSteps.map((shade, index) => {
+    if (shade === 500) return [shade, hex.toUpperCase()]
+    const amount = Math.abs(index - 5) / 5
+    const end = shade < 500 ? Math.max(.975, baseLightness) : Math.min(.18, baseLightness)
+    const lightness = baseLightness + (end - baseLightness) * amount
+    // Reducing chroma keeps the hue as the shade approaches the sRGB gamut boundary.
+    let low = 0
+    let high = 1 - amount * .8
+    for (let iteration = 0; iteration < 16; iteration++) {
+      const chroma = (low + high) / 2
+      if (linearRgb(lightness, a * chroma, b * chroma).every(value => value >= 0 && value <= 1)) low = chroma
+      else high = chroma
+    }
+    const value = linearRgb(lightness, a * low, b * low).map(channel => {
+      const encoded = channel <= .0031308 ? 12.92 * channel : 1.055 * channel ** (1 / 2.4) - .055
+      return Math.round(Math.max(0, Math.min(1, encoded)) * 255).toString(16).padStart(2, '0')
+    }).join('')
+    return [shade, '#' + value.toUpperCase()]
+  })) as Record<Shade, string>
+}
+
+export function contrastRatio(foreground: string, background: string) {
+  const hex = /^#(?:[\da-f]{3}|[\da-f]{6})$/i
+  if (!hex.test(foreground) || !hex.test(background)) return undefined
+  function luminance(colour: string) {
+    const [r, g, b] = channels(colour).map(linearize) as [number, number, number]
+    return .2126 * r + .7152 * g + .0722 * b
+  }
+  const light = luminance(foreground), dark = luminance(background)
+  return (Math.max(light, dark) + .05) / (Math.min(light, dark) + .05)
+}
