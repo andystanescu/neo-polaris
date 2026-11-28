@@ -6,7 +6,7 @@ import { Onboarding, WorkspaceHome } from './onboarding.tsx'
 import type { WorkspaceDraft } from './onboarding.tsx'
 import { initializeTheme } from './theme.ts'
 import { PolarisHelp } from './user-menu.tsx'
-import { previewNavigator, readSession, readWorkspace, saveWorkspace, sessionKey, writeSession } from './preview-session.ts'
+import { isWorkspaceDefined, previewNavigator, readSession, readWorkspace, saveWorkspace, sessionKey, writeSession } from './preview-session.ts'
 import './tokens.css'
 import './login.css'
 import './onboarding.css'
@@ -18,6 +18,7 @@ initializeTheme()
 
 const previewParams = new URLSearchParams(window.location.search)
 const replayOnboarding = previewParams.get('onboarding') === 'replay'
+const skipOnboarding = previewParams.get('onboarding') === 'skip'
 
 function restoreWorkspace() {
   return replayOnboarding ? undefined : readWorkspace()
@@ -28,6 +29,9 @@ function App() {
   const [workspace, setWorkspace] = useState(() => signedIn ? restoreWorkspace() : undefined)
   const [signedOut, setSignedOut] = useState(false)
   const [workspaceSaved, setWorkspaceSaved] = useState(true)
+  const [definingWorkspace, setDefiningWorkspace] = useState(false)
+  const [importingJson, setImportingJson] = useState(false)
+  const definedWorkspace = isWorkspaceDefined(workspace) ? workspace : undefined
 
   useEffect(() => {
     function syncSession(event: StorageEvent) {
@@ -41,6 +45,8 @@ function App() {
         setSignedIn(false)
         setSignedOut(true)
         setWorkspace(undefined)
+        setDefiningWorkspace(false)
+        setImportingJson(false)
       }
     }
     window.addEventListener('storage', syncSession)
@@ -69,17 +75,36 @@ function App() {
     setSignedIn(false)
     setSignedOut(true)
     setWorkspace(undefined)
+    setDefiningWorkspace(false)
+    setImportingJson(false)
     window.scrollTo(0, 0)
   }
 
   function completeOnboarding(draft: WorkspaceDraft) {
-    setWorkspaceSaved(!replayOnboarding && saveWorkspace(draft))
-    setWorkspace(draft)
+    const completed = { ...draft, onboardingCompleted: true } as const
+    setWorkspaceSaved(!replayOnboarding && saveWorkspace(completed))
+    setWorkspace(completed)
+    setDefiningWorkspace(false)
+    setImportingJson(false)
+  }
+
+  function defineWorkspace() {
+    window.location.hash = 'home'
+    setDefiningWorkspace(true)
+    window.scrollTo(0, 0)
   }
 
   if (!signedIn) return <Login onComplete={signIn} signedOut={signedOut} />
-  if (workspace) return <WorkspaceHome navigator={previewNavigator} workspace={workspace}
-    workspaceSaved={workspaceSaved} replayOnboarding={replayOnboarding} onSignOut={signOut} />
+  if (importingJson && definedWorkspace) {
+    return <Onboarding navigator={previewNavigator} onComplete={completeOnboarding} onSignOut={signOut}
+      jsonImportWorkspace={definedWorkspace} onCancelImport={() => setImportingJson(false)} />
+  }
+  if (definedWorkspace || (!replayOnboarding && !definingWorkspace
+    && (workspace || skipOnboarding || window.location.hash === '#home'))) {
+    return <WorkspaceHome navigator={previewNavigator} workspace={definedWorkspace} workspaceSaved={workspaceSaved}
+      replayOnboarding={replayOnboarding} onDefineWorkspace={defineWorkspace}
+      onImportJson={() => setImportingJson(true)} onSignOut={signOut} />
+  }
   return <Onboarding navigator={previewNavigator} onComplete={completeOnboarding} onSignOut={signOut} />
 }
 

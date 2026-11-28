@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react'
+import type { CSSProperties } from 'react'
+import { menuItems, moveInMenu } from './menu-keyboard.ts'
 import { setAppearance, useAppearance } from './theme.ts'
 import type { Appearance } from './theme.ts'
 import './user-menu.css'
@@ -33,32 +34,6 @@ const settings = {
 function Icon({ src, className = '' }: { src: string; className?: string }) {
   return <span className={`user-menu-icon ${className}`} aria-hidden="true"
     style={{ '--user-menu-icon': `url("${src}")` } as CSSProperties} />
-}
-
-function menuItems(menu: HTMLElement) {
-  return Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]'))
-    .filter(item => item.closest('[role="menu"]') === menu)
-}
-
-function moveInMenu(event: ReactKeyboardEvent<HTMLElement>) {
-  const items = menuItems(event.currentTarget)
-  const index = items.findIndex(item => item === event.target)
-  if (index < 0) return
-  let next: HTMLElement | undefined
-  switch (event.key) {
-    case 'ArrowDown': next = items[(index + 1) % items.length]; break
-    case 'ArrowUp': next = items[(index - 1 + items.length) % items.length]; break
-    case 'Home': next = items[0]; break
-    case 'End': next = items.at(-1); break
-    default:
-      if (!/^[a-z]$/i.test(event.key) || event.ctrlKey || event.metaKey || event.altKey) return
-      next = [...items.slice(index + 1), ...items.slice(0, index + 1)]
-        .find(item => item.textContent?.trim().toLowerCase().startsWith(event.key.toLowerCase()))
-  }
-  if (next) {
-    event.preventDefault()
-    next.focus()
-  }
 }
 
 export function UserMenu({ navigator, onboarding = false, hasUnsavedChanges = false, onSignOut }: {

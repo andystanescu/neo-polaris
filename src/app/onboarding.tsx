@@ -6,6 +6,7 @@ import { Stepper } from './stepper.tsx'
 import { UserMenu } from './user-menu.tsx'
 import { WorkspaceSearch } from './workspace-search.tsx'
 import type { SearchEntry } from './search-index.ts'
+import { PageHeader } from './page-header.tsx'
 import type { NavigatorProfile } from './user-menu.tsx'
 import { ImportAreaRow } from './import-rows.tsx'
 import { ImportProgress } from './import-progress.tsx'
@@ -25,7 +26,7 @@ import home from './assets/icon-home.svg'
 import components from './assets/icon-component.svg'
 import library from './assets/icon-book-open.svg'
 
-export type WorkspaceDraft = { name: string; madeBy: string; project: Project }
+export type WorkspaceDraft = { name: string; madeBy: string; project: Project; onboardingCompleted?: true }
 
 const steps = ['Workspace', 'Start', 'Review', 'Import'].map((label, index) => ({ id: String(index + 1), label }))
 const colourTokenCount = Object.values(phaseOneProject.foundations).reduce((count, group) => count + Object.keys(group).length, 0)
@@ -52,20 +53,22 @@ function Action({ children, direction = 'forward', primary = true, onClick, type
   </button>
 }
 
-export function Onboarding({ navigator, onComplete, onSignOut }: {
+export function Onboarding({ navigator, onComplete, onSignOut, jsonImportWorkspace, onCancelImport }: {
   navigator: NavigatorProfile; onComplete: (draft: WorkspaceDraft) => void; onSignOut: () => void
+  jsonImportWorkspace?: WorkspaceDraft; onCancelImport?: () => void
 }) {
-  const [step, setStep] = useState(1)
-  const [name, setName] = useState('')
-  const [madeBy, setMadeBy] = useState('')
+  const importingJson = Boolean(jsonImportWorkspace)
+  const [step, setStep] = useState(importingJson ? 2 : 1)
+  const [name, setName] = useState(jsonImportWorkspace?.name ?? '')
+  const [madeBy, setMadeBy] = useState(jsonImportWorkspace?.madeBy ?? '')
   const [nameError, setNameError] = useState<string>()
-  const [start, setStart] = useState<StartChoice>('defaults')
+  const [start, setStart] = useState<StartChoice>(importingJson ? 'json' : 'defaults')
   const [file, setFile] = useState<File>()
   const [fileError, setFileError] = useState<string>()
   const [reading, setReading] = useState(false)
   const [imported, setImported] = useState<FoundationImport>()
   const [included, setIncluded] = useState<Set<string>>(new Set())
-  const [fillGaps, setFillGaps] = useState(true)
+  const [fillGaps, setFillGaps] = useState(!importingJson)
   const [jobs, setJobs] = useState<ImportJob[]>([])
   const [project, setProject] = useState<Project>()
   const heading = useRef<HTMLHeadingElement>(null)
@@ -73,9 +76,13 @@ export function Onboarding({ navigator, onComplete, onSignOut }: {
   const filePicker = useRef<HTMLInputElement>(null)
   const reviewAreas = imported ? getReviewAreas(imported.foundations, fillGaps) : []
   const importCount = included.size
-  const activeSteps = steps.filter(item => item.id === '1' || item.id === '2'
-    || (item.id === '3' && start === 'json') || (item.id === '4' && start !== 'empty'))
+  const activeSteps = importingJson
+    ? [{ id: '2', label: 'Choose file' }, ...steps.slice(2)]
+    : steps.filter(item => item.id === '1' || item.id === '2'
+      || (item.id === '3' && start === 'json') || (item.id === '4' && start !== 'empty'))
   const stepNumber = activeSteps.findIndex(item => item.id === String(step)) + 1
+  const replacementCount = jsonImportWorkspace ? reviewAreas.flatMap(area => area.items).filter(item =>
+    included.has(item.id) && Object.hasOwn(jsonImportWorkspace.project.foundations[item.kind], item.id)).length : 0
 
   useEffect(() => { heading.current?.focus() }, [step])
 
@@ -116,8 +123,8 @@ export function Onboarding({ navigator, onComplete, onSignOut }: {
     try {
       const result = readWorkspaceTokens(await file.text())
       setImported(result)
-      setFillGaps(true)
-      setIncluded(new Set(getReviewAreas(result.foundations, true).flatMap(area => area.items.map(item => item.id))))
+      setFillGaps(!importingJson)
+      setIncluded(new Set(getReviewAreas(result.foundations, !importingJson).flatMap(area => area.items.map(item => item.id))))
       setStep(3)
     } catch (error) {
       setFileError(error instanceof SyntaxError ? 'Could not read this JSON file. Check the format and try again.'
@@ -125,19 +132,20 @@ export function Onboarding({ navigator, onComplete, onSignOut }: {
     } finally { setReading(false) }
   }
 
-  const title = step === 1 ? 'Define your workspace' : step === 2 ? 'How do you want to start?'
+  const title = step === 1 ? 'Define your workspace' : step === 2 ? importingJson ? 'Import JSON' : 'How do you want to start?'
     : step === 3 ? 'Review what Polaris found' : project ? 'Polaris is ready' : 'Importing into Polaris'
   const description = step === 1 ? 'A workspace holds one design system: its tokens, components, patterns and versions. Give it a name to get started.'
-    : step === 2 ? 'Pick a starting point for Polaris. Everything can be changed afterwards, and nothing is shared until you publish v1.0.'
+    : step === 2 ? importingJson ? `Choose a design tokens JSON file to import into ${name}.`
+      : 'Pick a starting point for Polaris. Everything can be changed afterwards, and nothing is shared until you publish v1.0.'
     : step === 3 ? `Read from ${file?.name}. Untick anything you do not want. Nothing is imported until you press Import.`
     : start === 'defaults' ? 'Set up a draft with the Polaris Phase 1 defaults.' : `${importCount} selected tokens from ${file?.name}.`
 
   return <div className="onboarding">
     <header className="onboarding-header">
       <PolarisIsland />
-      <Stepper steps={activeSteps} current={String(step)} label="Onboarding progress" />
-      <UserMenu navigator={navigator} onboarding onSignOut={onSignOut}
-        hasUnsavedChanges={Boolean(name || madeBy || file || start !== 'defaults')} />
+      <Stepper steps={activeSteps} current={String(step)} label={importingJson ? 'JSON import progress' : 'Onboarding progress'} />
+      <UserMenu navigator={navigator} onboarding={!importingJson} onSignOut={onSignOut}
+        hasUnsavedChanges={importingJson ? Boolean(file) : Boolean(name || madeBy || file || start !== 'defaults')} />
     </header>
     <main className="onboarding-body" data-wide={step === 3} aria-labelledby="onboarding-title">
       <div className="onboarding-heading">
@@ -169,7 +177,7 @@ export function Onboarding({ navigator, onComplete, onSignOut }: {
         <div className="onboarding-actions"><Action type="submit">Continue</Action></div>
       </form>}
       {step === 2 && <>
-        <fieldset className="onboarding-panel onboarding-choices" disabled={reading}>
+        {!importingJson && <fieldset className="onboarding-panel onboarding-choices" disabled={reading}>
           <legend className="sr-only">Choose a starting point</legend>
           {choices.map(choice => <label key={choice.id} className="onboarding-row" data-selected={choice.id === start}>
             <input className="sr-only" type="radio" name="workspace-start" value={choice.id} checked={choice.id === start}
@@ -178,7 +186,7 @@ export function Onboarding({ navigator, onComplete, onSignOut }: {
             <span className="onboarding-grow"><strong>{choice.label}</strong><small>{choice.detail}</small></span>
             {choice.id === start && <Icon src={check} size={16} />}
           </label>)}
-        </fieldset>
+        </fieldset>}
         {start === 'json' && <section className="onboarding-panel" aria-labelledby="onboarding-tokens-file">
           <h2 id="onboarding-tokens-file">Tokens file</h2>
           <div className="onboarding-drop" onDragOver={event => event.preventDefault()} onDrop={event => {
@@ -199,7 +207,8 @@ export function Onboarding({ navigator, onComplete, onSignOut }: {
           {fileError && <p role="alert" className="onboarding-error">{fileError}</p>}
         </section>}
         <div className="onboarding-actions">
-          <Action direction="back" primary={false} disabled={reading} onClick={() => setStep(1)}>Back</Action>
+          <Action direction="back" primary={false} disabled={reading}
+            onClick={() => { if (importingJson) onCancelImport?.(); else setStep(1) }}>{importingJson ? 'Cancel' : 'Back'}</Action>
           <Action disabled={reading || (start === 'json' && !file)} onClick={() => {
             if (start === 'json') { void readFile(); return }
             if (start === 'empty') { onComplete({ name, madeBy, project: emptyWorkspaceProject }); return }
@@ -236,9 +245,12 @@ export function Onboarding({ navigator, onComplete, onSignOut }: {
         </section>
         <section className="onboarding-panel">
           <h2>What happens when you import</h2>
-          <label className="import-fill"><input type="checkbox" checked={fillGaps} onChange={event => toggleDefaults(event.currentTarget.checked)} />
-            Fill gaps with Polaris defaults</label>
-          <p>Selected items are added to your draft. Polaris starter tokens can fill missing colours and dimensions.</p>
+          {!importingJson && <label className="import-fill"><input type="checkbox" checked={fillGaps} onChange={event => toggleDefaults(event.currentTarget.checked)} />
+            Fill gaps with Polaris defaults</label>}
+          <p>{importingJson ? 'Selected tokens are merged into your existing workspace.'
+            : 'Selected items are added to your draft. Polaris starter tokens can fill missing colours and dimensions.'}</p>
+          {replacementCount > 0 && <p>{replacementCount === 1 ? 'One selected token replaces an existing value.'
+            : `${replacementCount} selected tokens replace existing values.`} Deselect any values you want to keep.</p>}
         </section>
         <div className="onboarding-actions">
           <Action direction="back" primary={false} onClick={() => setStep(2)}>Back</Action>
@@ -248,7 +260,7 @@ export function Onboarding({ navigator, onComplete, onSignOut }: {
         </div>
       </>}
       {step === 4 && <>
-        <ImportProgress jobs={jobs} onReady={setProject} />
+        <ImportProgress jobs={jobs} onReady={setProject} baseProject={jsonImportWorkspace?.project ?? emptyWorkspaceProject} />
         <div className="onboarding-actions">
           {!project && <Action primary={false} direction="back" onClick={() => setStep(start === 'json' ? 3 : 2)}>Cancel import</Action>}
           <Action disabled={!project} onClick={() => {
@@ -269,15 +281,34 @@ const workspaceAreas = [
 ]
 
 function workspaceLocation() {
-  const [id, item] = window.location.hash.slice(1).split('/')
-  return { area: workspaceAreas.find(area => area.id === id) ?? homeArea, item }
+  const [id, item, view] = window.location.hash.slice(1).split('/')
+  return { area: workspaceAreas.find(area => area.id === id) ?? homeArea, item, view }
 }
 
-export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnboarding, onSignOut }: {
-  navigator: NavigatorProfile; workspace: WorkspaceDraft; workspaceSaved: boolean; replayOnboarding: boolean; onSignOut: () => void
+const componentViews = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'docs', label: 'Docs' },
+  { id: 'accessibility', label: 'Accessibility' },
+]
+
+function rememberedComponentView(id: string) {
+  try { return sessionStorage.getItem(`polaris.component-view.${id}`) } catch { return null }
+}
+
+const areaDescriptions = {
+  foundations: 'Review the colour, spacing, radius, and breakpoint tokens in this workspace.',
+  components: 'Browse the reusable components in this workspace.',
+  library: 'Browse the components, patterns, and layouts that make up this workspace.',
+}
+
+export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnboarding, onDefineWorkspace, onImportJson, onSignOut }: {
+  navigator: NavigatorProfile; workspace: WorkspaceDraft | undefined; workspaceSaved: boolean; replayOnboarding: boolean
+  onDefineWorkspace: () => void; onImportJson: () => void; onSignOut: () => void
 }) {
   const title = useRef<HTMLHeadingElement>(null)
-  const [{ area, item }, setLocation] = useState(workspaceLocation)
+  const [location, setLocation] = useState(workspaceLocation)
+  const { area, item, view } = workspace ? location : { area: homeArea, item: undefined, view: undefined }
+  const project = workspace?.project ?? emptyWorkspaceProject
   const content = useRef<HTMLElement>(null)
   useEffect(() => {
     title.current?.focus()
@@ -296,45 +327,82 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       content.current?.querySelector<HTMLElement>(`[data-search-target="${CSS.escape(item)}"]`)?.focus()
     }
   }
-  const tokens = Object.values(workspace.project.foundations).reduce((count, group) => count + Object.keys(group).length, 0)
-  const entities = Object.values(workspace.project.entities).filter(entity => entity !== undefined)
+  const tokens = Object.values(project.foundations).reduce((count, group) => count + Object.keys(group).length, 0)
+  const entities = Object.values(project.entities).filter(entity => entity !== undefined)
   const visibleEntities = area.id === 'components' ? entities.filter(entity => entity.kind === 'component') : entities
+  const component = area.id === 'components' && item
+    ? visibleEntities.find(entity => encodeURIComponent(entity.id) === item) : undefined
+  const version = component && Object.values(project.versions).find(candidate =>
+    candidate?.kind === 'component' && candidate.entityId === component.id)
+  const selectedView = view ?? (component ? rememberedComponentView(component.id) : null)
+  const activeView = componentViews.find(tab => tab.id === selectedView)?.id ?? 'overview'
+  useEffect(() => {
+    if (!component || view !== activeView) return
+    try { sessionStorage.setItem(`polaris.component-view.${component.id}`, activeView) } catch { /* Keep the view in the URL. */ }
+  }, [component, activeView, view])
+  const panelId = 'workspace-component-panel'
   return <div className="onboarding workspace-shell">
     <header className="onboarding-header">
-      <FloatingNavigation items={workspaceAreas} current={area.id} profile={navigator.name}
-        workspace={workspace.madeBy ? workspace.name + ' by ' + workspace.madeBy : workspace.name} onNavigate={navigate} />
+      <FloatingNavigation items={workspace ? workspaceAreas : [homeArea]} current={area.id} profile={navigator.name}
+        workspace={workspace ? (workspace.madeBy ? `${workspace.name} by ${workspace.madeBy}` : workspace.name) : 'No workspace'} onNavigate={navigate} />
       <div className="workspace-global-actions">
-        <WorkspaceSearch project={workspace.project} workspaceName={workspace.name} onOpen={entry => navigate(entry.area, entry)} />
-        <UserMenu navigator={navigator} onSignOut={onSignOut} hasUnsavedChanges={!workspaceSaved} />
+        {workspace && <WorkspaceSearch project={project} workspaceName={workspace.name} onOpen={entry => navigate(entry.area, entry)} />}
+        <UserMenu navigator={navigator} onSignOut={onSignOut} hasUnsavedChanges={Boolean(workspace && !workspaceSaved)} />
       </div>
     </header>
     <main className="onboarding-body" aria-labelledby="workspace-home" ref={content}>
-      {!workspaceSaved && <p role="status">{replayOnboarding
+      {workspace && !workspaceSaved && <p role="status">{replayOnboarding
         ? 'This workspace is for the onboarding replay. It is available until you refresh or sign out.'
         : 'This browser could not save the workspace. It remains available in this tab.'}</p>}
-      <div className="onboarding-heading">
-        <p className="onboarding-overline">{workspace.name}</p>
-        <h1 ref={title} tabIndex={-1} id="workspace-home">{area.label}</h1>
-        {area.id === 'home' && workspace.madeBy && <p>by {workspace.madeBy}</p>}
-      </div>
-      {area.id === 'home' && <section className="onboarding-panel">
+      {component ? <PageHeader title={component.name} id="workspace-home" titleRef={title}
+        ancestors={[{ label: 'Components', href: '#components' }]}
+        {...(version ? {
+          description: version.contract.intendedUse,
+          version: version.number,
+          tabs: {
+            active: activeView, panelId, label: `${component.name} views`,
+            items: componentViews.map(tab => ({ ...tab, href: `#components/${item}/${tab.id}` })),
+          },
+        } : {})} />
+        : area.id === 'home' ? <PageHeader title="Home" id="workspace-home" titleRef={title}
+          {...(workspace ? {
+            description: 'Review your workspace foundations and browse the components, patterns, and layouts in your draft.',
+            meta: workspace.madeBy ? `${workspace.name} by ${workspace.madeBy}` : workspace.name,
+            primary: { label: 'Import JSON', onClick: onImportJson, icon: layers },
+          } : {
+            description: 'Define a workspace to get started with your design system.',
+            primary: { label: 'Define workspace', onClick: onDefineWorkspace, icon: arrowRight },
+          })} />
+          : <PageHeader title={area.label} id="workspace-home" titleRef={title}
+            description={areaDescriptions[area.id as keyof typeof areaDescriptions]} />}
+      {area.id === 'home' && workspace && <section className="onboarding-panel">
         <h2>Workspace draft</h2>
         <p>{tokens} foundation {tokens === 1 ? 'token' : 'tokens'} / {entities.length} library items</p>
       </section>}
       {area.id === 'foundations' && areaKeys.map(key => <section className="onboarding-panel" key={key}>
         <h2>{foundationAreas[key]}</h2>
-        {Object.keys(workspace.project.foundations[key]).length > 0 ? <dl className="workspace-tokens">
-          {Object.entries(workspace.project.foundations[key]).map(([token, value]) => <div key={token}
+        {Object.keys(project.foundations[key]).length > 0 ? <dl className="workspace-tokens">
+          {Object.entries(project.foundations[key]).map(([token, value]) => <div key={token}
             className="workspace-search-target" data-search-target={encodeURIComponent(token)} tabIndex={-1}>
             <dt>{token}</dt><dd>{value}{typeof value === 'number' ? 'px' : ''}</dd>
           </div>)}
         </dl> : <p>No tokens yet.</p>}
       </section>)}
-      {(area.id === 'components' || area.id === 'library') && <section className="onboarding-panel">
+      {component && (version ? <section className="onboarding-panel workspace-search-target" id={panelId} role="tabpanel"
+        aria-labelledby={`${panelId}-${activeView}`} data-search-target={item} tabIndex={0}>
+        {activeView === 'overview' && <><h2>Overview</h2><p>Purpose: {version.contract.purpose}</p></>}
+        {activeView === 'docs' && <><h2>Behaviour</h2>{version.contract.behaviour.length
+          ? <ul>{version.contract.behaviour.map(note => <li key={note}>{note}</li>)}</ul> : <p>No behaviour guidance yet.</p>}</>}
+        {activeView === 'accessibility' && <><h2>Accessibility</h2>{version.contract.accessibility.length
+          ? <ul>{version.contract.accessibility.map(note => <li key={note}>{note}</li>)}</ul> : <p>No accessibility guidance yet.</p>}</>}
+      </section> : <section className="onboarding-panel" data-search-target={item} tabIndex={-1}><p>No version details yet.</p></section>)}
+      {!component && (area.id === 'components' || area.id === 'library') && <section className="onboarding-panel">
         <h2>{area.id === 'components' ? 'Workspace components' : 'Workspace library'}</h2>
         {visibleEntities.length > 0 ? <ul className="onboarding-list">{visibleEntities.map(entity =>
           <li className="import-task-row workspace-search-target" key={entity.id}
-            data-search-target={encodeURIComponent(entity.id)} tabIndex={-1}><strong>{entity.name}</strong><small>{entity.kind}</small></li>)}
+            data-search-target={encodeURIComponent(entity.id)} tabIndex={-1}>
+            <strong>{entity.kind === 'component' ? <a href={`#components/${encodeURIComponent(entity.id)}`}>{entity.name}</a> : entity.name}</strong>
+            <small>{entity.kind}</small></li>)}
         </ul> : <p>This workspace has no {area.id === 'components' ? 'components' : 'library items'} yet.</p>}
       </section>}
     </main>

@@ -4,8 +4,10 @@ import { emptyWorkspaceProject } from '../domain/workspace-import.ts'
 import { ImportTaskRow } from './import-rows.tsx'
 import type { ImportJob } from './onboarding-import.ts'
 
-export function ImportProgress({ jobs, onReady }: { jobs: ImportJob[]; onReady: (project: Project) => void }) {
-  const [draft, setDraft] = useState(emptyWorkspaceProject)
+export function ImportProgress({ jobs, onReady, baseProject = emptyWorkspaceProject }: {
+  jobs: ImportJob[]; onReady: (project: Project) => void; baseProject?: Project
+}) {
+  const [draft, setDraft] = useState(baseProject)
   const [position, setPosition] = useState(0)
   const [error, setError] = useState('')
   const [skipped, setSkipped] = useState<string[]>([])

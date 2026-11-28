@@ -224,12 +224,19 @@
   --navigation-trigger-width: 146px;
 }
 .workspace-shell .onboarding-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 7;
   grid-template-columns: minmax(0, 1fr);
   padding-block: 24px;
+  background: var(--polaris-color-bg-canvas);
 }
+.workspace-shell .workspace-search-target { scroll-margin-block-start: 104px; }
 .workspace-shell main {
-  margin-inline-start: max(var(--navigation-offset), calc((100% - 800px + var(--navigation-offset)) / 2));
-  inline-size: min(800px, calc(100% - var(--navigation-offset) - 24px));
+  margin-inline-start: var(--navigation-offset);
+  inline-size: calc(100% - var(--navigation-offset) - 40px);
+  padding-block-start: 0;
+  gap: var(--polaris-spacing-3xl);
 }
 .floating-navigation {
   --floating-duration: 150ms;
@@ -243,9 +250,26 @@
   .workspace-shell { --navigation-trigger-width: 84px; }
   .floating-navigation .polaris-island-label { display: none; }
 }
-.floating-chevron { margin-inline-start: auto; rotate: -90deg; }
-[data-theme='dark'] .floating-chevron { filter: brightness(0) invert(.94); }
-[data-expanded='true'] .floating-chevron { rotate: 90deg; }
+.floating-menu-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 16px;
+  block-size: 16px;
+  margin-inline-start: auto;
+}
+.floating-menu-icon > span {
+  grid-area: 1 / 1;
+  inline-size: 14px;
+  block-size: 2px;
+  border-radius: var(--polaris-radius-full);
+  background: currentColor;
+  transition: transform var(--floating-duration) ease-out, opacity var(--floating-duration) ease-out;
+}
+.floating-menu-icon > span:first-child { transform: translateY(-4px); }
+.floating-menu-icon > span:last-child { transform: translateY(4px); }
+.floating-navigation[data-expanded='true'] .floating-menu-icon > span:first-child { transform: rotate(45deg); }
+.floating-navigation[data-expanded='true'] .floating-menu-icon > span:nth-child(2) { opacity: 0; }
+.floating-navigation[data-expanded='true'] .floating-menu-icon > span:last-child { transform: rotate(-45deg); }
 .floating-rail {
   position: absolute;
   inset: calc(100% + 12px) auto auto 0;
@@ -396,7 +420,7 @@
 }
 @media (max-width: 767px) {
   .workspace-shell { --navigation-offset: 0px; }
-  .workspace-shell main { margin-inline: auto; }
+  .workspace-shell main { margin-inline: auto; inline-size: calc(100% - 32px); }
   .workspace-shell .onboarding-header { min-block-size: 88px; }
   .floating-navigation[data-expanded='false'] .floating-rail { display: none; }
   .floating-navigation[data-expanded='true']::before {

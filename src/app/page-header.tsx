@@ -1,0 +1,206 @@
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode, Ref } from 'react'
+import { menuItems, moveInMenu } from './menu-keyboard.ts'
+import more from './assets/header-more.svg'
+import separator from './assets/header-separator.svg'
+import clock from './assets/icon-clock.svg'
+import checkCircle from './assets/icon-check-circle.svg'
+import warning from './assets/icon-alert-triangle.svg'
+import restore from './assets/icon-rotate-ccw.svg'
+import lock from './assets/icon-lock.svg'
+import './page-header.css'
+
+export type BreadcrumbLink = { label: string; href: string }
+export type HeaderAction = { label: string; icon?: string; destructive?: boolean } & (
+  { href: string; onClick?: never; disabled?: never } | { href?: never; onClick: () => void; disabled?: boolean }
+)
+
+type HeaderTab = { id: string; label: string; href: string }
+
+function HeaderIcon({ src }: { src: string }) {
+  return <span className="page-header-icon" aria-hidden="true"
+    style={{ '--page-header-icon': `url("${src}")` } as CSSProperties} />
+}
+
+function HeaderButton({ action, primary = false, mobileOverflow = false }: {
+  action: HeaderAction; primary?: boolean; mobileOverflow?: boolean
+}) {
+  const props = { className: 'onboarding-button page-header-action', 'data-primary': primary, 'data-mobile-overflow': mobileOverflow }
+  const content = <>{action.icon && <HeaderIcon src={action.icon} />}{action.label}</>
+  return action.href !== undefined ? <a {...props} href={action.href}>{content}</a>
+    : <button {...props} type="button" disabled={action.disabled} onClick={action.onClick}>{content}</button>
+}
+
+function HeaderMenu({ label, actions, breadcrumb = false, narrowAction }: {
+  label: string; actions: HeaderAction[]; breadcrumb?: boolean; narrowAction?: HeaderAction
+}) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const openingAtEnd = useRef(false)
+  const id = useId()
+  const [regular, destructive] = [actions.filter(action => !action.destructive), actions.filter(action => action.destructive)]
+
+  function dismiss(returnFocus = true) {
+    setOpen(false)
+    if (returnFocus) trigger.current?.focus()
+  }
+
+  useEffect(() => {
+    if (!open || !menu.current) return
+    const items = menuItems(menu.current)
+    const focusItem = openingAtEnd.current ? items.at(-1) : items[0]
+    const destination = focusItem ?? menu.current
+    destination.focus()
+    function outside(event: PointerEvent) {
+      if (!root.current?.contains(event.target as Node)) dismiss(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [open])
+
+  function row(action: HeaderAction, mobileOnly = false) {
+    const props = { className: 'page-header-menu-row', tabIndex: -1, role: 'menuitem', 'data-destructive': action.destructive, 'data-mobile-only': mobileOnly }
+    const label = <>{action.icon && <HeaderIcon src={action.icon} />}{action.label}</>
+    return action.href !== undefined
+      ? <a key={action.label} {...props} href={action.href} onClick={() => dismiss()}>{label}</a>
+      : <button key={action.label} {...props} type="button" disabled={action.disabled} onClick={() => {
+        dismiss()
+        action.onClick()
+      }}>{label}</button>
+  }
+
+  return <div className="page-header-menu" ref={root} data-narrow-only={!actions.length} data-breadcrumb={breadcrumb}>
+    <button ref={trigger} type="button" className="page-header-menu-trigger" id={`${id}-trigger`} aria-label={label}
+      title={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
+      onClick={() => {
+        openingAtEnd.current = false
+        if (open) dismiss()
+        else setOpen(true)
+      }} onKeyDown={event => {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+        event.preventDefault()
+        openingAtEnd.current = event.key === 'ArrowUp'
+        setOpen(true)
+      }}>
+      <HeaderIcon src={more} />
+    </button>
+    {open && <div ref={menu} id={id} className="page-header-menu-panel" role="menu" tabIndex={-1}
+      aria-labelledby={`${id}-trigger`} onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          dismiss()
+        } else if (event.key === 'Tab') dismiss()
+        else moveInMenu(event)
+      }}>
+      {narrowAction && row(narrowAction, true)}
+      {regular.map(action => row(action))}
+      {destructive.length > 0 && (regular.length > 0 || narrowAction) && <div className="page-header-menu-divider" role="separator"
+        data-mobile-only={!regular.length} />}
+      {destructive.map(action => row(action))}
+    </div>}
+  </div>
+}
+
+export function Breadcrumb({ ancestors, current }: { ancestors: BreadcrumbLink[]; current: string }) {
+  const hidden = ancestors.length > 3 ? ancestors.slice(1, -1) : []
+  const visible = hidden.length ? [...ancestors.slice(0, 1), ...ancestors.slice(-1)] : ancestors
+  return <nav aria-label="Breadcrumb" className="page-breadcrumb"><ol>
+    {visible.map(({ href, label }, index) => <Fragment key={href}>
+      <li><a href={href}>{label}</a><HeaderIcon src={separator} /></li>
+      {index === 0 && hidden.length > 0 && <li>
+        <HeaderMenu label={`Show ${hidden.length} more levels`} actions={hidden} breadcrumb />
+        <HeaderIcon src={separator} />
+      </li>}
+    </Fragment>)}
+    <li aria-current="page">{current}</li>
+  </ol></nav>
+}
+
+export function PageTabs({ items, active, panelId, label }: {
+  items: HeaderTab[]; active: string; panelId: string; label: string
+}) {
+  return <div className="page-tabs" role="tablist" aria-label={label} onKeyDown={event => {
+    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'))
+    const current = tabs.findIndex(tab => tab === event.target)
+    if (current < 0) return
+    let next: number
+    switch (event.key) {
+      case 'ArrowRight': next = (current + 1) % tabs.length; break
+      case 'ArrowLeft': next = (current - 1 + tabs.length) % tabs.length; break
+      case 'Home': next = 0; break
+      case 'End': next = tabs.length - 1; break
+      default: return
+    }
+    event.preventDefault()
+    tabs[next]?.focus()
+    tabs[next]?.click()
+  }}>
+    {items.map(tab => <a key={tab.id} id={`${panelId}-${tab.id}`} href={tab.href} role="tab"
+      tabIndex={tab.id === active ? 0 : -1} aria-selected={tab.id === active} aria-controls={panelId}
+      onKeyDown={event => {
+        if (event.key !== ' ') return
+        event.preventDefault()
+        event.currentTarget.click()
+      }}>{tab.label}</a>)}
+  </div>
+}
+
+type LifecycleStatus = 'Canonical' | 'Draft' | 'Pending evaluation' | 'Validated' | 'Evaluated with issues' | 'Deprecated'
+const lifecycleIcons: Partial<Record<LifecycleStatus, string>> = {
+  'Pending evaluation': clock, Validated: checkCircle, 'Evaluated with issues': warning,
+}
+
+export function StatusChip({ status, version }: { status: LifecycleStatus; version?: string }) {
+  const icon = lifecycleIcons[status]
+  return <span className="page-header-status" data-lifecycle={status}>
+    {icon ? <HeaderIcon src={icon} /> : <span className="page-header-status-indicator" aria-hidden="true" />}
+    {status}{version && ` · v${version}`}
+  </span>
+}
+
+export function SaveStatus({ state, elapsed }: {
+  state: 'unsaved' | 'saving' | 'saved' | 'restored' | 'published'; elapsed?: string
+}) {
+  const labels = {
+    unsaved: 'Unsaved changes', saving: 'Saving…', saved: elapsed ? `Saved · ${elapsed}` : 'Saved',
+    restored: 'Recovery point loaded · not saved', published: 'Published · read-only',
+  }
+  const icons = { unsaved: undefined, saving: undefined, saved: checkCircle, restored: restore, published: lock }
+  const icon = icons[state]
+  return <span className="page-header-status" data-save-state={state} role="status">
+    {icon ? <HeaderIcon src={icon} /> : <span className="page-header-status-indicator" aria-hidden="true" />}
+    {labels[state]}
+  </span>
+}
+
+export function PageHeader({ title, id, titleRef, description, meta, ancestors, version, status, primary, secondary, overflow, tabs }: {
+  title: string; id: string; titleRef?: Ref<HTMLHeadingElement>; description?: string; meta?: string
+  ancestors?: BreadcrumbLink[]; version?: string; status?: ReactNode
+  primary?: HeaderAction; secondary?: HeaderAction; overflow?: HeaderAction[]
+  tabs?: { items: HeaderTab[]; active: string; panelId: string; label: string }
+}) {
+  const hasOverflow = Boolean(overflow?.length)
+  return <header className="page-header">
+    {ancestors?.length ? <Breadcrumb ancestors={ancestors} current={title} /> : null}
+    <div className="page-header-main">
+      <div className="page-header-copy">
+        <div className="page-header-title">
+          <h1 id={id} ref={titleRef} tabIndex={-1}>{title}</h1>
+          {version && <span className="onboarding-badge page-header-version">v{version}</span>}
+          {status}
+        </div>
+        {description && <p className="page-header-description">{description}</p>}
+        {meta && <p className="page-header-meta">{meta}</p>}
+      </div>
+      {(primary || secondary || hasOverflow) && <div className="page-header-actions" role="group" aria-label="Page actions">
+        {(hasOverflow || (primary && secondary)) && <HeaderMenu label="More actions" actions={overflow ?? []}
+          {...(primary && secondary ? { narrowAction: secondary } : {})} />}
+        {secondary && <HeaderButton action={secondary} mobileOverflow={Boolean(primary)} />}
+        {primary && <HeaderButton action={primary} primary />}
+      </div>}
+    </div>
+    {tabs && <PageTabs {...tabs} />}
+  </header>
+}

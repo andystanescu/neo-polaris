@@ -31,6 +31,15 @@ export function readWorkspace(): WorkspaceDraft | undefined {
   } catch { /* An unreadable draft can be replaced through onboarding. */ }
 }
 
+export function isWorkspaceDefined(workspace: WorkspaceDraft | undefined): workspace is WorkspaceDraft {
+  if (!workspace) return false
+  if (workspace.onboardingCompleted === true) return true
+  const { foundations, entities, versions } = workspace.project
+  // Older previews could leave an empty placeholder without recording onboarding completion.
+  return Object.values(foundations).some(group => Object.keys(group).length > 0)
+    || Object.keys(entities).length > 0 || Object.keys(versions).length > 0
+}
+
 export function saveWorkspace(workspace: WorkspaceDraft) {
   try {
     localStorage.setItem(workspaceKey, JSON.stringify(workspace))

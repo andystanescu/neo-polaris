@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { PolarisCompass } from './polaris-compass.tsx'
-import chevron from './assets/icon-chevron-down.svg'
 
 export type NavigationItem = { id: string; label: string; icon: string }
 
@@ -75,7 +74,8 @@ export function FloatingNavigation({ items, current, profile, workspace, onNavig
   return <div className="floating-navigation" ref={region} data-expanded={expanded}>
     <button className="polaris-island" ref={trigger} type="button" aria-label="Polaris navigation"
       aria-expanded={expanded} aria-controls={navigationId} onClick={() => setExpanded(value => !value)}>
-      <Brand /><img className="floating-chevron" src={chevron} width={16} height={16} alt="" />
+      <Brand />
+      <span className="floating-menu-icon" aria-hidden="true"><span /><span /><span /></span>
     </button>
     <nav id={navigationId} aria-label="Workspace navigation" className="floating-rail" onKeyDown={moveFocus}>
       {expanded && <div className="floating-workspace"><span className="onboarding-overline">Workspace</span><strong>{workspace}</strong></div>}
