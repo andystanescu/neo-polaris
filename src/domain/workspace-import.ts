@@ -1,7 +1,7 @@
-import type { Foundations } from './foundations.ts'
+import type { FoundationKind, Foundations } from './foundations.ts'
 import type { Project } from './project.ts'
 
-type ImportArea = keyof Foundations
+type ImportArea = FoundationKind
 
 export type FoundationImport = {
   foundations: Foundations

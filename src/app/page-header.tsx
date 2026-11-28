@@ -22,10 +22,10 @@ function HeaderIcon({ src }: { src: string }) {
     style={{ '--page-header-icon': `url("${src}")` } as CSSProperties} />
 }
 
-function HeaderButton({ action, primary = false, mobileOverflow = false }: {
-  action: HeaderAction; primary?: boolean; mobileOverflow?: boolean
+function HeaderButton({ action, primary = false, tertiary = false, mobileOverflow = false }: {
+  action: HeaderAction; primary?: boolean; tertiary?: boolean; mobileOverflow?: boolean
 }) {
-  const props = { className: 'onboarding-button page-header-action', 'data-primary': primary, 'data-mobile-overflow': mobileOverflow }
+  const props = { className: 'onboarding-button page-header-action', 'data-primary': primary, 'data-tertiary': tertiary, 'data-mobile-overflow': mobileOverflow }
   const content = <>{action.icon && <HeaderIcon src={action.icon} />}{action.label}</>
   return action.href !== undefined ? <a {...props} href={action.href}>{content}</a>
     : <button {...props} type="button" disabled={action.disabled} onClick={action.onClick}>{content}</button>
@@ -175,10 +175,10 @@ export function SaveStatus({ state, elapsed }: {
   </span>
 }
 
-export function PageHeader({ title, id, titleRef, description, meta, ancestors, version, status, primary, secondary, overflow, tabs }: {
+export function PageHeader({ title, id, titleRef, description, meta, ancestors, version, status, primary, secondary, tertiary, overflow, tabs }: {
   title: string; id: string; titleRef?: Ref<HTMLHeadingElement>; description?: string; meta?: string
   ancestors?: BreadcrumbLink[]; version?: string; status?: ReactNode
-  primary?: HeaderAction; secondary?: HeaderAction; overflow?: HeaderAction[]
+  primary?: HeaderAction; secondary?: HeaderAction; tertiary?: HeaderAction; overflow?: HeaderAction[]
   tabs?: { items: HeaderTab[]; active: string; panelId: string; label: string }
 }) {
   const hasOverflow = Boolean(overflow?.length)
@@ -194,9 +194,10 @@ export function PageHeader({ title, id, titleRef, description, meta, ancestors, 
         {description && <p className="page-header-description">{description}</p>}
         {meta && <p className="page-header-meta">{meta}</p>}
       </div>
-      {(primary || secondary || hasOverflow) && <div className="page-header-actions" role="group" aria-label="Page actions">
+      {(primary || secondary || tertiary || hasOverflow) && <div className="page-header-actions" role="group" aria-label="Page actions">
         {(hasOverflow || (primary && secondary)) && <HeaderMenu label="More actions" actions={overflow ?? []}
           {...(primary && secondary ? { narrowAction: secondary } : {})} />}
+        {tertiary && <HeaderButton action={tertiary} tertiary />}
         {secondary && <HeaderButton action={secondary} mobileOverflow={Boolean(primary)} />}
         {primary && <HeaderButton action={primary} primary />}
       </div>}

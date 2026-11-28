@@ -3,14 +3,21 @@ export type SpacingToken = `spacing.${string}`
 export type RadiusToken = `radius.${string}`
 export type BreakpointToken = `breakpoint.${string}`
 
-export type Foundations = {
+type TokenFoundations = {
   readonly colours: Readonly<Partial<Record<ColourToken, string>>>
   readonly spacing: Readonly<Partial<Record<SpacingToken, number>>>
   readonly radii: Readonly<Partial<Record<RadiusToken, number>>>
   readonly breakpoints: Readonly<Partial<Record<BreakpointToken, number>>>
 }
 
-export type FoundationKind = keyof Foundations
+export type Foundations = TokenFoundations & {
+  readonly elevation?: Readonly<Record<string, string>>
+  readonly typography?: Readonly<Record<string, { fontFamily: string }>>
+  readonly sizes?: Readonly<Record<string, number>>
+  readonly icons?: Readonly<Record<string, string>>
+}
+
+export type FoundationKind = keyof TokenFoundations
 
 export type PropertyValue =
   | { readonly kind: 'text'; readonly value: string }

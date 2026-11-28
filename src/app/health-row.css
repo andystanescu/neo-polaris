@@ -1,0 +1,38 @@
+.home-content { display: grid; grid-template-columns: minmax(0,1fr) 360px; gap: 24px; align-items: start; }
+.home-content > * { min-width: 0; }
+.home-content[data-setup-complete='true'] { grid-template-columns: minmax(0,360px); }
+.health-panel { padding: 16px; border: 1px solid var(--polaris-color-border-subtle); border-radius: var(--polaris-radius-xl); background: var(--polaris-color-bg-surface); }
+.health-panel header { display: flex; align-items: center; gap: 8px; padding: 0 4px 4px; margin-bottom: 12px; flex-wrap: wrap; }
+.health-panel h2 { margin: 0; font: 700 16px/24px var(--polaris-font-heading); }
+.health-panel ul { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 12px; }
+.health-empty { min-height: 354px; padding: 40px 24px; display: flex; flex-direction: column; align-items: center; gap: 16px; border: 1px dashed var(--polaris-color-border-control); border-radius: var(--polaris-radius-xl); text-align: center; }
+.health-illustration { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--onboarding-selected); --compass-ink: var(--polaris-color-text-primary); --compass-orange: var(--polaris-color-bg-brand); }
+.health-illustration .polaris-compass { width: 40px; height: 40px; }
+.health-empty h3 { margin: 0; font: 700 20px/28px var(--polaris-font-heading); }
+.health-empty p { color: var(--polaris-color-text-secondary); }
+.health-row { --health-tone: var(--polaris-color-text-secondary); display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 2px 12px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit; text-align: left; }
+.health-row[data-status='Healthy'] { --health-tone: var(--onboarding-success); }
+.health-row[data-status='Warnings'] { --health-tone: var(--onboarding-accent); }
+.health-row[data-status='Failing'] { --health-tone: var(--polaris-color-text-danger); }
+button.health-row:hover { background: var(--onboarding-tint); }
+.health-row[aria-pressed='true'] { background: var(--onboarding-selected); border-color: var(--onboarding-accent); }
+.health-row:focus-visible { outline-offset: -2px; }
+.health-status-icon { flex: none; width: 18px; height: 18px; color: var(--health-tone); background: currentColor; mask: var(--health-icon) center/contain no-repeat; }
+.health-row[data-status='Warnings'] .health-status-icon { mask: none; background: transparent; border: 1.5px solid; border-radius: 50%; text-align: center; font: 600 12px/15px serif; }
+.health-area { flex: 1; min-width: 0; display: grid; }
+.health-area strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.health-area small { color: var(--health-tone); font-size: 12px; line-height: 16px; }
+.health-count { width: 52px; flex: none; text-align: right; font: 400 14px/20px monospace; color: var(--polaris-color-text-secondary); }
+.health-row[data-status='Failing'] [data-count='fail'],.health-row[data-status='Warnings'] [data-count='warning'] { color: var(--health-tone); }
+.health-columns { display: flex; gap: 10px; padding: 0 12px 0 40px; color: var(--polaris-color-text-secondary); font-size: 12px; }
+.health-columns span:first-child { flex: 1; }
+.health-columns span:not(:first-child) { width: 52px; text-align: right; }
+.health-row[data-compact='true'] { min-height: 36px; gap: 8px; }
+.health-row[data-compact='true'] .health-area small { display: none; }
+.health-row[data-compact='true'] .health-count { width: 36px; font-size: 12px; }
+.health-skeleton { display: inline-block; width: 24px; height: 12px; border-radius: 4px; background: var(--polaris-color-bg-disabled); animation: health-pulse 1s ease-in-out infinite alternate; }
+.health-row[data-status='Scanning…'] .health-status-icon { mask: none; background: transparent; border: 2px solid var(--polaris-color-border-subtle); border-top-color: var(--onboarding-accent); border-radius: 50%; animation: health-spin .8s linear infinite; }
+@keyframes health-spin { to { transform: rotate(360deg); } }
+@keyframes health-pulse { to { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .health-skeleton,.health-row[data-status='Scanning…'] .health-status-icon { animation: none; } }
+@media (width < 960px) { .home-content { grid-template-columns: minmax(0,1fr); } }

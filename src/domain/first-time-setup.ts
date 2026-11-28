@@ -1,0 +1,42 @@
+import type { Project } from './project.ts'
+
+export type WorkspaceDraft = {
+  name: string
+  madeBy: string
+  project: Project
+  onboardingCompleted?: true
+  firstTimeSetupCompleted?: true
+  firstSystemVersion?: { savedAt: string; project: Project }
+}
+
+function hasContent(group: object | undefined) {
+  return Object.values(group ?? {}).some(value => value != null && value !== '')
+}
+
+export function firstTimeSetup(workspace?: WorkspaceDraft) {
+  const foundations = workspace?.project.foundations
+  const steps = {
+    workspace: Boolean(workspace?.name.trim() && workspace.madeBy.trim()),
+    colours: hasContent(foundations?.colours),
+    typography: hasContent(foundations?.typography),
+    dimensions: hasContent(foundations?.spacing) && hasContent(foundations?.sizes) && hasContent(foundations?.radii),
+    icons: hasContent(foundations?.icons),
+    firstVersion: Boolean(workspace?.firstSystemVersion),
+  }
+  const completed = workspace?.firstTimeSetupCompleted === true || Object.values(steps).every(Boolean)
+  return { steps, completed, showSection: !completed }
+}
+
+export function recordSetupCompletion(workspace: WorkspaceDraft): WorkspaceDraft {
+  return !workspace.firstTimeSetupCompleted && firstTimeSetup(workspace).completed
+    ? { ...workspace, firstTimeSetupCompleted: true }
+    : workspace
+}
+
+export function saveFirstSystemVersion(workspace: WorkspaceDraft): WorkspaceDraft {
+  if (workspace.firstSystemVersion) return recordSetupCompletion(workspace)
+  return recordSetupCompletion({
+    ...workspace,
+    firstSystemVersion: { savedAt: new Date().toISOString(), project: structuredClone(workspace.project) },
+  })
+}

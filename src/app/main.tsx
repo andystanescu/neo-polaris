@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { useEffect, useState } from 'react'
 import { Login } from './login.tsx'
 import { Onboarding, WorkspaceHome } from './onboarding.tsx'
-import type { WorkspaceDraft } from './onboarding.tsx'
+import { recordSetupCompletion, type WorkspaceDraft } from '../domain/first-time-setup.ts'
 import { initializeTheme } from './theme.ts'
 import { PolarisHelp } from './user-menu.tsx'
 import { isWorkspaceDefined, previewNavigator, readSession, readWorkspace, saveWorkspace, sessionKey, writeSession } from './preview-session.ts'
@@ -81,7 +81,7 @@ function App() {
   }
 
   function completeOnboarding(draft: WorkspaceDraft) {
-    const completed = { ...draft, onboardingCompleted: true } as const
+    const completed = recordSetupCompletion({ ...draft, onboardingCompleted: true })
     setWorkspaceSaved(!replayOnboarding && saveWorkspace(completed))
     setWorkspace(completed)
     setDefiningWorkspace(false)
@@ -100,9 +100,9 @@ function App() {
       jsonImportWorkspace={definedWorkspace} onCancelImport={() => setImportingJson(false)} />
   }
   if (definedWorkspace || (!replayOnboarding && !definingWorkspace
-    && (workspace || skipOnboarding || window.location.hash === '#home'))) {
+    && (workspace || skipOnboarding || window.location.hash === '#home' || /^#(home|foundations|library)\/setup\//.test(window.location.hash)))) {
     return <WorkspaceHome navigator={previewNavigator} workspace={definedWorkspace} workspaceSaved={workspaceSaved}
-      replayOnboarding={replayOnboarding} onDefineWorkspace={defineWorkspace}
+      replayOnboarding={replayOnboarding} onDefineWorkspace={defineWorkspace} onSaveWorkspace={completeOnboarding}
       onImportJson={() => setImportingJson(true)} onSignOut={signOut} />
   }
   return <Onboarding navigator={previewNavigator} onComplete={completeOnboarding} onSignOut={signOut} />

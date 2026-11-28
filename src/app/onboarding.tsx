@@ -7,13 +7,20 @@ import { UserMenu } from './user-menu.tsx'
 import { WorkspaceSearch } from './workspace-search.tsx'
 import type { SearchEntry } from './search-index.ts'
 import { PageHeader } from './page-header.tsx'
+import { FirstTimeSetupPanel, setupItems } from './first-time-setup-panel.tsx'
+import { SetupDestination } from './setup-destination.tsx'
+import { currentVersion, EntityCard, FoundationCards, FoundationDetails } from './catalogue.tsx'
+import { categories, categoryNames, entityAreas } from '../domain/catalogue.ts'
+import { useWorkspaceScan } from './use-workspace-scan.ts'
+import { HealthByArea } from './health-by-area.tsx'
+import { HomeUsageStats } from './home-usage-stats.tsx'
 import type { NavigatorProfile } from './user-menu.tsx'
 import { ImportAreaRow } from './import-rows.tsx'
 import { ImportProgress } from './import-progress.tsx'
 import { getDefaultJobs, getImportJobs, getReviewAreas } from './onboarding-import.ts'
 import type { ImportJob } from './onboarding-import.ts'
 import { phaseOneProject } from '../fixtures/phase-one.ts'
-import { emptyWorkspaceProject, foundationAreas, readWorkspaceTokens } from '../domain/workspace-import.ts'
+import { emptyWorkspaceProject, readWorkspaceTokens } from '../domain/workspace-import.ts'
 import type { FoundationImport } from '../domain/workspace-import.ts'
 import type { Project } from '../domain/project.ts'
 import arrowLeft from './assets/icon-arrow-left.svg'
@@ -26,7 +33,7 @@ import home from './assets/icon-home.svg'
 import components from './assets/icon-component.svg'
 import library from './assets/icon-book-open.svg'
 
-export type WorkspaceDraft = { name: string; madeBy: string; project: Project; onboardingCompleted?: true }
+import { firstTimeSetup, type WorkspaceDraft } from '../domain/first-time-setup.ts'
 
 const steps = ['Workspace', 'Start', 'Review', 'Import'].map((label, index) => ({ id: String(index + 1), label }))
 const colourTokenCount = Object.values(phaseOneProject.foundations).reduce((count, group) => count + Object.keys(group).length, 0)
@@ -37,8 +44,6 @@ const choices = [
 ] as const
 
 type StartChoice = (typeof choices)[number]['id']
-type Area = keyof typeof foundationAreas
-const areaKeys = Object.keys(foundationAreas) as Area[]
 
 function Icon({ src, size = 20 }: { src: string; size?: number }) {
   return <img className="onboarding-icon" src={src} width={size} height={size} alt="" />
@@ -264,7 +269,7 @@ export function Onboarding({ navigator, onComplete, onSignOut, jsonImportWorkspa
         <div className="onboarding-actions">
           {!project && <Action primary={false} direction="back" onClick={() => setStep(start === 'json' ? 3 : 2)}>Cancel import</Action>}
           <Action disabled={!project} onClick={() => {
-            if (project) onComplete({ name, madeBy, project })
+            if (project) onComplete({ ...jsonImportWorkspace, name, madeBy, project })
           }}>Go to Home</Action>
         </div>
       </>}
@@ -277,6 +282,8 @@ const workspaceAreas = [
   homeArea,
   { id: 'foundations', label: 'Foundations', icon: palette },
   { id: 'components', label: 'Components', icon: components },
+  { id: 'patterns', label: 'Patterns', icon: layers },
+  { id: 'layouts', label: 'Layouts', icon: library },
   { id: 'library', label: 'Library', icon: library },
 ]
 
@@ -296,18 +303,25 @@ function rememberedComponentView(id: string) {
 }
 
 const areaDescriptions = {
-  foundations: 'Review the colour, spacing, radius, and breakpoint tokens in this workspace.',
+  foundations: 'Browse the foundations in this workspace.',
+  patterns: 'Browse the reusable patterns in this workspace.',
+  layouts: 'Browse the reusable layouts in this workspace.',
   components: 'Browse the reusable components in this workspace.',
   library: 'Browse the components, patterns, and layouts that make up this workspace.',
 }
 
-export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnboarding, onDefineWorkspace, onImportJson, onSignOut }: {
+export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnboarding, onSaveWorkspace, onDefineWorkspace, onImportJson, onSignOut }: {
   navigator: NavigatorProfile; workspace: WorkspaceDraft | undefined; workspaceSaved: boolean; replayOnboarding: boolean
-  onDefineWorkspace: () => void; onImportJson: () => void; onSignOut: () => void
+  onSaveWorkspace: (draft: WorkspaceDraft) => void; onDefineWorkspace: () => void; onImportJson: () => void; onSignOut: () => void
 }) {
   const title = useRef<HTMLHeadingElement>(null)
   const [location, setLocation] = useState(workspaceLocation)
-  const { area, item, view } = workspace ? location : { area: homeArea, item: undefined, view: undefined }
+  const setupItem = location.item === 'setup' ? setupItems.find(step => step.area === location.area.id && step.id === location.view) : undefined
+  const { area, item, view } = workspace || setupItem ? location : { area: homeArea, item: undefined, view: undefined }
+  const isHome = area.id === 'home' && !setupItem
+  const scan = useWorkspaceScan(isHome ? workspace?.project : undefined)
+  const [healthArea, setHealthArea] = useState<string>()
+  const findings = scan.result?.findings.filter(finding => !healthArea || finding.area === healthArea)
   const project = workspace?.project ?? emptyWorkspaceProject
   const content = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -317,29 +331,42 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
     return () => window.removeEventListener('hashchange', followHash)
   }, [])
   useEffect(() => {
-    const target = item && content.current?.querySelector<HTMLElement>(`[data-search-target="${CSS.escape(item)}"]`)
+    const targetId = area.id === 'foundations' && !setupItem ? view ?? item : item
+    const target = targetId && content.current?.querySelector<HTMLElement>(`[data-search-target="${CSS.escape(targetId)}"]`)
     if (target) target.focus()
-  }, [area.id, item])
+  }, [area.id, item, view, setupItem])
   function navigate(id: string, entry?: SearchEntry) {
-    window.location.hash = entry ? `${id}/${encodeURIComponent(entry.id)}` : id
+    window.location.hash = entry ? `${id}/${entry.category ? entry.category + '/' : ''}${encodeURIComponent(entry.id)}` : id
     setLocation(workspaceLocation())
     if (entry && area.id === id && item === encodeURIComponent(entry.id)) {
       content.current?.querySelector<HTMLElement>(`[data-search-target="${CSS.escape(item)}"]`)?.focus()
     }
   }
-  const tokens = Object.values(project.foundations).reduce((count, group) => count + Object.keys(group).length, 0)
   const entities = Object.values(project.entities).filter(entity => entity !== undefined)
-  const visibleEntities = area.id === 'components' ? entities.filter(entity => entity.kind === 'component') : entities
-  const component = area.id === 'components' && item
-    ? visibleEntities.find(entity => encodeURIComponent(entity.id) === item) : undefined
-  const version = component && Object.values(project.versions).find(candidate =>
-    candidate?.kind === 'component' && candidate.entityId === component.id)
-  const selectedView = view ?? (component ? rememberedComponentView(component.id) : null)
+  const visibleEntities = entities.filter(entity => area.id === 'library' || area.id === entityAreas[entity.kind])
+  const selectedEntity = !setupItem && visibleEntities.find(entity => encodeURIComponent(entity.id) === item)
+  const version = selectedEntity && currentVersion(project, selectedEntity)
+  const category = area.id === 'foundations' && item && !setupItem ? categories.find(key => key === item)
+    ?? categories.find(key => Object.keys(project.foundations[key] ?? {}).some(token => encodeURIComponent(token) === item)) : undefined
+  const previousRoute = useRef(location)
+  useEffect(() => {
+    const previous = previousRoute.current
+    previousRoute.current = location
+    if (item) {
+      if (!content.current?.querySelector('[data-search-target="' + CSS.escape(area.id === 'foundations' ? view ?? item : item) + '"]')) title.current?.focus()
+    } else if (previous.item) {
+      const href = '#' + previous.area.id + '/' + previous.item
+      const card = content.current?.querySelector<HTMLAnchorElement>('a.component-card[href="' + CSS.escape(href) + '"]')
+      const destination = card ?? title.current
+      destination?.focus()
+    }
+  }, [location, area.id, item, view])
+  const selectedView = view ?? (selectedEntity ? rememberedComponentView(selectedEntity.id) : null)
   const activeView = componentViews.find(tab => tab.id === selectedView)?.id ?? 'overview'
   useEffect(() => {
-    if (!component || view !== activeView) return
-    try { sessionStorage.setItem(`polaris.component-view.${component.id}`, activeView) } catch { /* Keep the view in the URL. */ }
-  }, [component, activeView, view])
+    if (!selectedEntity || view !== activeView) return
+    try { sessionStorage.setItem(`polaris.component-view.${selectedEntity.id}`, activeView) } catch { /* Keep the view in the URL. */ }
+  }, [selectedEntity, activeView, view])
   const panelId = 'workspace-component-panel'
   return <div className="onboarding workspace-shell">
     <header className="onboarding-header">
@@ -350,24 +377,29 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         <UserMenu navigator={navigator} onSignOut={onSignOut} hasUnsavedChanges={Boolean(workspace && !workspaceSaved)} />
       </div>
     </header>
-    <main className="onboarding-body" aria-labelledby="workspace-home" ref={content}>
+    <main className="onboarding-body" data-first-time-setup={area.id === 'home'
+      ? (firstTimeSetup(workspace).showSection ? 'outstanding' : 'complete') : undefined} aria-labelledby="workspace-home" ref={content}>
       {workspace && !workspaceSaved && <p role="status">{replayOnboarding
         ? 'This workspace is for the onboarding replay. It is available until you refresh or sign out.'
         : 'This browser could not save the workspace. It remains available in this tab.'}</p>}
-      {component ? <PageHeader title={component.name} id="workspace-home" titleRef={title}
-        ancestors={[{ label: 'Components', href: '#components' }]}
+      {setupItem ? <PageHeader title={setupItem.title} id="workspace-home" titleRef={title} ancestors={[{ label: 'Home', href: '#home' }]} />
+        : category ? <PageHeader title={categoryNames[category]} id="workspace-home" titleRef={title}
+          ancestors={[{ label: 'Foundations', href: '#foundations' }]} />
+        : selectedEntity ? <PageHeader title={selectedEntity.name} id="workspace-home" titleRef={title}
+        ancestors={[{ label: area.label, href: '#' + area.id }]}
         {...(version ? {
           description: version.contract.intendedUse,
           version: version.number,
           tabs: {
-            active: activeView, panelId, label: `${component.name} views`,
-            items: componentViews.map(tab => ({ ...tab, href: `#components/${item}/${tab.id}` })),
+            active: activeView, panelId, label: `${selectedEntity.name} views`,
+            items: componentViews.map(tab => ({ ...tab, href: `#${area.id}/${item}/${tab.id}` })),
           },
         } : {})} />
         : area.id === 'home' ? <PageHeader title="Home" id="workspace-home" titleRef={title}
           {...(workspace ? {
             description: 'Review your workspace foundations and browse the components, patterns, and layouts in your draft.',
             meta: workspace.madeBy ? `${workspace.name} by ${workspace.madeBy}` : workspace.name,
+            tertiary: { label: 'Run scan', onClick: scan.run, disabled: scan.state === 'loading' },
             primary: { label: 'Import JSON', onClick: onImportJson, icon: layers },
           } : {
             description: 'Define a workspace to get started with your design system.',
@@ -375,20 +407,23 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
           })} />
           : <PageHeader title={area.label} id="workspace-home" titleRef={title}
             description={areaDescriptions[area.id as keyof typeof areaDescriptions]} />}
-      {area.id === 'home' && workspace && <section className="onboarding-panel">
-        <h2>Workspace draft</h2>
-        <p>{tokens} foundation {tokens === 1 ? 'token' : 'tokens'} / {entities.length} library items</p>
+      {setupItem && <SetupDestination key={setupItem.id} item={setupItem} workspace={workspace} onSave={onSaveWorkspace} />}
+      {!setupItem && area.id === 'home' && workspace && <HomeUsageStats project={project} totals={scan.result?.totals} scanState={scan.state} />}
+      {!setupItem && area.id === 'home' && <div className="home-content" data-setup-complete={firstTimeSetup(workspace).completed}>
+        <FirstTimeSetupPanel workspace={workspace} />
+        <HealthByArea {...(scan.result ? { areas: scan.result.areas } : {})} scanning={scan.state === 'loading'}
+          failed={scan.state === 'error'} {...(healthArea ? { selected: healthArea } : {})} onSelect={setHealthArea} />
+      </div>}
+      {isHome && findings && (findings.length > 0 || healthArea) && <section className="onboarding-panel" aria-labelledby="health-findings">
+        <h2 id="health-findings">Needs attention</h2>
+        <p role="status">{findings.length} {findings.length === 1 ? 'finding' : 'findings'}{healthArea &&
+          ' in ' + scan.result?.areas.find(entry => entry.id === healthArea)?.label}</p>
+        {findings.length > 0 && <ul>{findings.map((finding, index) => <li key={index}>
+          <strong>{finding.severity === 'fails' ? 'Fail' : 'Warning'}</strong> {finding.message}</li>)}</ul>}
       </section>}
-      {area.id === 'foundations' && areaKeys.map(key => <section className="onboarding-panel" key={key}>
-        <h2>{foundationAreas[key]}</h2>
-        {Object.keys(project.foundations[key]).length > 0 ? <dl className="workspace-tokens">
-          {Object.entries(project.foundations[key]).map(([token, value]) => <div key={token}
-            className="workspace-search-target" data-search-target={encodeURIComponent(token)} tabIndex={-1}>
-            <dt>{token}</dt><dd>{value}{typeof value === 'number' ? 'px' : ''}</dd>
-          </div>)}
-        </dl> : <p>No tokens yet.</p>}
-      </section>)}
-      {component && (version ? <section className="onboarding-panel workspace-search-target" id={panelId} role="tabpanel"
+      {!setupItem && area.id === 'foundations' && (category ? <FoundationDetails foundations={project.foundations} category={category} />
+        : <FoundationCards foundations={project.foundations} />)}
+      {selectedEntity && (version ? <section className="onboarding-panel workspace-search-target" id={panelId} role="tabpanel"
         aria-labelledby={`${panelId}-${activeView}`} data-search-target={item} tabIndex={0}>
         {activeView === 'overview' && <><h2>Overview</h2><p>Purpose: {version.contract.purpose}</p></>}
         {activeView === 'docs' && <><h2>Behaviour</h2>{version.contract.behaviour.length
@@ -396,15 +431,10 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         {activeView === 'accessibility' && <><h2>Accessibility</h2>{version.contract.accessibility.length
           ? <ul>{version.contract.accessibility.map(note => <li key={note}>{note}</li>)}</ul> : <p>No accessibility guidance yet.</p>}</>}
       </section> : <section className="onboarding-panel" data-search-target={item} tabIndex={-1}><p>No version details yet.</p></section>)}
-      {!component && (area.id === 'components' || area.id === 'library') && <section className="onboarding-panel">
-        <h2>{area.id === 'components' ? 'Workspace components' : 'Workspace library'}</h2>
-        {visibleEntities.length > 0 ? <ul className="onboarding-list">{visibleEntities.map(entity =>
-          <li className="import-task-row workspace-search-target" key={entity.id}
-            data-search-target={encodeURIComponent(entity.id)} tabIndex={-1}>
-            <strong>{entity.kind === 'component' ? <a href={`#components/${encodeURIComponent(entity.id)}`}>{entity.name}</a> : entity.name}</strong>
-            <small>{entity.kind}</small></li>)}
-        </ul> : <p>This workspace has no {area.id === 'components' ? 'components' : 'library items'} yet.</p>}
-      </section>}
+      {!setupItem && !selectedEntity && ['components','patterns','layouts','library'].includes(area.id) && (visibleEntities.length
+        ? <ul className="catalogue-grid" aria-label={area.label}>{visibleEntities.map(entity =>
+          <EntityCard key={entity.id} project={project} entity={entity} />)}</ul>
+        : <p>This workspace has no {area.id === 'library' ? 'library items' : area.id} yet.</p>)}
     </main>
   </div>
 }

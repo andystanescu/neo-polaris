@@ -1,7 +1,5 @@
-import { listFoundationOptions } from '../domain/foundations.ts'
-import type { FoundationKind } from '../domain/foundations.ts'
 import type { Project } from '../domain/project.ts'
-import { foundationAreas } from '../domain/workspace-import.ts'
+import { categories, entityAreas } from '../domain/catalogue.ts'
 
 export const searchGroups = ['Components', 'Tokens', 'Icons', 'Patterns', 'Layouts'] as const
 export type SearchGroup = typeof searchGroups[number]
@@ -9,7 +7,8 @@ export type SearchEntry = {
   id: string
   label: string
   group: SearchGroup
-  area: 'components' | 'foundations' | 'library'
+  area: 'components' | 'foundations' | 'patterns' | 'layouts'
+  category?: string
   detail: string
   swatch?: string
 }
@@ -18,12 +17,11 @@ export function indexWorkspace(project: Project): SearchEntry[] {
   const groups = { component: 'Components', pattern: 'Patterns', layout: 'Layouts' } as const
   const entities = Object.values(project.entities).flatMap((entity): SearchEntry[] => entity ? [{
     id: entity.id, label: entity.name, group: groups[entity.kind], detail: groups[entity.kind],
-    area: entity.kind === 'component' ? 'components' : 'library',
+    area: entityAreas[entity.kind],
   }] : [])
-  const kinds = Object.keys(foundationAreas) as FoundationKind[]
-  const tokens = kinds.flatMap(kind => listFoundationOptions(project.foundations, kind).map(({ token, value }): SearchEntry => ({
-    id: token, label: token, group: 'Tokens', area: 'foundations',
-    detail: typeof value === 'number' ? `${value}px` : value ?? '',
+  const tokens = categories.flatMap(kind => Object.entries(project.foundations[kind] ?? {}).map(([token, value]): SearchEntry => ({
+    id: token, label: token, group: kind === 'icons' ? 'Icons' : 'Tokens', area: 'foundations', category: kind,
+    detail: kind === 'icons' ? 'SVG icon' : typeof value === 'object' ? value.fontFamily : typeof value === 'number' ? value + 'px' : value,
     ...(kind === 'colours' && typeof value === 'string' ? { swatch: value } : {}),
   })))
   return [...entities, ...tokens]

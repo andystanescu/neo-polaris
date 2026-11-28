@@ -1,4 +1,4 @@
-import type { WorkspaceDraft } from './onboarding.tsx'
+import { recordSetupCompletion, type WorkspaceDraft } from '../domain/first-time-setup.ts'
 import type { NavigatorProfile } from './user-menu.tsx'
 
 export const previewNavigator: NavigatorProfile = {
@@ -26,7 +26,9 @@ export function readWorkspace(): WorkspaceDraft | undefined {
     const saved = JSON.parse(localStorage.getItem(workspaceKey) ?? 'null')
     if (typeof saved?.name === 'string' && typeof saved.madeBy === 'string'
       && saved.project?.schemaVersion === 1 && saved.project.foundations && saved.project.entities && saved.project.versions) {
-      return saved
+      const workspace = recordSetupCompletion(saved)
+      if (workspace !== saved) saveWorkspace(workspace)
+      return workspace
     }
   } catch { /* An unreadable draft can be replaced through onboarding. */ }
 }
@@ -42,7 +44,7 @@ export function isWorkspaceDefined(workspace: WorkspaceDraft | undefined): works
 
 export function saveWorkspace(workspace: WorkspaceDraft) {
   try {
-    localStorage.setItem(workspaceKey, JSON.stringify(workspace))
+    localStorage.setItem(workspaceKey, JSON.stringify(recordSetupCompletion(workspace)))
     return true
   } catch {
     return false

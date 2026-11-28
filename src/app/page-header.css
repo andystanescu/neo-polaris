@@ -166,3 +166,12 @@
   .page-breadcrumb a { min-block-size: 44px; }
   .page-header-menu[data-breadcrumb='true'] .page-header-menu-trigger { inline-size: 44px; block-size: 44px; }
 }
+
+.page-header-action[data-tertiary='true']:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--onboarding-accent);
+}
+.page-header-action[data-tertiary='true']:hover:not(:disabled) {
+  background: var(--onboarding-tint);
+}
