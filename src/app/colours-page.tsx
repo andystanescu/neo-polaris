@@ -4,12 +4,14 @@ import { contrastRatio, displayPalette, normaliseHex, resolveSemanticColours, ge
 import type { ColourToken } from '../domain/foundations.ts'
 import { PaletteContext } from './palette-context.tsx'
 import type { Project } from '../domain/project.ts'
+import type { SemanticGroupNames } from '../domain/semantic-colour-groups.ts'
 import { ColourRamp } from './colour-ramp.tsx'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import type { SaveWorkspace } from './preview-session.ts'
 import { useToast } from './toast.tsx'
 import { PageHeader, SaveStatus } from './page-header.tsx'
 import { PaletteListItem } from './palette-list-item.tsx'
+import { PaletteList, PalettePanel, PalettePanelAction } from './palette-panel.tsx'
 import { SemanticColourEditor } from './semantic-colour-editor.tsx'
 import { SemanticContrastChecks } from './semantic-contrast-checks.tsx'
 import { VersionHistory } from './version-history.tsx'
@@ -210,40 +212,24 @@ function PaletteEditor({ project, colours, saved, target, locks, methods, names,
   }
 
   return <div className="colours-layout">
-    <section className="onboarding-panel palettes-panel" aria-labelledby="palettes-heading">
-      <header className="palettes-heading">
-        <h2 id="palettes-heading">Palettes</h2>
-        <button ref={addButton} className="onboarding-button" data-tertiary="true" type="button" aria-expanded={adding}
-          onClick={() => { setAdding(!adding); setError(''); setNewBase('#F97316') }}>
-          <span className="palette-action-icon" aria-hidden="true" />
-          {adding ? 'Cancel' : 'Add palette'}
-        </button>
-      </header>
-      {adding && <form className="palette-form" onSubmit={addPalette}>
-        <TextInput label="Palette name" name="name" required error={error || undefined} autoFocus />
-        <ColourInput label="Base colour · 500" name="base" required value={newBase} onChange={setNewBase} />
-        <button className="onboarding-button" type="submit">Create palette</button>
-      </form>}
-      {palettes.length ? <ul className="palette-list" role="listbox" aria-labelledby="palettes-heading"
-        onKeyDown={event => {
-          const index = palettes.findIndex(entry => entry.id === palette?.id)
-          const next = event.key === 'Home' ? 0 : event.key === 'End' ? palettes.length - 1
-            : event.key === 'ArrowUp' ? Math.max(0, index - 1)
-            : event.key === 'ArrowDown' ? Math.min(palettes.length - 1, index + 1) : undefined
-          if (next === undefined) return
-          event.preventDefault()
-          const id = palettes[next]!.id
-          setSelected(id)
-          items.current.get(id)?.focus()
-        }}>
-        {palettes.map(entry => <PaletteListItem key={entry.id} palette={entry} name={paletteName(entry.id, names)}
-          selected={palette?.id === entry.id} focused={palette?.id === entry.id}
-          edited={paletteName(entry.id, names) !== paletteName(entry.id, savedNames) ||
-            shadeSteps.some(shade => entry.shades[shade] !== saved[`colour.${entry.id}.${shade}`])}
-          onSelect={() => { setSelected(entry.id); items.current.get(entry.id)?.focus() }}
-          itemRef={element => { if (element) items.current.set(entry.id, element); else items.current.delete(entry.id) }} />)}
-      </ul> : <p>No primitive palettes yet.</p>}
-    </section>
+    <PalettePanel title="Palettes" action={<PalettePanelAction buttonRef={addButton} label="Add palette" expanded={adding}
+      onClick={() => { setAdding(!adding); setError(''); setNewBase('#F97316') }} />}>
+      {headingId => <>
+        {adding && <form className="palette-form" onSubmit={addPalette}>
+          <TextInput label="Palette name" name="name" required error={error || undefined} autoFocus />
+          <ColourInput label="Base colour · 500" name="base" required value={newBase} onChange={setNewBase} />
+          <button className="onboarding-button" type="submit">Create palette</button>
+        </form>}
+        {palettes.length ? <PaletteList labelledBy={headingId}>
+          {palettes.map(entry => <PaletteListItem key={entry.id} palette={entry} name={paletteName(entry.id, names)}
+            selected={palette?.id === entry.id} focused={palette?.id === entry.id}
+            edited={paletteName(entry.id, names) !== paletteName(entry.id, savedNames) ||
+              shadeSteps.some(shade => entry.shades[shade] !== saved[`colour.${entry.id}.${shade}`])}
+            onSelect={() => setSelected(entry.id)}
+            itemRef={element => { if (element) items.current.set(entry.id, element); else items.current.delete(entry.id) }} />)}
+        </PaletteList> : <p>No primitive palettes yet.</p>}
+      </>}
+    </PalettePanel>
     {palette && <section className="onboarding-panel palette-editor" aria-labelledby="palette-editor-heading" key={palette.id}>
       <PaletteHeading name={name} inUse={inUse} onDelete={() => {
         if (!deletionTokens) return
@@ -286,7 +272,7 @@ export function ColoursPage({ workspace, view, titleRef, onSave }: {
   const undo = useRef<number>(null)
   const saved = workspace.project.foundations.colours
   const [draft, setDraft] = useState<{ colours: Colours; locks: ReadonlySet<ColourToken>; bindings: SemanticBindings;
-    methods: RampMethods; names: PaletteNames }>()
+    methods: RampMethods; names: PaletteNames; groups: SemanticGroupNames }>()
   const [justSaved, setJustSaved] = useState(false)
   const bindings = draft?.bindings ?? workspace.semanticColourBindings ?? {}
   const colours = draft ? resolveSemanticColours(draft.colours, bindings) : saved
@@ -294,6 +280,7 @@ export function ColoursPage({ workspace, view, titleRef, onSave }: {
   const methods = draft?.methods ?? workspace.colourRampMethods ?? {}
   const savedNames = workspace.paletteNames ?? {}
   const names = draft?.names ?? savedNames
+  const groups = draft?.groups ?? workspace.semanticGroupNames ?? {}
   const { semantic, palettes } = splitColours(colours)
   const active = tabs.find(tab => tab.id === view)?.id ?? (semantic.some(([key]) => encodeURIComponent(key) === view) ? 'semantic' : 'primitives')
   useEffect(() => {
@@ -335,7 +322,7 @@ export function ColoursPage({ workspace, view, titleRef, onSave }: {
     const nextNames = { ...names }
     delete nextMethods[id]
     delete nextNames[id]
-    updateDraft({ colours: nextColours, locks: nextLocks, bindings: nextBindings, methods: nextMethods, names: nextNames })
+    updateDraft({ colours: nextColours, locks: nextLocks, bindings: nextBindings, methods: nextMethods, names: nextNames, groups })
   }
 
   function downloadColours() {
@@ -355,6 +342,7 @@ export function ColoursPage({ workspace, view, titleRef, onSave }: {
       colourRampMethods: draft.methods,
       paletteNames: draft.names,
       semanticColourBindings: bindings,
+      semanticGroupNames: draft.groups,
       colourHistory: [{ savedAt: new Date().toISOString(), colours: draft.colours }, ...(workspace.colourHistory ?? [])] }, 'Colours saved')
     setDraft(undefined)
     setJustSaved(saved)
@@ -373,10 +361,12 @@ export function ColoursPage({ workspace, view, titleRef, onSave }: {
       {active === 'primitives' && <PaletteEditor project={workspace.project} key={view && !tabs.some(tab => tab.id === view) ? view : 'primitives'}
         target={view} colours={colours} saved={saved} locks={locks} methods={methods} names={names} savedNames={savedNames}
         bindings={bindings} onDelete={deletePalette}
-        onRename={names => updateDraft({ colours, locks, bindings, methods, names })}
-        onChange={(colours, locks, methods) => updateDraft({ colours, locks, bindings, methods, names })} />}
-      {active === 'semantic' && <SemanticColourEditor colours={colours} bindings={bindings}
-        onChange={(colours, bindings) => updateDraft({ colours, locks, bindings, methods, names })} />}
+        onRename={names => updateDraft({ colours, locks, bindings, methods, names, groups })}
+        onChange={(colours, locks, methods) => updateDraft({ colours, locks, bindings, methods, names, groups })} />}
+      {active === 'semantic' && <SemanticColourEditor key={view} colours={colours} bindings={bindings} names={groups}
+        project={workspace.project} target={view}
+        onAddGroup={(prefix, name) => updateDraft({ colours, locks, bindings, methods, names, groups: { ...groups, [prefix]: name } })}
+        onChange={(colours, bindings) => updateDraft({ colours, locks, bindings, methods, names, groups })} />}
       {active === 'contrast' && <section className="onboarding-panel"><h2>Contrast Matrix</h2>
         <SemanticContrastChecks project={workspace.project} colours={colours} bindings={bindings} />
         <h3>Reference backgrounds</h3>

@@ -2,6 +2,7 @@ import type { ColourToken } from './foundations.ts'
 import type { ColourHistory, RampMethod, SemanticBindings } from './colours.ts'
 import type { FigmaReport } from './figma-import.ts'
 import type { Project } from './project.ts'
+import type { SemanticGroupNames } from './semantic-colour-groups.ts'
 
 export type WorkspaceDraft = {
   name: string
@@ -11,6 +12,7 @@ export type WorkspaceDraft = {
   colourRampMethods?: Readonly<Partial<Record<string, RampMethod>>>
   paletteNames?: Readonly<Partial<Record<string, string>>>
   semanticColourBindings?: SemanticBindings
+  semanticGroupNames?: SemanticGroupNames
   colourHistory?: readonly ColourHistory[]
   figmaImports?: readonly FigmaReport[]
   onboardingCompleted?: true
