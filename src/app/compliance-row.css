@@ -1,0 +1,35 @@
+.compliance-row-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 44px;
+  color: var(--polaris-color-text-primary);
+  font-size: 14px;
+  line-height: 20px;
+}
+.compliance-row-body:is(a) { border-radius: var(--polaris-radius-sm); }
+.compliance-row-icon {
+  flex: 0 0 var(--compliance-icon-size, 18px);
+  block-size: var(--compliance-icon-size, 18px);
+  background: currentColor;
+  color: var(--compliance-result-colour);
+  mask: var(--compliance-icon) center / contain no-repeat;
+}
+.compliance-row[data-result='pass'] {
+  --compliance-icon: url('./assets/icon-check-circle.svg');
+  --compliance-result-colour: var(--onboarding-success, #166534);
+}
+.compliance-row[data-result='pending'] { --compliance-icon: url('./assets/icon-clock.svg'); }
+.compliance-row[data-result='pending'], .compliance-row[data-result='warning'] { --compliance-result-colour: var(--compliance-warning, #92570a); }
+.compliance-row:is([data-result='fail'], [data-result='warning']) { --compliance-icon: url('./assets/icon-alert-triangle.svg'); }
+.compliance-row[data-result='fail'] { --compliance-result-colour: var(--polaris-color-text-danger); }
+[data-theme='dark'] .compliance-row { --compliance-warning: #fbbf24; }
+.compliance-row-label { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.compliance-row-value { color: var(--polaris-color-text-secondary); font-weight: 600; }
+.compliance-row[data-result='fail'] .compliance-row-value { color: var(--compliance-result-colour); }
+.compliance-row[data-size='compact'] { --compliance-icon-size: 16px; }
+.compliance-row[data-size='detail'] { --compliance-icon-size: 14px; }
+.compliance-row:is([data-size='compact'], [data-size='detail']) .compliance-row-body { font-size: 12px; line-height: 16px; }
+.compliance-row:is([data-size='compact'], [data-size='detail']) .compliance-row-body:not(a) { min-block-size: 16px; }
+.compliance-row[data-size='detail'] .compliance-row-body { gap: 6px; color: var(--polaris-color-text-secondary); }
+.compliance-row[data-size='compact'] .compliance-row-value { font: 400 12px/16px 'JetBrains Mono', ui-monospace, monospace; }

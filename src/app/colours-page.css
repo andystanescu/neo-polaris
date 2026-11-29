@@ -138,6 +138,9 @@
 .palette-context .onboarding-panel { gap: 12px; }
 .palette-context ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
 .palette-context li { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.palette-context h3 { margin: 0; font-size: 14px; line-height: 20px; }
+.palette-shade-usage { display: grid; gap: 6px; }
+.palette-shade-usage a { justify-self: start; color: var(--polaris-color-text-link); }
 @media (min-width: 1220px) {
   .primitives-colours-layout {
     grid-template-columns: minmax(0, 25fr) minmax(0, 45fr) minmax(0, 30fr);

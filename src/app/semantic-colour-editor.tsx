@@ -1,19 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react'
-import { normaliseHex, splitColours, type Colours, type Palette, type SemanticBindings } from '../domain/colours.ts'
+import { splitColours, type Colours, type SemanticBindings } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import type { Project } from '../domain/project.ts'
-import { semanticColourGroups, semanticPrefix, tokenCount, type SemanticGroupNames } from '../domain/semantic-colour-groups.ts'
+import { mappedShade, semanticPrefix, tokenCount, type semanticColourGroups } from '../domain/semantic-colour-groups.ts'
 import { TextInput } from './form-fields.tsx'
 import { PalettePanelAction } from './palette-panel.tsx'
 import { SemanticGroupsPanel } from './semantic-groups-panel.tsx'
 import { SemanticTokenDetails } from './semantic-token-details.tsx'
 import { TokenMappingRow } from './token-mapping-row.tsx'
 import './semantic-tokens.css'
-
-function primitiveOptions(palettes: Palette[]) {
-  return new Map(palettes.flatMap(palette => Object.entries(palette.shades).map(([shade, colour]) =>
-    [`colour.${palette.id}.${shade}` as ColourToken, colour] as const)))
-}
 
 const tokenSheetQuery = '(width < 1024px)'
 
@@ -38,21 +33,16 @@ function navigateRows(event: KeyboardEvent<HTMLDivElement>) {
   rows[next]?.focus()
 }
 
-export function SemanticColourEditor({ colours, bindings, names, project, target, onAddGroup, onChange }: {
-  colours: Colours; bindings: SemanticBindings; names: SemanticGroupNames; project: Project; target: string | undefined
+export function SemanticColourEditor({ colours, bindings, saved, savedBindings, data, paletteNames, project, target, onAddGroup, onChange }: {
+  colours: Colours; bindings: SemanticBindings; saved: Colours; savedBindings: SemanticBindings
+  data: ReturnType<typeof semanticColourGroups>; paletteNames: Readonly<Partial<Record<string, string>>>
+  project: Project; target: string | undefined
   onAddGroup: (prefix: string, name: string) => void; onChange: (colours: Colours, bindings: SemanticBindings) => void
 }) {
-  const { semantic, palettes } = splitColours(colours)
-  const thematic = new Map(semantic)
-  for (const [key, mapping] of Object.entries(bindings)) {
-    const token = key as ColourToken
-    const value = colours[token]
-    if (mapping?.darkDirect && value) thematic.set(token, value)
-  }
-  const options = primitiveOptions(palettes)
+  const { primitiveColours, palettes } = data
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState('')
-  const targetToken = [...thematic.keys()].find(token => encodeURIComponent(token) === target)
+  const targetToken = [...data.reviews.keys()].find(token => encodeURIComponent(token) === target)
   const [selection, setSelection] = useState(() => targetToken ? `group:${semanticPrefix(targetToken)}` : undefined)
   const [selectedToken, setSelectedToken] = useState(targetToken)
   const [focusedToken, setFocusedToken] = useState(targetToken)
@@ -61,7 +51,6 @@ export function SemanticColourEditor({ colours, bindings, names, project, target
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const focusEditor = useRef(false)
-  const data = semanticColourGroups(thematic, colours, bindings, names, project)
   const group = data.groups.find(group => `group:${group.prefix}` === selection)
     ?? data.groups.find(group => group.prefix === 'text') ?? data.groups[0]
   const isView = selection === 'attention' || selection === 'unused'
@@ -69,13 +58,13 @@ export function SemanticColourEditor({ colours, bindings, names, project, target
   const tokens = selected === 'attention' ? data.needsAttention : selected === 'unused' ? data.unused : group?.tokens ?? []
   const title = selected === 'attention' ? 'Needs attention' : selected === 'unused' ? 'Unused' : group?.name ?? 'Tokens'
   const checksContrast = tokens.some(id => data.reviews.get(id)?.threshold)
-  const token = selectedToken && tokens.includes(selectedToken) ? selectedToken : tokens[0]
-  const focused = focusedToken && tokens.includes(focusedToken) ? focusedToken : token
+  const token = selectedToken && data.reviews.has(selectedToken) ? selectedToken : tokens[0]
+  const focused = focusedToken && tokens.includes(focusedToken) ? focusedToken : token && tokens.includes(token) ? token : tokens[0]
   const review = token && data.reviews.get(token)
   const template = token ? bindings[token] : undefined
-  const lightShade = template?.light && options.has(template.light) ? template.light
-    : token ? undefined : [...options.keys()].find(id => id.endsWith('.500')) ?? options.keys().next().value
-  const darkShade = template?.dark && options.has(template.dark) ? template.dark : undefined
+  const lightShade = template?.light && primitiveColours.has(template.light) ? template.light
+    : [...primitiveColours.keys()].find(id => id.endsWith('.500')) ?? primitiveColours.keys().next().value
+  const darkShade = template?.dark && primitiveColours.has(template.dark) ? template.dark : lightShade
 
   useEffect(() => {
     if (compactEditor && sheetOpen && dialog.current && !dialog.current.open) dialog.current.showModal()
@@ -107,6 +96,7 @@ export function SemanticColourEditor({ colours, bindings, names, project, target
 
   function addToken(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!lightShade || !darkShade) return
     const form = new FormData(event.currentTarget)
     const name = String(form.get('name') ?? '').trim().toLowerCase().replaceAll('/', '.')
     const prefix = group?.prefix
@@ -120,21 +110,20 @@ export function SemanticColourEditor({ colours, bindings, names, project, target
       setError('Enter a unique semantic token name, such as action.text.')
       return
     }
-    const direct = String(form.get('value') ?? (token && data.light[token]) ?? '#000000')
-    const value = (lightShade && options.get(lightShade)) ?? direct
-    const mapping = { direct, ...(lightShade && { light: lightShade }), ...(darkShade && { dark: darkShade }),
-      ...(!darkShade && template?.darkDirect && { darkDirect: template.darkDirect }) }
-    onChange({ ...colours, [id]: value }, { ...bindings, [id]: mapping })
+    onChange({ ...colours, [id]: primitiveColours.get(lightShade) }, { ...bindings, [id]: { light: lightShade, dark: darkShade } })
     select(`group:${semanticPrefix(id)}`)
     openToken(id, true)
   }
 
-  const details = token && review && <SemanticTokenDetails token={token} colours={colours} bindings={bindings}
-    modes={data} options={options} review={review} project={project} headingRef={heading} onChange={onChange}
+  const first = group?.tokens[0]
+  const details = token && review && <SemanticTokenDetails key={token} token={token} colours={colours} bindings={bindings}
+    saved={saved} savedBindings={savedBindings} modes={data} palettes={palettes} paletteNames={paletteNames}
+    backgrounds={data.backgrounds} fallback={first ? bindings[first] : undefined}
+    review={review} project={project} headingRef={heading} onChange={onChange}
     {...(compactEditor ? { onClose: () => dialog.current?.close() } : {})} />
 
   return <div className="colours-layout semantic-colours-layout">
-    <SemanticGroupsPanel data={data} total={thematic.size} selected={selected} onSelect={select} onAdd={(prefix, name) => {
+    <SemanticGroupsPanel data={data} total={data.reviews.size} selected={selected} onSelect={select} onAdd={(prefix, name) => {
       onAddGroup(prefix, name)
       select('group:' + prefix)
     }} />
@@ -146,16 +135,15 @@ export function SemanticColourEditor({ colours, bindings, names, project, target
             {group.prefix}/ · {tokenCount(tokens.length)}{checksContrast && ' · checked on bg/surface unless noted'}
           </p>}
         </div>
-        {!isView && <PalettePanelAction label="Add token" expanded={adding} onClick={() => {
+        {!isView && <PalettePanelAction label="Add token" expanded={adding} disabled={!lightShade} onClick={() => {
           setAdding(!adding)
           setError('')
         }} />}
       </header>
-      {adding && <form className="palette-form" onSubmit={addToken}>
+      {!isView && !lightShade && <p className="shade-note">Add a primitive palette before creating a semantic token.</p>}
+      {adding && lightShade && <form className="palette-form" onSubmit={addToken}>
         <TextInput label="Token name" name="name" required autoFocus error={error || undefined}
           {...(group?.prefix ? { helper: 'Added under ' + group.prefix + '/.' } : {})} />
-        {!lightShade && <TextInput label="Colour" name="value" type="color" error={undefined}
-          defaultValue={normaliseHex((token && data.light[token]) || '') ?? '#000000'} />}
         <button className="onboarding-button" data-primary="true" type="submit">Create token</button>
       </form>}
       {tokens.length ? <>
@@ -165,11 +153,11 @@ export function SemanticColourEditor({ colours, bindings, names, project, target
           </div>
           {tokens.map(id => {
             const mapping = bindings[id]
-            const light = mapping?.light
-            const dark = mapping?.dark ?? (mapping?.darkDirect ? undefined : light)
+            const light = mappedShade(mapping, 'light')
+            const dark = mappedShade(mapping, 'dark')
             return <TokenMappingRow key={id} token={id} review={data.reviews.get(id)!}
-              light={{ shade: light, colour: light ? colours[light] : data.light[id] }}
-              dark={{ shade: dark, colour: dark ? colours[dark] : data.dark[id] }}
+              light={{ shade: light, colour: data.light[id] }}
+              dark={{ shade: dark, colour: data.dark[id] }}
               selected={id === token} focused={id === focused} onFocus={() => setFocusedToken(id)}
               onOpen={fromKeyboard => openToken(id, fromKeyboard)} />
           })}

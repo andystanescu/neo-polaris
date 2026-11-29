@@ -1,6 +1,6 @@
-import { contrastRatio, displayPalette, resolveSemanticColours, type Colours, type SemanticBindings } from './colours.ts'
+import { contrastRatio, displayPalette, shadeSteps, splitColours, type Colours, type Palette, type SemanticBindings } from './colours.ts'
 import type { ColourToken } from './foundations.ts'
-import type { Project } from './project.ts'
+import type { Kind, Project } from './project.ts'
 
 export type SemanticGroupNames = Readonly<Partial<Record<string, string>>>
 
@@ -13,20 +13,45 @@ export function tokenCount(count: number) {
   return `${count} ${count === 1 ? 'token' : 'tokens'}`
 }
 
+export function semanticColourEntries(entries: readonly [ColourToken, string][], colours: Colours, bindings: SemanticBindings) {
+  const semantic = new Map(entries)
+  for (const [key, mapping] of Object.entries(bindings)) {
+    const token = key as ColourToken
+    const value = colours[token]
+    if ((mapping?.light || mapping?.dark || mapping?.darkDirect) && value) semantic.set(token, value)
+  }
+  return semantic
+}
+
+export function mappedShade(mapping: SemanticBindings[ColourToken], mode: 'light' | 'dark') {
+  return mapping?.[mode]
+}
+
+export function semanticShadeUsage(shade: ColourToken, tokens: Iterable<ColourToken>, bindings: SemanticBindings) {
+  return [...tokens].flatMap(token => {
+    const modes = (['light', 'dark'] as const).filter(mode => mappedShade(bindings[token], mode) === shade)
+    return modes.length ? [{ token, modes }] : []
+  })
+}
+
 const groupLabels = new Map([['bg', 'Background'], ['text', 'Text'], ['border', 'Border'], ['icon', 'Icon']])
 const checkedBorders = new Set(['control', 'focus', 'strong', 'brand', 'danger'])
 
 export type SemanticTokenReview = {
   background: ColourToken | undefined
+  defaultBackground: ColourToken | undefined
   ratios: readonly [number | undefined, number | undefined]
+  alternates: { background: ColourToken; ratio: number | undefined }[]
   threshold: number
   exempt: boolean
   unmapped: boolean
   components: ReadonlySet<string> | undefined
+  patterns: ReadonlySet<string> | undefined
+  layouts: ReadonlySet<string> | undefined
 }
 
 export function semanticColourGroups(semantic: ReadonlyMap<ColourToken, string>, colours: Colours,
-  bindings: SemanticBindings, names: SemanticGroupNames, project: Project) {
+  bindings: SemanticBindings, names: SemanticGroupNames, project: Project, primitives = splitColours(colours).palettes) {
   const groups = new Map<string, ColourToken[]>()
   for (const token of semantic.keys()) {
     const prefix = semanticPrefix(token)
@@ -38,26 +63,44 @@ export function semanticColourGroups(semantic: ReadonlyMap<ColourToken, string>,
   for (const prefix of Object.keys(names)) orderedPrefixes.add(prefix)
   for (const prefix of groups.keys()) orderedPrefixes.add(prefix)
 
-  const components = new Map<ColourToken, Set<string>>()
-  const patternsAndLayouts = new Set<ColourToken>()
+  const usage: Record<Kind, Map<ColourToken, Set<string>>> = { component: new Map(), pattern: new Map(), layout: new Map() }
   for (const version of Object.values(project.versions)) {
     if (!version) continue
     for (const property of Object.values(version.properties)) {
       if (property.kind !== 'colours') continue
-      if (version.kind !== 'component') {
-        patternsAndLayouts.add(property.token)
-        continue
-      }
-      const users = components.get(property.token) ?? new Set<string>()
+      const bucket = usage[version.kind]
+      const users = bucket.get(property.token) ?? new Set<string>()
       users.add(version.entityId)
-      components.set(property.token, users)
+      bucket.set(property.token, users)
     }
   }
 
-  const light = resolveSemanticColours(colours, bindings)
-  const dark = resolveSemanticColours(colours, bindings, 'dark')
+  const palettes: Palette[] = []
+  const primitiveColours = new Map<ColourToken, string>()
+  for (const palette of primitives) {
+    const shades: Palette['shades'] = {}
+    for (const step of shadeSteps) {
+      const id: ColourToken = `colour.${palette.id}.${step}`
+      const colour = palette.shades[step]
+      if (!colour || semantic.has(id)) continue
+      shades[step] = colour
+      primitiveColours.set(id, colour)
+    }
+    if (Object.keys(shades).length) palettes.push({ id: palette.id, shades })
+  }
+
+  const light: Partial<Record<ColourToken, string>> = {}, dark: Partial<Record<ColourToken, string>> = {}
+  for (const token of semantic.keys()) {
+    const mapping = bindings[token]
+    for (const [mode, values] of [['light', light], ['dark', dark]] as const) {
+      const shade = mappedShade(mapping, mode)
+      const colour = shade && primitiveColours.get(shade)
+      if (colour) values[token] = colour
+    }
+  }
   const paths = new Map([...semantic.keys()].map(token => [token.slice('colour.'.length).replaceAll('/', '.'), token]))
   const needsAttention = new Set<ColourToken>()
+  const blockers = new Set<ColourToken>()
   const reviews = new Map<ColourToken, SemanticTokenReview>()
   function ratio(token: ColourToken, background: ColourToken | undefined, colours: Colours) {
     const foreground = colours[token]
@@ -67,7 +110,7 @@ export function semanticColourGroups(semantic: ReadonlyMap<ColourToken, string>,
   let unmapped = 0
   for (const token of semantic.keys()) {
     const mapping = bindings[token]
-    const missing = Boolean((mapping?.light && !colours[mapping.light]) || (mapping?.dark && !colours[mapping.dark]))
+    const missing = !light[token] || !dark[token]
     const prefix = semanticPrefix(token)
     const name = token.slice('colour.'.length + prefix.length + 1)
     const threshold = prefix === 'text' ? 4.5 : prefix === 'icon' || (prefix === 'border' && checkedBorders.has(name)) ? 3 : 0
@@ -75,27 +118,33 @@ export function semanticColourGroups(semantic: ReadonlyMap<ColourToken, string>,
     const paired = name === 'on-brand' ? 'brand' : name === 'on-danger' ? 'danger'
       : name === 'nav' || name === 'nav-active' ? 'nav' : name === 'inverse' ? 'inverse'
       : name === 'brand-pressed' ? 'brand-subtle' : 'surface'
-    const background = threshold ? paths.get(`bg.${paired}`) : undefined
+    const override = mapping?.background
+    const defaultBackground = threshold ? paths.get(`bg.${paired}`) : undefined
+    const background = threshold ? override ?? defaultBackground : undefined
     const ratios = [ratio(token, background, light), ratio(token, background, dark)] as const
-    reviews.set(token, { background, ratios, threshold, exempt, unmapped: missing, components: components.get(token) })
-    if (missing) {
-      unmapped++
-      needsAttention.add(token)
-    } else if (threshold && !exempt) {
-      const alternateBackgrounds = ['subtle', 'canvas'].map(name => paths.get(`bg.${name}`))
-      if (ratios.some(value => value !== undefined && value < threshold) || alternateBackgrounds.some(background =>
-        [light, dark].some(mode => (ratio(token, background, mode) ?? Infinity) < threshold))) needsAttention.add(token)
+    const alternates = []
+    if (threshold && !exempt) for (const name of ['subtle', 'canvas']) {
+      const alternate = paths.get(`bg.${name}`)
+      if (!alternate || alternate === background) continue
+      const values = [ratio(token, alternate, light), ratio(token, alternate, dark)].filter(value => value !== undefined)
+      alternates.push({ background: alternate, ratio: values.length === 2 ? Math.min(...values) : undefined })
     }
+    reviews.set(token, { background, defaultBackground, ratios, alternates, threshold, exempt, unmapped: missing,
+      components: usage.component.get(token), patterns: usage.pattern.get(token), layouts: usage.layout.get(token) })
+    if (missing) unmapped++
+    if (missing || (!exempt && (ratios.some(value => value !== undefined && value < threshold) || (background && override && !colours[override])))) blockers.add(token)
+    if (blockers.has(token) || alternates.some(alternate => alternate.ratio !== undefined && alternate.ratio < threshold)) needsAttention.add(token)
   }
 
-  const unused = [...semantic.keys()].filter(token => !components.has(token))
-  const patternsOnly = unused.filter(token => patternsAndLayouts.has(token)).length
+  const unused = [...semantic.keys()].filter(token => !usage.component.has(token))
+  const patternsOnly = unused.filter(token => usage.pattern.has(token) || usage.layout.has(token)).length
   return {
     groups: [...orderedPrefixes].map(prefix => {
       const tokens = groups.get(prefix) ?? []
       const name = (Object.hasOwn(names, prefix) ? names[prefix] : undefined) ?? groupLabels.get(prefix) ?? (displayPalette(prefix) || 'Other')
       return { prefix, name, tokens, review: tokens.filter(token => needsAttention.has(token)).length }
     }),
-    needsAttention: [...needsAttention], unmapped, unused, patternsOnly, reviews, light, dark,
+    needsAttention: [...needsAttention], unmapped, unused, patternsOnly, reviews, blockers, light, dark, palettes, primitiveColours,
+    backgrounds: [...paths].filter(([path]) => path.startsWith('bg.')).map(([, token]) => token),
   }
 }

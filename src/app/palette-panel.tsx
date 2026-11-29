@@ -13,11 +13,11 @@ export function PalettePanel({ title, action, className, children }: {
   </section>
 }
 
-export function PalettePanelAction({ label, expanded, onClick, buttonRef }: {
-  label: string; expanded: boolean; onClick: () => void; buttonRef?: Ref<HTMLButtonElement>
+export function PalettePanelAction({ label, expanded, disabled, onClick, buttonRef }: {
+  label: string; expanded: boolean; disabled?: boolean; onClick: () => void; buttonRef?: Ref<HTMLButtonElement>
 }) {
   return <button ref={buttonRef} className="onboarding-button palette-panel-action" data-tertiary="true" type="button"
-    aria-expanded={expanded} onClick={onClick}>
+    aria-expanded={expanded} disabled={disabled} onClick={onClick}>
     <span className="palette-action-icon" aria-hidden="true" />
     {expanded ? 'Cancel' : label}
   </button>

@@ -1,15 +1,14 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { shadeSteps, type Palette, type RampMethod, type Shade } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import { ColourSwatch } from './colour-swatch.tsx'
 import { ShadeRow } from './shade-row.tsx'
 
-export function ColourRamp({ palette, locks, target, method, onEdit, onUnlock }: {
-  palette: Palette; locks: ReadonlySet<ColourToken>; target: string | undefined; method: RampMethod
+export function ColourRamp({ palette, locks, shade, method, onSelect, onEdit, onUnlock }: {
+  palette: Palette; locks: ReadonlySet<ColourToken>; shade: Shade; method: RampMethod; onSelect: (shade: Shade) => void
   onEdit: (shade: Shade, hex: string) => void; onUnlock: (shade: Shade) => void
 }) {
   const token = (shade: Shade): ColourToken => `colour.${palette.id}.${shade}`
-  const [shade, setShade] = useState<Shade>(shadeSteps.find(step => encodeURIComponent(token(step)) === target) ?? 500)
   const buttons = useRef(new Map<Shade, HTMLButtonElement>())
   const base = palette.shades[500]
   function locked(step: Shade) {
@@ -32,11 +31,11 @@ export function ColourRamp({ palette, locks, target, method, onEdit, onUnlock }:
         if (next === undefined) return
         event.preventDefault()
         const step = shadeSteps[next]!
-        setShade(step)
+        onSelect(step)
         buttons.current.get(step)?.focus()
       }}>
       {shadeSteps.map(step => <ColourSwatch key={step} shade={step} hex={palette.shades[step]} locked={locked(step)}
-        selected={shade === step} token={token(step)} onSelect={() => setShade(step)}
+        selected={shade === step} token={token(step)} onSelect={() => onSelect(step)}
         buttonRef={element => { if (element) buttons.current.set(step, element); else buttons.current.delete(step) }} />)}
     </div>
     {locked(shade) && <p className="shade-lock-note"><strong>{shade} is locked to {palette.shades[shade]?.toUpperCase()}.</strong>
@@ -48,7 +47,7 @@ export function ColourRamp({ palette, locks, target, method, onEdit, onUnlock }:
         <tbody>{shadeSteps.map(step => {
           const value = palette.shades[step]
           return <ShadeRow key={step} shade={step} hex={value} selected={step === shade} locked={locked(step)}
-            hasBase={Boolean(base)} onSelect={() => setShade(step)} onEdit={hex => onEdit(step, hex)}
+            hasBase={Boolean(base)} onSelect={() => onSelect(step)} onEdit={hex => onEdit(step, hex)}
             onToggleLock={() => { if (locked(step)) onUnlock(step); else if (value) onEdit(step, value) }} />
         })}</tbody>
       </table>

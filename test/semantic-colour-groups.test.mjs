@@ -1,8 +1,29 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { splitColours } from '../src/domain/colours.ts'
-import { semanticColourGroups } from '../src/domain/semantic-colour-groups.ts'
+import { semanticColourGroups, semanticShadeUsage } from '../src/domain/semantic-colour-groups.ts'
 import { phaseOneEntries, phaseOneProject } from '../src/fixtures/phase-one.ts'
+
+const swatches = { 'colour.neutral.50': '#FFFFFF', 'colour.neutral.100': '#EEEEEE', 'colour.neutral.900': '#000000' }
+const shades = (light, dark = light) => ({ light: `colour.neutral.${light}`, dark: `colour.neutral.${dark}` })
+
+test('selected shade usage names each semantic token and its mapped modes', () => {
+  const bindings = {
+    'colour.text.primary': shades(900, 50),
+    'colour.text.secondary': shades(100, 900),
+    'colour.icon.default': shades(900),
+    'colour.icon.legacy': { darkDirect: '#000000' },
+    'colour.removed.token': shades(900),
+  }
+  const tokens = ['colour.text.primary', 'colour.text.secondary', 'colour.icon.default', 'colour.icon.legacy']
+
+  assert.deepEqual(semanticShadeUsage('colour.neutral.900', tokens, bindings), [
+    { token: 'colour.text.primary', modes: ['light'] },
+    { token: 'colour.text.secondary', modes: ['dark'] },
+    { token: 'colour.icon.default', modes: ['light', 'dark'] },
+  ])
+  assert.deepEqual(semanticShadeUsage('colour.neutral.950', tokens, bindings), [])
+})
 
 test('groups imported semantic colours by prefix and keeps saved empty groups selectable', () => {
   const colours = {
@@ -23,12 +44,13 @@ test('groups imported semantic colours by prefix and keeps saved empty groups se
 
 test('review views use mode contrast, missing mappings and direct component usage', () => {
   const colours = {
+    ...swatches,
     'colour.bg.surface': '#FFFFFF', 'colour.text.primary': '#000000', 'colour.text.disabled': '#EEEEEE',
     'colour.action.text': '#FFFFFF', 'colour.action.fill': '#14213A', 'colour.icon.notice': '#14213A',
   }
   const bindings = {
-    'colour.text.primary': { darkDirect: '#EEEEEE' },
-    'colour.icon.notice': { light: 'colour.navy.900' },
+    'colour.bg.surface': shades(50), 'colour.text.primary': shades(900, 100), 'colour.text.disabled': shades(100),
+    'colour.action.text': shades(50), 'colour.action.fill': shades(900), 'colour.icon.notice': shades(900, 950),
   }
   const pattern = phaseOneProject.versions[phaseOneEntries.pattern.versionId]
   const project = { ...phaseOneProject, versions: { ...phaseOneProject.versions, [pattern.id]: {
@@ -45,10 +67,14 @@ test('review views use mode contrast, missing mappings and direct component usag
 
 test('mapping rows use their paired backgrounds and count each component once', () => {
   const colours = {
+    ...swatches,
     'colour.bg/brand': '#000000', 'colour.bg.surface': '#FFFFFF', 'colour.bg.subtle': '#FFFFFF',
     'colour.text.on-brand': '#FFFFFF', 'colour.text.disabled': '#EEEEEE', 'colour.navy.900': '#000000',
   }
-  const bindings = { 'colour.text.on-brand': { dark: 'colour.navy.900' } }
+  const bindings = {
+    'colour.bg/brand': shades(900), 'colour.bg.surface': shades(50), 'colour.bg.subtle': shades(50),
+    'colour.text.on-brand': shades(50, 900), 'colour.text.disabled': shades(100),
+  }
   const button = phaseOneProject.versions[phaseOneEntries.component.versionId]
   const props = { text: { kind: 'colours', token: 'colour.text.on-brand' } }
   const project = { ...phaseOneProject, versions: {
@@ -63,4 +89,47 @@ test('mapping rows use their paired backgrounds and count each component once', 
   assert.deepEqual([...review.components], [button.entityId])
   assert.equal(dark['colour.text.on-brand'], '#000000')
   assert.equal(reviews.get('colour.text.disabled').exempt, true)
+})
+
+test('overriding Checked on changes the blocking pair while alternate failures remain warnings', () => {
+  const colours = {
+    ...swatches,
+    'colour.bg.surface': '#FFFFFF', 'colour.bg/subtle': '#000000', 'colour.bg.canvas': '#FFFFFF',
+    'colour.text.primary': '#000000', 'colour.text.disabled': '#FFFFFF',
+  }
+  const entries = new Map(splitColours(colours).semantic)
+  const bindings = {
+    'colour.bg.surface': shades(50), 'colour.bg/subtle': shades(900), 'colour.bg.canvas': shades(50),
+    'colour.text.primary': shades(900), 'colour.text.disabled': shades(50),
+  }
+  const baseline = semanticColourGroups(entries, colours, bindings, {}, phaseOneProject)
+  assert.equal(baseline.blockers.size, 0)
+  assert.deepEqual(baseline.needsAttention, ['colour.text.primary'])
+  assert.deepEqual(baseline.reviews.get('colour.text.primary').alternates, [
+    { background: 'colour.bg/subtle', ratio: 1 }, { background: 'colour.bg.canvas', ratio: 21 },
+  ])
+
+  const customBindings = JSON.parse(JSON.stringify({ ...bindings, 'colour.text.primary': { ...shades(900), background: 'colour.bg/subtle' } }))
+  const custom = semanticColourGroups(entries, colours, customBindings, {}, phaseOneProject)
+  assert.deepEqual([...custom.blockers], ['colour.text.primary'])
+  assert.equal(custom.reviews.get('colour.text.primary').defaultBackground, 'colour.bg.surface')
+  assert.deepEqual(custom.reviews.get('colour.text.primary').ratios, [1, 1])
+  assert.deepEqual(custom.reviews.get('colour.text.primary').alternates, [{ background: 'colour.bg.canvas', ratio: 21 }])
+})
+
+test('requires a defined primitive in each mode and excludes semantic tokens from the palette choices', () => {
+  const colours = { ...swatches, 'colour.text.legacy': '#000000', 'colour.text.alias': '#000000', 'colour.tricky.500': '#FFFFFF' }
+  const entries = new Map([...splitColours(colours).semantic, ['colour.tricky.500', '#FFFFFF']])
+  const bindings = {
+    'colour.text.legacy': { light: 'colour.neutral.900', darkDirect: '#000000' },
+    'colour.text.alias': { light: 'colour.text.legacy', dark: 'colour.tricky.500' },
+    'colour.tricky.500': shades(50),
+  }
+  const result = semanticColourGroups(entries, colours, bindings, {}, phaseOneProject)
+  assert.deepEqual([...result.blockers], ['colour.text.legacy', 'colour.text.alias'])
+  assert.equal(result.light['colour.text.legacy'], '#000000')
+  assert.equal(result.dark['colour.text.legacy'], undefined)
+  assert.equal(result.light['colour.text.alias'], undefined)
+  assert.equal(result.primitiveColours.has('colour.tricky.500'), false)
+  assert.equal(result.palettes.length, 1)
 })

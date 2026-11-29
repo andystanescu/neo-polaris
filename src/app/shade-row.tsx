@@ -1,13 +1,13 @@
 import { useRef } from 'react'
 import type { Shade } from '../domain/colours.ts'
-import { contrastRatio } from '../domain/colours.ts'
+import { contrastRatio, shadeContrastRating } from '../domain/colours.ts'
 import lock from './assets/icon-lock.svg'
 import unlock from './assets/icon-unlock.svg'
 
 export function ShadeContrast({ hex, background }: { hex: string | undefined; background: string }) {
   const ratio = hex ? contrastRatio(hex, background) : undefined
   if (ratio === undefined) return <span aria-label="Contrast unavailable">—</span>
-  const rating = ratio >= 4.5 ? 'AA' : ratio >= 3 ? 'Large' : 'Low'
+  const rating = shadeContrastRating(ratio)
   return <span className="shade-contrast"><code>{ratio.toFixed(2)}</code>
     <span className="setup-badge" data-rating={rating}>{rating}</span></span>
 }

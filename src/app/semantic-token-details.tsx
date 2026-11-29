@@ -1,66 +1,108 @@
 import type { Ref } from 'react'
-import { normaliseHex, type Colours, type SemanticBindings } from '../domain/colours.ts'
+import { shadeSteps, type Colours, type Palette, type SemanticBindings } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import type { Project } from '../domain/project.ts'
-import type { SemanticTokenReview } from '../domain/semantic-colour-groups.ts'
+import { mappedShade, type SemanticTokenReview } from '../domain/semantic-colour-groups.ts'
+import { ComplianceRow } from './compliance-row.tsx'
 import { SelectInput } from './form-fields.tsx'
+import { ShadePicker } from './shade-picker.tsx'
 import { tokenPath } from './token-mapping-row.tsx'
 
-export function SemanticTokenDetails({ token, colours, bindings, modes, options, review, project, headingRef, onChange, onClose }: {
-  token: ColourToken; colours: Colours; bindings: SemanticBindings; modes: { light: Colours; dark: Colours }
-  options: ReadonlyMap<ColourToken, string>; review: SemanticTokenReview; project: Project; headingRef: Ref<HTMLHeadingElement>
+type Mode = 'light' | 'dark'
+
+export function SemanticTokenDetails({ token, colours, bindings, saved, savedBindings, modes, palettes, paletteNames, fallback,
+  backgrounds, review, project, headingRef, onChange, onClose }: {
+  token: ColourToken; colours: Colours; bindings: SemanticBindings; saved: Colours; savedBindings: SemanticBindings
+  modes: { light: Colours; dark: Colours }; palettes: readonly Palette[]; paletteNames: Readonly<Partial<Record<string, string>>>
+  fallback: SemanticBindings[ColourToken]; backgrounds: readonly ColourToken[]; review: SemanticTokenReview
+  project: Project; headingRef: Ref<HTMLHeadingElement>
   onChange: (colours: Colours, bindings: SemanticBindings) => void; onClose?: () => void
 }) {
   const mapping = bindings[token]
-  const value = modes.light[token]
-  const users = [...(review.components ?? [])].map(id => project.entities[id]?.name ?? id)
+  const background = review.background
+  const backgroundName = background && tokenPath(background)
+  const lightShade = mappedShade(mapping, 'light')
+  const darkShade = mappedShade(mapping, 'dark')
+  const paletteId = (shade: ColourToken | undefined) => palettes.find(palette => shadeSteps.some(step =>
+    shade === 'colour.' + palette.id + '.' + step && palette.shades[step]))?.id
+  const lightPalette = paletteId(lightShade), darkPalette = paletteId(darkShade)
+  const sharedPalette = lightPalette && lightPalette === darkPalette ? lightPalette : undefined
+
+  function update(next: NonNullable<SemanticBindings[ColourToken]>) {
+    onChange(colours, { ...bindings, [token]: next })
+  }
+
+  function chooseShade(mode: Mode, shade: ColourToken) {
+    const next = { ...mapping, [mode]: shade }
+    if (mode === 'light') delete next.direct
+    else delete next.darkDirect
+    update(next)
+  }
+
   return <>
     <header className="semantic-token-header">
       <h2 id="semantic-token-editor-heading" ref={headingRef} tabIndex={-1}>{tokenPath(token)}</h2>
       {onClose && <button className="onboarding-button" type="button" onClick={onClose}>Close</button>}
     </header>
-    {review.background && <p className="shade-note">Checked on <code>{tokenPath(review.background)}</code></p>}
+    {review.threshold > 0 && <SelectInput className="semantic-background-select" label="Checked on" value={mapping?.background ?? ''} onChange={event => {
+      const chosen = backgrounds.find(id => id === event.currentTarget.value)
+      const next = { ...mapping }
+      if (chosen) next.background = chosen
+      else delete next.background
+      update(next)
+    }}>
+      <option value="">{review.defaultBackground ? tokenPath(review.defaultBackground) : 'Default background unavailable'}</option>
+      {mapping?.background && !backgrounds.includes(mapping.background) &&
+        <option value={mapping.background}>{tokenPath(mapping.background)} · Missing</option>}
+      {backgrounds.filter(id => id !== review.defaultBackground || id === mapping?.background).map(id =>
+        <option key={id} value={id}>{tokenPath(id)}</option>)}
+    </SelectInput>}
     {(['light', 'dark'] as const).map((mode, index) => {
-      const shade = mapping?.[mode]
-      const ratio = review.ratios[index]
+      const shade = mappedShade(mapping, mode)
+      const modeValue = modes[mode][token]
       const light = mode === 'light'
+      const label = light ? 'Light' : 'Dark'
+      const fieldValue = shade && modeValue ? tokenPath(shade) : 'Unmapped'
+      const ratio = review.ratios[index]
+      const savedMapping = savedBindings[token]
+      const savedShade = mappedShade(savedMapping, mode)
+      const previous = saved[token] && savedShade !== shade ? savedShade ? tokenPath(savedShade) : 'Unmapped' : undefined
+      const passing = ratio !== undefined && ratio >= review.threshold
       return <div key={mode} className="semantic-mapping-controls">
-        <SelectInput label={light ? 'Light' : 'Dark'} aria-label={`${token} ${mode} mapping`}
-          value={shade ?? (!light && mapping?.darkDirect ? 'direct' : '')} onChange={event => {
-            const chosen = event.currentTarget.value as ColourToken | '' | 'direct'
-            const next = { ...mapping }
-            if (chosen && chosen !== 'direct' && options.has(chosen)) {
-              if (light && !mapping?.light && value) next.direct = value
-              next[mode] = chosen
-            } else {
-              delete next[mode]
-              if (!light && !chosen) delete next.darkDirect
-            }
-            onChange(colours, { ...bindings, [token]: next })
-          }}>
-          <option value="">{light ? 'Use direct colour' : 'Use light colour'}</option>
-          {!light && mapping?.darkDirect && <option value="direct">Use direct dark colour</option>}
-          {shade && !options.has(shade) && <option value={shade}>{tokenPath(shade)} · {colours[shade] ?? 'Missing'}</option>}
-          {[...options].map(([id, colour]) => <option key={id} value={id}>{tokenPath(id)} · {colour}</option>)}
-        </SelectInput>
-        {light ? <label className="editor-field semantic-direct-colour">Direct colour
-          <input aria-label={`${token} direct colour`} type="color" disabled={Boolean(shade && colours[shade])}
-            value={normaliseHex(value ?? '') ?? '#000000'} onChange={event => {
-              const direct = event.currentTarget.value
-              onChange({ ...colours, [token]: direct }, { ...bindings, [token]: { ...mapping, direct } })
-            }} />
-        </label> : mapping?.darkDirect && !shade && <label className="editor-field semantic-direct-colour">Direct dark colour
-          <input aria-label={`${token} direct dark colour`} type="color" value={normaliseHex(mapping.darkDirect) ?? '#000000'}
-            onChange={event => onChange(colours, { ...bindings, [token]: { ...mapping, darkDirect: event.currentTarget.value } })} />
-        </label>}
-        <p className="shade-note">{modes[mode][token]}{review.exempt ? ' · Exempt'
-          : ratio === undefined || review.unmapped ? '' : ` · ${ratio.toFixed(2)}∶1 · ${ratio >= review.threshold ? 'AA' : 'Low'}`}</p>
+        <ShadePicker label={label} title={label + ' · ' + tokenPath(token)} fieldValue={fieldValue}
+          fieldColour={modeValue} palettes={palettes} names={paletteNames}
+          current={shade} fallback={mappedShade(fallback, mode)} previous={previous}
+          pair={background && backgroundName ? { label: backgroundName, colour: modes[mode][background], threshold: review.threshold, exempt: review.exempt } : undefined}
+          onChoose={chosen => chooseShade(mode, chosen)} />
+        {!modeValue ? <ul className="semantic-compliance-list"><ComplianceRow size="detail" result="pending"
+          check={shade ? 'Mapped shade is missing. Choose a primitive shade.' : 'Choose a primitive shade.'} /></ul>
+          : review.exempt ? <p className="shade-note">Exempt from contrast checks.</p>
+          : review.threshold > 0 && <ul className="semantic-compliance-list">{ratio !== undefined && backgroundName
+            ? <ComplianceRow size="detail" result={passing ? 'pass' : 'fail'} check={`${ratio.toFixed(2)}:1 on ${backgroundName} · ${passing ? 'AA' : 'Fail'}`} />
+            : <ComplianceRow size="detail" result="pending" check={backgroundName ? `Waiting for ${backgroundName} to be mapped` : 'Choose a background to check contrast'} />}
+          </ul>}
       </div>
     })}
+    {(review.alternates.length > 0 || (lightPalette && darkPalette)) && <div className="semantic-token-checks">
+      <h3>Also checked</h3>
+      <ul className="semantic-compliance-list">
+        {review.alternates.map(({ background: alternate, ratio }) => <ComplianceRow key={alternate} size="compact"
+          check={'On ' + tokenPath(alternate)} result={ratio === undefined ? 'pending' : ratio >= review.threshold ? 'pass' : 'warning'}
+          value={ratio === undefined ? '—' : `${ratio.toFixed(2)}:1`} />)}
+        {lightPalette && darkPalette && (sharedPalette ? <ComplianceRow size="compact" check="Same hue in both modes" result="pass" value={sharedPalette} />
+          : <ComplianceRow size="compact" check="Different palettes in light and dark" result="warning" />)}
+      </ul>
+    </div>}
     <div className="semantic-token-usage">
       <h3>Used by</h3>
-      {users.length ? <ul>{users.map((name, index) => <li className="setup-badge" key={index}>{name}</li>)}</ul>
+      {review.components?.size ? <UsageBadges users={review.components} project={project} />
         : <p className="shade-note">No components use this token yet.</p>}
+      {review.patterns?.size ? <><h4>Patterns</h4><UsageBadges users={review.patterns} project={project} /></> : null}
+      {review.layouts?.size ? <><h4>Layouts</h4><UsageBadges users={review.layouts} project={project} /></> : null}
     </div>
   </>
+}
+
+function UsageBadges({ users, project }: { users: ReadonlySet<string>; project: Project }) {
+  return <ul>{[...users].map(id => <li className="setup-badge" key={id}>{project.entities[id]?.name ?? id}</li>)}</ul>
 }

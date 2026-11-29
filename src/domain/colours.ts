@@ -120,8 +120,12 @@ export function contrastRatio(foreground: string, background: string) {
   return (Math.max(light, dark) + .05) / (Math.min(light, dark) + .05)
 }
 
+export function shadeContrastRating(ratio: number) {
+  return ratio >= 4.5 ? 'AA' : ratio >= 3 ? 'Large' : 'Low'
+}
+
 export type SemanticBindings = Readonly<Partial<Record<ColourToken, {
-  light?: ColourToken; dark?: ColourToken; direct?: string; darkDirect?: string
+  light?: ColourToken; dark?: ColourToken; direct?: string; darkDirect?: string; background?: ColourToken
 }>>>
 
 export function resolveSemanticColours(colours: Colours, bindings: SemanticBindings, mode: 'light' | 'dark' = 'light'): Colours {
