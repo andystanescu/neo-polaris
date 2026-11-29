@@ -1,0 +1,85 @@
+.onboarding-panel.semantic-tokens-panel { gap: 4px; }
+.semantic-tokens-header, .semantic-token-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.semantic-tokens-header { padding-block-end: 12px; }
+.semantic-tokens-header .palette-panel-action { min-block-size: 36px; padding: 6px 12px; white-space: nowrap; }
+.semantic-tokens-header .palette-action-icon { flex-basis: 16px; block-size: 16px; }
+.semantic-tokens-panel > .palette-form { padding-block-end: 12px; }
+.token-mapping-grid { display: grid; gap: 4px; }
+.token-mapping-row, .token-mapping-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 136fr) minmax(0, 96fr) minmax(0, 96fr) 76px minmax(28px, auto);
+  align-items: center;
+  gap: 10px;
+  padding-inline: 12px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.token-mapping-columns { padding-block: 6px; font-weight: 500; color: var(--polaris-color-text-secondary); }
+.token-mapping-row { position: relative; min-block-size: 44px; padding-block: 10px; border-radius: var(--polaris-radius-sm); cursor: pointer; }
+.token-mapping-row:is(:hover, [aria-selected='true']) { background: var(--onboarding-tint); }
+.token-mapping-row:focus-visible { outline: 2px solid var(--polaris-color-border-focus); outline-offset: -2px; }
+.token-mapping-row[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 9px;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  inline-size: 3px;
+  block-size: 24px;
+  border-radius: 2px;
+  background: var(--polaris-color-bg-brand);
+}
+.token-mapping-row[aria-selected='true'] .token-mapping-name { padding-inline-start: 10px; }
+.token-mapping-row code { font: 400 12px/16px 'JetBrains Mono', ui-monospace, monospace; }
+.token-mapping-name code, .token-mapping-value code { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.token-mapping-value { display: flex; align-items: center; gap: 6px; min-inline-size: 0; color: var(--polaris-color-text-secondary); }
+.token-mapping-value code:has(span) { display: flex; }
+.token-mapping-value code > span { overflow: hidden; text-overflow: ellipsis; }
+.token-mapping-value .shade-chip { inline-size: 16px; block-size: 16px; border-radius: 4px; }
+.token-mapping-badge { display: inline-flex; white-space: nowrap; }
+.token-mapping-badge[data-tone='success'] { background: var(--onboarding-success-bg); color: var(--onboarding-success); }
+.token-mapping-badge[data-tone='warning'] { background: var(--onboarding-selected); color: var(--onboarding-accent); }
+.token-mapping-used, .token-mapping-columns > :last-child { text-align: end; color: var(--polaris-color-text-secondary); }
+.token-mapping-mode { display: none; }
+.semantic-tokens-panel > .semantic-groups-help { margin-block-start: 8px; }
+
+@media (width < 768px) {
+  .token-mapping-columns { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .token-mapping-row { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline-start: 20px; }
+  .token-mapping-name { grid-column: 1 / -1; }
+  .token-mapping-mode { display: inline; }
+  .token-mapping-row[aria-selected='true'] .token-mapping-name { padding-inline-start: 0; }
+  .token-mapping-row[aria-selected='true']::before { inset-block-start: 10px; translate: none; }
+}
+
+.onboarding-panel.semantic-token-details, .semantic-token-sheet[open] { display: grid; gap: 14px; }
+.semantic-token-header h2 { overflow-wrap: anywhere; }
+.semantic-mapping-controls { display: grid; min-inline-size: 0; gap: 6px; }
+.semantic-mapping-controls select { inline-size: 100%; min-inline-size: 0; }
+.semantic-direct-colour { grid-template-columns: 1fr auto; align-items: center; font-size: 12px; }
+.semantic-token-usage h3 { margin: 0 0 4px; font-size: 14px; }
+.semantic-token-usage ul { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; margin: 0; list-style: none; }
+.semantic-token-sheet {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  inline-size: min(400px, 100%);
+  block-size: 100dvh;
+  max-inline-size: none;
+  max-block-size: none;
+  overflow: auto;
+  align-content: start;
+  padding: 24px;
+  border: 1px solid var(--polaris-color-border-subtle);
+  background: var(--polaris-color-bg-surface);
+  color: var(--polaris-color-text-primary);
+}
+.semantic-token-sheet h2 { margin: 0; font: 700 16px/24px var(--polaris-font-heading); }
+.semantic-token-sheet::backdrop { background: #0b142480; }
+@media (width < 768px) { .semantic-token-sheet { inline-size: 100%; } }

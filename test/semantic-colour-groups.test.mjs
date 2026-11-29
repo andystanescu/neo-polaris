@@ -42,3 +42,25 @@ test('review views use mode contrast, missing mappings and direct component usag
   assert.deepEqual(result.unused, ['colour.bg.surface', 'colour.text.primary', 'colour.text.disabled', 'colour.icon.notice'])
   assert.equal(result.patternsOnly, 1)
 })
+
+test('mapping rows use their paired backgrounds and count each component once', () => {
+  const colours = {
+    'colour.bg/brand': '#000000', 'colour.bg.surface': '#FFFFFF', 'colour.bg.subtle': '#FFFFFF',
+    'colour.text.on-brand': '#FFFFFF', 'colour.text.disabled': '#EEEEEE', 'colour.navy.900': '#000000',
+  }
+  const bindings = { 'colour.text.on-brand': { dark: 'colour.navy.900' } }
+  const button = phaseOneProject.versions[phaseOneEntries.component.versionId]
+  const props = { text: { kind: 'colours', token: 'colour.text.on-brand' } }
+  const project = { ...phaseOneProject, versions: {
+    first: { ...button, properties: props },
+    second: { ...button, id: 'second', properties: { ...props, duplicate: props.text } },
+  } }
+  const { reviews, dark } = semanticColourGroups(new Map(splitColours(colours).semantic), colours, bindings, {}, project)
+  const review = reviews.get('colour.text.on-brand')
+
+  assert.equal(review.background, 'colour.bg/brand')
+  assert.deepEqual(review.ratios, [21, 1])
+  assert.deepEqual([...review.components], [button.entityId])
+  assert.equal(dark['colour.text.on-brand'], '#000000')
+  assert.equal(reviews.get('colour.text.disabled').exempt, true)
+})

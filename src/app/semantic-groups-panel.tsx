@@ -49,8 +49,17 @@ export function SemanticGroupsPanel({ data, total, selected, onSelect, onAdd }: 
   }
 
   return <PalettePanel title="Groups" className="semantic-groups-panel"
-    action={<span className="setup-badge semantic-token-count">{tokenCount(total)}</span>}>
+    action={<PalettePanelAction buttonRef={addButton} label="Add group" expanded={adding} onClick={() => {
+      setAdding(!adding)
+      setError(undefined)
+    }} />}>
     {headingId => <>
+      {adding && <form className="palette-form" onSubmit={addGroup}>
+        <TextInput label="Group name" name="name" required autoFocus error={error?.field === 'name' ? error.message : undefined} />
+        <TextInput label="Prefix" name="prefix" required placeholder="chart/" error={error?.field === 'prefix' ? error.message : undefined} />
+        <button className="onboarding-button" type="submit">Create group</button>
+      </form>}
+      <span className="setup-badge semantic-token-count">{tokenCount(total)}</span>
       <div className="semantic-groups-select">
         <SelectInput label="Group or view" value={selected} onChange={event => onSelect(event.currentTarget.value)}>
           {!entries.length && <option value="">No groups yet</option>}
@@ -61,15 +70,6 @@ export function SemanticGroupsPanel({ data, total, selected, onSelect, onAdd }: 
         </SelectInput>
       </div>
       {entries.length > 0 && <PaletteList labelledBy={headingId} className="semantic-group-list">{renderOptions(entries)}</PaletteList>}
-      <PalettePanelAction buttonRef={addButton} label="Add group" expanded={adding} onClick={() => {
-        setAdding(!adding)
-        setError(undefined)
-      }} />
-      {adding && <form className="palette-form" onSubmit={addGroup}>
-        <TextInput label="Group name" name="name" required autoFocus error={error?.field === 'name' ? error.message : undefined} />
-        <TextInput label="Prefix" name="prefix" required placeholder="chart/" error={error?.field === 'prefix' ? error.message : undefined} />
-        <button className="onboarding-button" type="submit">Create group</button>
-      </form>}
       <h3 id={viewsId} className="semantic-views-heading">Views</h3>
       <PaletteList labelledBy={viewsId} className="semantic-group-list">{renderOptions(views)}</PaletteList>
       <p className="semantic-groups-help">Groups follow the token prefix. A new group adds a prefix, such as chart/, and starts empty.</p>

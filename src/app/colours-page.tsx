@@ -211,7 +211,7 @@ function PaletteEditor({ project, colours, saved, target, locks, methods, names,
     }
   }
 
-  return <div className="colours-layout">
+  return <div className="colours-layout primitives-colours-layout">
     <PalettePanel title="Palettes" action={<PalettePanelAction buttonRef={addButton} label="Add palette" expanded={adding}
       onClick={() => { setAdding(!adding); setError(''); setNewBase('#F97316') }} />}>
       {headingId => <>
@@ -230,7 +230,7 @@ function PaletteEditor({ project, colours, saved, target, locks, methods, names,
         </PaletteList> : <p>No primitive palettes yet.</p>}
       </>}
     </PalettePanel>
-    {palette && <section className="onboarding-panel palette-editor" aria-labelledby="palette-editor-heading" key={palette.id}>
+    {palette ? <section className="onboarding-panel palette-editor" aria-labelledby="palette-editor-heading" key={palette.id}>
       <PaletteHeading name={name} inUse={inUse} onDelete={() => {
         if (!deletionTokens) return
         const index = palettes.indexOf(palette)
@@ -260,8 +260,11 @@ function PaletteEditor({ project, colours, saved, target, locks, methods, names,
       </div>
       <ColourRamp key={palette.id} palette={palette} locks={locks} target={target} method={method}
         onEdit={editShade} onUnlock={shade => editShade(shade)} />
+    </section> : <section className="onboarding-panel palette-editor" aria-labelledby="palette-editor-heading">
+      <h2 id="palette-editor-heading">Palette editor</h2>
+      <p className="shade-note">Add a palette to edit its base colour and shades.</p>
     </section>}
-    {palette && <PaletteContext palette={palette} project={project} />}
+    <PaletteContext palette={palette} project={project} />
   </div>
 }
 
