@@ -277,7 +277,7 @@ function PaletteEditor({ project, colours, saved, target, locks, methods, names,
       <h2 id="palette-editor-heading">Palette editor</h2>
       <p className="shade-note">Add a palette to edit its base colour and shades.</p>
     </section>}
-    <PaletteContext palette={palette} shade={shade} project={project} bindings={bindings} semanticTokens={semanticTokens} />
+    <PaletteContext palette={palette} shade={shade} colours={colours} project={project} bindings={bindings} semanticTokens={semanticTokens} />
   </div>
 }
 

@@ -1,28 +1,30 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { splitColours } from '../src/domain/colours.ts'
-import { semanticColourGroups, semanticShadeUsage } from '../src/domain/semantic-colour-groups.ts'
+import { paletteTokens, splitColours } from '../src/domain/colours.ts'
+import { semanticColourGroups, semanticPrimitiveUsage } from '../src/domain/semantic-colour-groups.ts'
 import { phaseOneEntries, phaseOneProject } from '../src/fixtures/phase-one.ts'
 
 const swatches = { 'colour.neutral.50': '#FFFFFF', 'colour.neutral.100': '#EEEEEE', 'colour.neutral.900': '#000000' }
 const shades = (light, dark = light) => ({ light: `colour.neutral.${light}`, dark: `colour.neutral.${dark}` })
 
-test('selected shade usage names each semantic token and its mapped modes', () => {
+test('palette usage lists each semantic token once and keeps both mappings', () => {
   const bindings = {
     'colour.text.primary': shades(900, 50),
     'colour.text.secondary': shades(100, 900),
     'colour.icon.default': shades(900),
+    'colour.icon.other-palette': { light: 'colour.navy.900', dark: 'colour.neutral.50' },
     'colour.icon.legacy': { darkDirect: '#000000' },
     'colour.removed.token': shades(900),
   }
-  const tokens = ['colour.text.primary', 'colour.text.secondary', 'colour.icon.default', 'colour.icon.legacy']
+  const tokens = ['colour.text.primary', 'colour.text.secondary', 'colour.icon.default', 'colour.icon.other-palette', 'colour.icon.legacy']
 
-  assert.deepEqual(semanticShadeUsage('colour.neutral.900', tokens, bindings), [
-    { token: 'colour.text.primary', modes: ['light'] },
-    { token: 'colour.text.secondary', modes: ['dark'] },
-    { token: 'colour.icon.default', modes: ['light', 'dark'] },
+  assert.deepEqual(semanticPrimitiveUsage(paletteTokens('neutral'), tokens, bindings), [
+    { token: 'colour.text.primary', ...shades(900, 50) },
+    { token: 'colour.text.secondary', ...shades(100, 900) },
+    { token: 'colour.icon.default', ...shades(900) },
+    { token: 'colour.icon.other-palette', ...bindings['colour.icon.other-palette'] },
   ])
-  assert.deepEqual(semanticShadeUsage('colour.neutral.950', tokens, bindings), [])
+  assert.deepEqual(semanticPrimitiveUsage(new Set(['colour.neutral.950']), tokens, bindings), [])
 })
 
 test('groups imported semantic colours by prefix and keeps saved empty groups selectable', () => {

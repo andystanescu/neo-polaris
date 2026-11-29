@@ -1,23 +1,30 @@
-import { contrastRatio, paletteTokens, shadeContrastRating, type Palette, type SemanticBindings, type Shade } from '../domain/colours.ts'
+import { contrastRatio, paletteTokens, shadeContrastRating, type Colours, type Palette, type SemanticBindings, type Shade } from '../domain/colours.ts'
 import type { Project } from '../domain/project.ts'
 import type { ColourToken } from '../domain/foundations.ts'
-import { semanticShadeUsage } from '../domain/semantic-colour-groups.ts'
+import { semanticPrimitiveUsage } from '../domain/semantic-colour-groups.ts'
 import layers from './assets/icon-layers.svg'
 import check from './assets/icon-check-circle.svg'
 import { ComplianceRow } from './compliance-row.tsx'
 import { tokenPath } from './token-mapping-row.tsx'
+import { TokenRow } from './token-row.tsx'
 
 const contrastChecks = [
   { check: '500 on white', background: '#FFFFFF' },
   { check: '500 on navy 900', background: '#14213A' },
 ]
 
-export function PaletteContext({ palette, shade, project, bindings, semanticTokens }: {
-  palette: Palette | undefined; shade: Shade; project: Project; bindings: SemanticBindings; semanticTokens: readonly ColourToken[]
+function shadeValue(shade: ColourToken | undefined, paletteShades: ReadonlySet<ColourToken>) {
+  if (!shade) return '—'
+  return paletteShades.has(shade) ? shade.slice(shade.lastIndexOf('.') + 1) : tokenPath(shade).replace(/\/(\d+)$/, ' $1')
+}
+
+export function PaletteContext({ palette, shade, colours, project, bindings, semanticTokens }: {
+  palette: Palette | undefined; shade: Shade; colours: Colours; project: Project
+  bindings: SemanticBindings; semanticTokens: readonly ColourToken[]
 }) {
   const usage = new Map<string, Set<ColourToken>>()
+  const tokens = palette ? paletteTokens(palette.id) : new Set<ColourToken>()
   if (palette) {
-    const tokens = paletteTokens(palette.id)
     for (const version of Object.values(project.versions)) {
       if (!version) continue
       for (const property of Object.values(version.properties)) {
@@ -29,20 +36,29 @@ export function PaletteContext({ palette, shade, project, bindings, semanticToke
     }
   }
   const base = palette?.shades[500]
-  const semanticUsage = palette ? semanticShadeUsage(`colour.${palette.id}.${shade}`, semanticTokens, bindings) : []
+  const selectedShade = palette ? `colour.${palette.id}.${shade}` : undefined
+  const semanticUsage = palette ? semanticPrimitiveUsage(tokens, semanticTokens, bindings) : []
   return <aside className="palette-context" aria-label="Palette usage and contrast">
     <section className="onboarding-panel">
-      <h2><img src={layers} width="18" height="18" alt="" />Used by</h2>
-      {palette ? <div className="palette-shade-usage">
-        <h3>Semantic tokens using shade {shade}</h3>
-        {semanticUsage.length ? <ul>{semanticUsage.map(({ token, modes }) => <li key={token}>
-          <a href={'#foundations/colours/' + encodeURIComponent(token)}><code>{tokenPath(token)}</code></a>
-          <span className="shade-note">{modes.length === 2 ? 'Light and Dark' : modes[0] === 'light' ? 'Light' : 'Dark'}</span>
-        </li>)}</ul> : <p className="shade-note">No semantic tokens use this shade.</p>}
-      </div> : <p className="shade-note">Linked tokens and components will appear here.</p>}
+      <h2><img src={layers} width="20" height="20" alt="" />Used by</h2>
+      {palette ? <>
+        <p className="shade-note palette-usage-description">{semanticUsage.length} semantic {semanticUsage.length === 1 ? 'token' : 'tokens'}, shown as light · dark shade.</p>
+        {semanticUsage.length > 0 && <ul className="token-row-list">{semanticUsage.map(({ token, light, dark }) => {
+          const lightSelected = light === selectedShade, darkSelected = dark === selectedShade
+          const lightValue = shadeValue(light, tokens), darkValue = shadeValue(dark, tokens)
+          return <TokenRow key={token} name={tokenPath(token)} href={'#foundations/colours/' + encodeURIComponent(token)}
+            colour={(light && colours[light]) ?? (dark && colours[dark])} highlighted={lightSelected || darkSelected}
+            value={<>
+              <span className="sr-only">Light shade </span>{lightSelected ? <strong>{lightValue}<span className="sr-only"> selected</span></strong> : lightValue}
+              <span aria-hidden="true"> · </span><span className="sr-only">. Dark shade </span>
+              {darkSelected ? <strong>{darkValue}<span className="sr-only"> selected</span></strong> : darkValue}
+            </>} />
+        })}</ul>}
+      </> : <p className="shade-note">Linked tokens and components will appear here.</p>}
       {usage.size > 0 && <><h3>Palette references</h3><ul>{[...usage].map(([id, references]) => <li key={id}>
         <strong>{project.entities[id]?.name ?? id}</strong>
-        {[...references].map(token => <code key={token}>{token}</code>)}
+        <ul className="token-row-list">{[...references].map(token => <TokenRow key={token} name={tokenPath(token)}
+          colour={colours[token]} value={colours[token]?.toUpperCase() ?? '—'} highlighted={token === selectedShade} />)}</ul>
       </li>)}</ul></>}
     </section>
     <section className="onboarding-panel">
