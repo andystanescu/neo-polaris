@@ -9,6 +9,7 @@ export const previewNavigator: NavigatorProfile = {
 
 export const sessionKey = 'polaris.preview.session'
 const workspaceKey = 'polaris.preview.workspace'
+export type SaveWorkspace = (draft: WorkspaceDraft, notice?: string) => boolean
 
 export function readSession() {
   try { return localStorage.getItem(sessionKey) === previewNavigator.email } catch { return false }

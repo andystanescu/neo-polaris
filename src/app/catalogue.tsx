@@ -1,6 +1,6 @@
 import { resolveComposition, type ResolvedComposition } from '../domain/composition.ts'
 import type { Entity, Project } from '../domain/project.ts'
-import type { Foundations } from '../domain/foundations.ts'
+import { describeTypography, type Foundations, type FoundationValue } from '../domain/foundations.ts'
 import { ComponentCard } from './component-card.tsx'
 
 import { categories, categoryNames, entityAreas, type Category } from '../domain/catalogue.ts'
@@ -10,15 +10,18 @@ export function currentVersion(project: Project, entity: Entity) {
     .sort((a,b) => b!.number.localeCompare(a!.number, 'en', { numeric: true }))[0]
 }
 
-function CompositionPreview({ node }: { node: ResolvedComposition }) {
+export function CompositionPreview({ node, width }: { node: ResolvedComposition; width?: number }) {
   if (node.kind === 'component') {
     return <span data-element={node.element.element} style={node.element.styles}>{node.element.content}</span>
   }
-  return <div className="catalogue-composition">{node.regions.map(region =>
-    <div key={region.id} style={{ display: 'flex', flexDirection: region.base.flow,
-      alignItems: region.base.alignment, gap: region.base.gapPx }}>
-      {region.items.map((child, i) => <CompositionPreview key={i} node={child} />)}
-    </div>)}</div>
+  return <div className="catalogue-composition">{node.regions.map(region => {
+    const arrangement = width === undefined ? region.base
+      : [...region.responsive].reverse().find(rule => rule.minWidthPx <= width) ?? region.base
+    return <div key={region.id} style={{ display: 'flex', flexDirection: arrangement.flow,
+      alignItems: arrangement.alignment, gap: arrangement.gapPx }}>
+      {region.items.map((child, index) => <CompositionPreview key={index} node={child} {...(width === undefined ? {} : { width })} />)}
+    </div>
+  })}</div>
 }
 
 export function EntityCard({ project, entity }: { project: Project; entity: Entity }) {
@@ -32,11 +35,12 @@ export function EntityCard({ project, entity }: { project: Project; entity: Enti
   }
   return <ComponentCard title={entity.name} version={version?.number} status={invalid ? 'Issues' : 'Draft'}
     meta={[entity.kind, version?.contract.purpose].filter(Boolean).join(' · ')}
-    href={`#${entityAreas[entity.kind]}/${encodeURIComponent(entity.id)}`} preview={preview ?? 'Preview unavailable'} />
+    href={`#${entityAreas[entity.kind]}/${encodeURIComponent(entity.id)}`} preview={preview ?? (entity.figmaDraft ? 'Figma draft' : 'Preview unavailable')} />
 }
 
-function FoundationSample({ category, value }: { category: Category; value: string | number | { fontFamily: string } }) {
-  if (typeof value === 'object') return <span className="catalogue-type" style={{ fontFamily: value.fontFamily }}>Aa</span>
+function FoundationSample({ category, value }: { category: Category; value: FoundationValue }) {
+  if (typeof value === 'object') return <span className="catalogue-type" style={{ fontFamily: value.fontFamily,
+    fontWeight: value.fontWeight, fontStyle: value.fontStyle, letterSpacing: value.letterSpacing }}>Aa</span>
   if (typeof value === 'number') return <span className="catalogue-measure"><i style={category === 'radii'
     ? { width: 36, height: 36, borderRadius: value } : { width: Math.max(1, value) }} />{value}px</span>
   if (category === 'colours') return <span className="catalogue-swatch" style={{ backgroundColor: value }} />
@@ -61,6 +65,6 @@ export function FoundationDetails({ foundations, category }: { foundations: Foun
   return <section className="onboarding-panel">{entries.length ? <dl className="workspace-tokens">
     {entries.map(([key,value]) => <div key={key} data-search-target={encodeURIComponent(key)} tabIndex={-1}>
       <dt>{key}</dt><dd>{category === 'icons' ? <FoundationSample category={category} value={value} /> :
-        typeof value === 'object' ? value.fontFamily : typeof value === 'number' ? value + 'px' : value}</dd>
+        typeof value === 'object' ? describeTypography(value) : typeof value === 'number' ? value + 'px' : value}</dd>
     </div>)}</dl> : <p>No entries yet.</p>}</section>
 }

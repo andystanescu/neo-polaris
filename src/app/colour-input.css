@@ -1,0 +1,136 @@
+.colour-input { min-inline-size: 0; container-type: inline-size; }
+.colour-input .field { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; gap: 6px; }
+.colour-input .field > label { font-weight: 600; }
+.colour-input .field-helper { color: var(--polaris-color-text-secondary); font-size: 12px; line-height: 16px; }
+.colour-input .field-accessory { gap: var(--polaris-spacing-md); padding-inline: 6px; }
+.colour-input .field-accessory:hover:not(:has(input:disabled)) { border-color: var(--polaris-color-border-strong); }
+.colour-input .field-accessory input, .colour-picker-entry input {
+  font: 13px/20px 'JetBrains Mono', ui-monospace, monospace;
+}
+.colour-input .field-accessory input { min-inline-size: 7ch; }
+.colour-input-swatch {
+  flex: 0 0 32px;
+  block-size: 32px;
+  border: 1px solid var(--polaris-color-border-subtle);
+  border-radius: var(--polaris-radius-sm);
+  anchor-name: var(--picker-anchor);
+}
+.colour-input-swatch:disabled { opacity: .4; }
+.colour-input-readout {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: end;
+  white-space: nowrap;
+  color: var(--polaris-color-text-secondary);
+  font: 12px/16px 'JetBrains Mono', ui-monospace, monospace;
+}
+.colour-input [data-disabled='true'] :is(.colour-input-readout, .field-helper) { color: var(--polaris-color-text-disabled); }
+.colour-input-eyedropper { margin-inline-start: auto; }
+.colour-input-eyedropper .polaris-icon-button {
+  min-block-size: 32px;
+  inline-size: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--polaris-radius-sm);
+  background: transparent;
+}
+.colour-input-eyedropper .polaris-icon-button:hover:not(:disabled) { background: var(--polaris-color-bg-canvas); }
+[data-theme='dark'] .colour-input-eyedropper img { filter: brightness(0) invert(.78); }
+@container (width < 236px) {
+  .colour-input-readout { display: none; }
+  .colour-input .field-accessory { gap: var(--polaris-spacing-xs); }
+}
+
+.colour-picker-popup {
+  inset: 0;
+  margin: auto;
+  inline-size: min(296px, calc(100vw - 24px));
+  max-block-size: calc(100dvh - 24px);
+  padding: var(--polaris-spacing-lg);
+  border: 1px solid var(--polaris-color-border-subtle);
+  border-radius: 14px;
+  background: var(--polaris-color-bg-surface);
+  color: var(--polaris-color-text-primary);
+  box-shadow: 0 4px 8px #0b142414, 0 12px 32px #0b142429;
+  overflow: auto;
+}
+@supports (position-area: block-end span-inline-end) {
+  .colour-picker-popup {
+    inset: auto;
+    margin: var(--polaris-spacing-sm);
+    position-anchor: var(--picker-anchor);
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline, --colour-picker-center;
+  }
+}
+@position-try --colour-picker-center {
+  position-area: none;
+  inset: 0;
+  margin: auto;
+}
+.colour-picker-popup:popover-open { display: grid; gap: 14px; }
+.colour-picker-heading { display: flex; align-items: baseline; justify-content: space-between; gap: var(--polaris-spacing-sm); }
+.colour-picker-popup .colour-picker-heading h3 { margin: 0; font-size: 14px; }
+.colour-picker-heading small { color: var(--polaris-color-text-secondary); overflow-wrap: anywhere; }
+.colour-picker-plane {
+  position: relative;
+  block-size: 160px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--picker-hue) 100% 50%));
+  touch-action: none;
+  cursor: crosshair;
+}
+.colour-picker-plane span {
+  position: absolute;
+  top: clamp(9px, var(--picker-y), calc(100% - 9px));
+  left: clamp(9px, var(--picker-x), calc(100% - 9px));
+  inline-size: 18px;
+  block-size: 18px;
+  translate: -50% -50%;
+  border: 3px solid white;
+  border-radius: 50%;
+  background: var(--picker-hex);
+  box-shadow: 0 1px 4px #0008;
+  pointer-events: none;
+}
+.colour-picker-keyboard:not(:focus-within) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.colour-picker-keyboard label { display: grid; font-size: 12px; }
+.colour-picker-hue {
+  appearance: none;
+  margin: 0;
+  inline-size: 100%;
+  block-size: 14px;
+  border-radius: 8px;
+  background: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red);
+}
+.colour-picker-hue::-webkit-slider-thumb {
+  appearance: none; inline-size: 18px; block-size: 18px; border: 3px solid white; border-radius: 50%;
+  background: hsl(var(--picker-hue) 100% 50%); box-shadow: 0 1px 4px #0008;
+}
+.colour-picker-hue::-moz-range-thumb {
+  inline-size: 12px; block-size: 12px; border: 3px solid white; border-radius: 50%;
+  background: hsl(var(--picker-hue) 100% 50%); box-shadow: 0 1px 4px #0008;
+}
+.colour-picker-entry { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--polaris-spacing-sm); }
+.colour-picker-entry :is(select, input) {
+  min-block-size: 36px;
+  border-radius: var(--polaris-radius-sm);
+  padding-inline: 10px;
+  color: inherit;
+}
+.colour-picker-entry select {
+  appearance: none; padding-inline-end: 24px;
+  background: var(--polaris-color-bg-canvas) url('./assets/icon-chevron-down.svg') right 6px center / 14px no-repeat;
+  border: 0; font: inherit; font-size: 12px;
+}
+[data-theme='dark'] .colour-picker-entry select { appearance: auto; background-image: none; padding-inline-end: 3px; }
+.colour-picker-entry input { border: 1px solid var(--polaris-color-border-control); background: var(--polaris-color-bg-surface); }
+.colour-picker-entry input:focus { outline: 2px solid var(--polaris-color-border-focus); outline-offset: -2px; }
+.colour-picker-entry input[aria-invalid='true'] { outline: 2px solid var(--polaris-color-border-danger); outline-offset: -2px; }
+.colour-picker-error { color: var(--polaris-color-text-danger); font-size: 12px; }
+.colour-picker-actions { display: flex; justify-content: end; gap: var(--polaris-spacing-sm); }
+.colour-picker-actions .onboarding-button { min-block-size: 36px; padding: 4px var(--polaris-spacing-md); }
+.colour-picker-actions button:first-child { border-color: transparent; color: var(--onboarding-accent); }

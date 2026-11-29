@@ -167,12 +167,12 @@
   .page-header-menu[data-breadcrumb='true'] .page-header-menu-trigger { inline-size: 44px; block-size: 44px; }
 }
 
-.page-header-action[data-tertiary='true']:not(:disabled):not([aria-disabled='true']) {
+.onboarding-button[data-tertiary='true']:not(:disabled):not([aria-disabled='true']) {
   background: transparent;
   border-color: transparent;
   color: var(--onboarding-accent);
 }
-.page-header-action[data-tertiary='true']:hover:not(:disabled):not([aria-disabled='true']) {
+.onboarding-button[data-tertiary='true']:hover:not(:disabled):not([aria-disabled='true']) {
   background: var(--onboarding-tint);
 }
 .page-header-action[data-icon-only="true"] { inline-size: 44px; padding-inline: 0; justify-content: center; }

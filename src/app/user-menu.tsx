@@ -233,9 +233,10 @@ export function UserMenu({ navigator, onboarding = false, hasUnsavedChanges = fa
         <h2 id={`${id}-dialog-title`}>{dialog === 'signout' ? 'Sign out and lose unsaved changes?' : settings[dialog].label}</h2>
         {dialog === 'profile' && <dl><dt>Name</dt><dd>{navigator.name}</dd><dt>Email</dt><dd>{navigator.email}</dd><dt>Role</dt><dd>{navigator.role}</dd></dl>}
         {dialog === 'account' && <><p>Signed in as {navigator.email}.</p><p>This preview uses a local account. Account management is unavailable.</p></>}
-        {dialog === 'notifications' && <p>Notifications are unavailable in the local preview.</p>}
+        {dialog === 'notifications' && <p>Polaris shows action results in the bottom-right corner. Press F6 or Alt + Shift + N to reach them.</p>}
         {dialog === 'shortcuts' && <dl>
           <dt>Open keyboard shortcuts</dt><dd><kbd>?</kbd></dd>
+          <dt>Focus notifications</dt><dd><kbd>F6</kbd> or <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd></dd>
           <dt>Search the workspace</dt><dd><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd></dd>
           <dt>Move between menu items</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd>
           <dt>Open Appearance</dt><dd><kbd>→</kbd></dd>
@@ -255,7 +256,7 @@ export function PolarisHelp() {
   return <main className="onboarding onboarding-body">
     <h1>Polaris help and docs</h1>
     <section className="onboarding-panel"><h2>Set up a workspace</h2>
-      <p>Use Polaris defaults, start empty, or import colour and pixel dimension tokens from a JSON file. Review which items to include before importing.</p>
+      <p>Use Polaris defaults, start empty, or import foundation tokens from JSON files. Review which items to include before importing.</p>
     </section>
     <section className="onboarding-panel"><h2>Use your workspace</h2>
       <p>Open the Polaris navigation to find Foundations, Components, and Library. Use the account menu to change Appearance or view keyboard shortcuts.</p>

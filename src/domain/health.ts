@@ -17,9 +17,17 @@ type Finding = { area: HealthAreaId; severity: 'fails' | 'warnings'; message: st
 
 function validFoundationValue(category: Category, value: unknown) {
   switch (category) {
-    case 'typography':
-      return typeof value === 'object' && value !== null && 'fontFamily' in value &&
-        typeof value.fontFamily === 'string' && Boolean(value.fontFamily.trim())
+    case 'typography': {
+      if (typeof value !== 'object' || value === null) return false
+      const fields = Object.entries(value)
+      return fields.some(([key]) => key !== 'lineHeightUnit') && fields.every(([key, field]) => {
+        if (key === 'fontFamily') return typeof field === 'string' && Boolean(field.trim())
+        if (key === 'fontStyle') return field === 'normal' || field === 'italic' || field === 'oblique'
+        if (key === 'lineHeightUnit') return field === 'px' && 'lineHeight' in value
+        if (typeof field !== 'number' || !Number.isFinite(field)) return false
+        return key === 'letterSpacing' || (key === 'fontWeight' ? field >= 1 && field <= 1000 : field >= 0)
+      })
+    }
     case 'colours': case 'elevation': case 'icons':
       return typeof value === 'string' && Boolean(value.trim())
     default:

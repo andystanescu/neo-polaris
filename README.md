@@ -54,3 +54,17 @@ The fixture's names, labels, primitive structure and region contents are project
 The Phase 1 fixture is in memory. Separate entity and version IDs preserve explicit dependency relationships as the save, recovery and publication workflows are added. The contracts hold purpose, intended use, behaviour and accessibility requirements for each version. Rendering and React source generation will use the resolved tree. The consuming application supplies its action callback and owns the business logic.
 
 The Phase 1 implementation is complete when supported edits reach component, pattern and layout previews, responsive rules and empty-region handling agree across previews and export, and the generated composition runs in a separate React project.
+
+### Import from Figma locally
+
+Set a Figma personal access token in the project root's `.env.local` as
+`FIGMA_ACCESS_TOKEN=your-token`, then restart `npm.cmd run preview`.
+The token stays on the preview server. Use a token with `file_content:read`
+for the files you want to import. The optional `file_variables:read` scope
+and Figma Variables API access allow importing variable definitions.
+
+In Home, open **Import → Use a link**, paste a Figma design file or node URL,
+and choose **Read Figma link**. The review shows new tokens, component drafts,
+and findings before saving to the workspace. Additional variable modes are
+imported as separately named tokens. Component drafts retain source links,
+variant names, and property definitions for follow-up mapping.

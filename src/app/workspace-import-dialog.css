@@ -1,0 +1,14 @@
+.workspace-import-dialog {
+  inline-size: min(480px, calc(100% - 32px));
+  max-block-size: calc(100dvh - 32px);
+  padding: var(--polaris-spacing-2xl);
+  border: 1px solid var(--polaris-color-border-subtle);
+  border-radius: var(--polaris-radius-xl);
+  background: var(--polaris-color-bg-surface);
+  color: var(--polaris-color-text-primary);
+  box-shadow: var(--polaris-elevation-card);
+}
+.workspace-import-dialog::backdrop { background: #0b142480; }
+.workspace-import-dialog form { display: grid; gap: var(--polaris-spacing-lg); }
+.workspace-import-dialog h2 { margin: 0; font: 700 20px/28px var(--polaris-font-heading); }
+.workspace-import-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }

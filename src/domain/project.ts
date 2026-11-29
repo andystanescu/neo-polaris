@@ -14,6 +14,8 @@ export type Entity = {
   readonly id: string
   readonly kind: Kind
   readonly name: string
+  readonly figmaDraft?: { url: string; description: string; variants: string[];
+    properties: { name: string; type: string; options: string[]; defaultValue?: unknown }[] }
 }
 
 type DesignContract = {

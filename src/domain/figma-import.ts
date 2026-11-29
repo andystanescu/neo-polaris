@@ -1,0 +1,167 @@
+import type { ColourToken, SpacingToken, RadiusToken, BreakpointToken, Foundations } from './foundations.ts'
+import type { Entity, Project } from './project.ts'
+
+type RGB = { r: number; g: number; b: number; a?: number }
+type Alias = { type: 'VARIABLE_ALIAS'; id: string }
+type Variable = { name: string; variableCollectionId: string; resolvedType: string; scopes?: string[];
+  valuesByMode: Record<string, RGB | Alias | number | boolean | string> }
+type Node = {
+  id: string; name: string; type: string; children?: Node[]; description?: string
+  componentId?: string; componentPropertyDefinitions?: Record<string, { type: string; variantOptions?: string[]; defaultValue?: unknown }>
+  styles?: Record<string, string>; fills?: { type: string; color?: RGB; opacity?: number; visible?: boolean }[]; strokes?: Node['fills']
+  style?: { fontFamily?: string }
+  effects?: { type: string; visible?: boolean; offset?: { x: number; y: number }; radius: number; spread?: number; color?: RGB }[]
+  boundVariables?: Record<string, Alias | Alias[]>
+}
+type Style = { name: string; styleType: string }
+type Tree = { document: Node; styles?: Record<string, Style> }
+export type FigmaSnapshot = {
+  source: { key: string; nodeId?: string }
+  file: { name: string; document?: Node; styles?: Tree['styles']; nodes?: Record<string, Tree> }
+  variables?: { variables: Record<string, Variable>; variableCollections: Record<string,
+    { defaultModeId: string; modes: { modeId: string; name: string }[] }> }
+  variableWarning?: string
+}
+export type FigmaFinding = { severity: 'Warning' | 'Error'; message: string }
+export type FigmaReport = { name: string; url: string; tokens: number; components: number; findings: FigmaFinding[] }
+
+function tokenName(name: string) {
+  return name.trim().toLowerCase().replace(/\s*\/\s*/g, '.').replace(/[^a-z0-9._-]+/g, '-')
+}
+
+function rgbHex(colour: RGB) {
+  const channels = [colour.r, colour.g, colour.b, ...(colour.a === undefined || colour.a === 1 ? [] : [colour.a])]
+  return '#' + channels.map(value => Math.round(255 * Math.min(1, Math.max(0,value))).toString(16).padStart(2,'0')).join('')
+}
+
+export function prepareFigmaImport(project: Project, data: FigmaSnapshot) {
+  const { key, nodeId } = data.source
+  const tree = nodeId ? data.file.nodes?.[nodeId] : data.file.document && { document: data.file.document, styles: data.file.styles }
+  if (!tree?.document) throw new Error('This Figma source returned no design nodes.')
+  const url = 'https://www.figma.com/design/' + key + (nodeId ? '?node-id=' + nodeId.replace(':', '-') : '')
+  const report: FigmaReport = { name: data.file.name ?? 'Figma design', url, tokens: 0, components: 0, findings: [] }
+  function reportFinding(message: string, severity: FigmaFinding['severity'] = 'Warning') {
+    report.findings.push({ severity, message })
+  }
+  if (data.variableWarning) reportFinding(data.variableWarning)
+  const foundations = {
+    colours: { ...project.foundations.colours }, typography: { ...project.foundations.typography },
+    spacing: { ...project.foundations.spacing }, radii: { ...project.foundations.radii },
+    breakpoints: { ...project.foundations.breakpoints }, sizes: { ...project.foundations.sizes },
+    elevation: { ...project.foundations.elevation }, icons: { ...project.foundations.icons },
+  } satisfies Foundations
+  type FoundationGroup = keyof typeof foundations
+  function addToken<V>(group: FoundationGroup, target: Partial<Record<string, V>>, name: string, value: V) {
+    if (Object.hasOwn(target, name)) {
+      if (JSON.stringify(target[name]) !== JSON.stringify(value)) reportFinding(name + ' conflicts with an existing ' + group + ' token. Existing ' + JSON.stringify(target[name]) + ', Figma ' + JSON.stringify(value) + '. Kept the existing token.', 'Error')
+      return
+    }
+    target[name] = value
+    report.tokens++
+  }
+  const variables = data.variables?.variables ?? {}
+  const collections = data.variables?.variableCollections ?? {}
+  function resolveVariable(id: string, mode: string, visited = new Set<string>()): RGB | string | number | boolean | undefined {
+    const variable = variables[id]
+    if (!variable || visited.has(id)) return
+    visited.add(id)
+    const fallback = collections[variable.variableCollectionId]?.defaultModeId ?? ''
+    const value = variable.valuesByMode[mode] ?? variable.valuesByMode[fallback]
+    if (typeof value === 'object' && value && 'type' in value) {
+      const referenced = variables[value.id]
+      const sameCollection = referenced?.variableCollectionId === variable.variableCollectionId
+      const modeName = collections[variable.variableCollectionId]?.modes.find(entry => entry.modeId === mode)?.name
+      const matchingMode = collections[referenced?.variableCollectionId ?? '']?.modes.find(entry => entry.name === modeName)?.modeId
+      return resolveVariable(value.id, sameCollection ? mode : matchingMode ?? '', visited)
+    }
+    return value
+  }
+  for (const [id, variable] of Object.entries(variables)) {
+    const collection = collections[variable.variableCollectionId]
+    const modes = collection?.modes ?? Object.keys(variable.valuesByMode).map(modeId => ({ modeId, name: modeId }))
+    for (const mode of modes) {
+      const name = tokenName(variable.name) + (mode.modeId === (collection?.defaultModeId ?? modes[0]?.modeId) ? '' : '.mode.' + tokenName(mode.name))
+      const value = resolveVariable(id, mode.modeId)
+      const scopes = variable.scopes ?? []
+      if (variable.resolvedType === 'COLOR' && typeof value === 'object' && 'r' in value) {
+        addToken('colours', foundations.colours, ('colour.' + name) as ColourToken, rgbHex(value))
+      } else if (typeof value === 'number' && value >= 0 && Number.isFinite(value)) {
+        if (/radius|radii/.test(name) || scopes.includes('CORNER_RADIUS')) addToken('radii', foundations.radii, ('radius.' + name) as RadiusToken, value)
+        else if (/breakpoint/.test(name)) addToken('breakpoints', foundations.breakpoints, ('breakpoint.' + name) as BreakpointToken, value)
+        else if (/spacing|gap|padding/.test(name) || scopes.includes('GAP')) addToken('spacing', foundations.spacing, ('spacing.' + name) as SpacingToken, value)
+        else if (/size|width|height/.test(name) || scopes.includes('WIDTH_HEIGHT')) addToken('sizes', foundations.sizes, 'size.' + name, value)
+        else reportFinding(variable.name + ' needs a numeric token category.')
+      } else if (typeof value === 'string' && scopes.includes('FONT_FAMILY')) {
+        addToken('typography', foundations.typography, name, { fontFamily: value })
+      } else reportFinding(variable.name + ' (' + mode.name + ') needs mapping.', value === undefined ? 'Error' : 'Warning')
+    }
+  }
+  const entities = { ...project.entities }
+  const styleIDs = new Set<string>()
+  const missingStyleIDs = new Set<string>()
+  const missingVariables = new Set<string>()
+  const pending = [{ node: tree.document, isVariant: false }]
+  const componentIDs = new Set<string>()
+  const instanceIDs = new Set<string>()
+  while (pending.length) {
+    const { node, isVariant } = pending.pop()!
+    if (node.type === 'COMPONENT') componentIDs.add(node.id)
+    if (node.type === 'INSTANCE' && node.componentId) instanceIDs.add(node.componentId)
+    if (node.type === 'COMPONENT_SET' || (node.type === 'COMPONENT' && !isVariant)) {
+      const id = 'figma-' + key + '-' + node.id.replace(':','-')
+      const componentURL = 'https://www.figma.com/design/' + key + '?node-id=' + node.id.replace(':', '-')
+      const entity: Entity = {
+        id, kind: 'component', name: node.name,
+        figmaDraft: {
+          url: componentURL, description: node.description ?? '',
+          variants: node.type === 'COMPONENT_SET' ? (node.children ?? []).filter(child => child.type === 'COMPONENT').map(child => child.name) : [],
+          properties: Object.entries(node.componentPropertyDefinitions ?? {}).map(([name, prop]) => ({
+            name, type: prop.type, options: prop.variantOptions ?? [], defaultValue: prop.defaultValue,
+          })),
+        },
+      }
+      if (!Object.hasOwn(entities,id)) {
+        entities[id] = entity
+        report.components++
+        reportFinding(node.name + ' needs a Polaris component structure, behaviour and accessibility guidance.')
+      } else if (JSON.stringify(entities[id]) !== JSON.stringify(entity)) reportFinding(node.name + ' has source changes. Kept the existing draft.', 'Error')
+    }
+    for (const aliases of Object.values(node.boundVariables ?? {})) {
+      for (const binding of Array.isArray(aliases) ? aliases : [aliases]) {
+        if (binding?.type === 'VARIABLE_ALIAS' && !variables[binding.id]) missingVariables.add(binding.id)
+      }
+    }
+    for (const [field, id] of Object.entries(node.styles ?? {})) {
+      if (styleIDs.has(id)) continue
+      const style = tree.styles?.[id]
+      if (!style) { missingStyleIDs.add(id); continue }
+      const name = tokenName(style.name)
+      const paints = field === 'stroke' ? node.strokes : node.fills
+      const visible = paints?.filter(paint => paint.visible !== false)
+      if (style.styleType === 'FILL' && visible?.length === 1 && visible[0]?.type === 'SOLID' && visible[0].color) {
+        const colour = visible[0].color
+        addToken('colours', foundations.colours, ('colour.' + name) as ColourToken,
+          rgbHex({ ...colour, a: (colour.a ?? 1) * (visible[0].opacity ?? 1) }))
+      } else if (style.styleType === 'TEXT' && node.style?.fontFamily) {
+        addToken('typography', foundations.typography, name, { fontFamily: node.style.fontFamily })
+      } else if (style.styleType === 'EFFECT' && node.effects?.length && node.effects.every(effect =>
+        effect.visible === false || (['DROP_SHADOW','INNER_SHADOW'].includes(effect.type) && effect.offset && effect.color))) {
+        const effects = node.effects.filter(effect => effect.visible !== false).map(effect =>
+          `${effect.type === 'INNER_SHADOW' ? 'inset ' : ''}${effect.offset!.x}px ${effect.offset!.y}px ${effect.radius}px ${effect.spread ?? 0}px ${rgbHex(effect.color!)}`)
+        if (effects.length) addToken('elevation', foundations.elevation, name, effects.join(', '))
+      } else {
+        reportFinding(style.name + ' uses a style Polaris could not map.')
+      }
+      styleIDs.add(id)
+    }
+    for (const child of node.children ?? []) pending.push({ node: child, isVariant: node.type === 'COMPONENT_SET' })
+  }
+  const externalInstances = [...instanceIDs].filter(id => !componentIDs.has(id) && !project.entities['figma-' + key + '-' + id.replace(':', '-')])
+  if (externalInstances.length) reportFinding(externalInstances.length + ' component references point outside the imported selection.', 'Error')
+  if (missingStyleIDs.size) reportFinding(missingStyleIDs.size + ' style references were not included in the Figma response.', 'Error')
+  if (missingVariables.size) reportFinding(missingVariables.size + ' variable bindings need source definitions.', 'Error')
+  for (const [id, style] of Object.entries(tree.styles ?? {})) {
+    if (!styleIDs.has(id)) reportFinding(style.name + ' was listed without a usable style value.')
+  }
+  return { project: { ...project, foundations, entities }, report }
+}

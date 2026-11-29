@@ -1,0 +1,102 @@
+import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { prepareFigmaImport } from '../domain/figma-import.ts'
+import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
+import type { SaveWorkspace } from './preview-session.ts'
+import { reconcileJsonTokenFiles, type ReviewedJsonFile, type ReviewedJsonImport } from '../domain/workspace-import.ts'
+import { JsonFileUpload } from './json-file-upload.tsx'
+import { RadioButton, RadioButtonGroup } from './radio-button.tsx'
+import { TextInput } from './form-fields.tsx'
+import { FigmaImportReport } from './figma-import-report.tsx'
+import './workspace-import-dialog.css'
+
+type ImportPath = 'file' | 'link'
+
+export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUpload, onImport }: {
+  dialogRef: RefObject<HTMLDialogElement | null>; workspace: WorkspaceDraft
+  initialFiles: ReviewedJsonFile[] | undefined
+  onUpload: (reviewed: ReviewedJsonImport) => void; onImport: SaveWorkspace
+}) {
+  const title = useId()
+  const [uploadSession, setUploadSession] = useState(0)
+  const [files, setFiles] = useState<ReviewedJsonFile[]>(initialFiles ?? [])
+  const [reading, setReading] = useState(false)
+  const [path, setPath] = useState<ImportPath>('file')
+  const [link, setLink] = useState('')
+  const [error, setError] = useState<string>()
+  const [snapshot, setSnapshot] = useState<Parameters<typeof prepareFigmaImport>[1]>()
+  const [busy, setBusy] = useState(false)
+  const request = useRef<AbortController>(null)
+  const prepared = snapshot ? prepareFigmaImport(workspace.project, snapshot) : undefined
+
+  function reset() {
+    request.current?.abort()
+    request.current = null
+    setBusy(false)
+    setSnapshot(undefined)
+    setError(undefined)
+  }
+
+  async function readLink(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (path !== 'link' || busy || prepared) return
+    const controller = new AbortController()
+    request.current = controller
+    setBusy(true)
+    setError(undefined)
+    try {
+      const response = await fetch('/api/import/figma', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: link }), signal: controller.signal,
+      })
+      if (!response.headers.get('content-type')?.includes('application/json')) {
+        throw new Error('Restart the local Polaris preview to enable Figma import.')
+      }
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? 'Figma import failed.')
+      prepareFigmaImport(workspace.project, result)
+      if (!controller.signal.aborted) setSnapshot(result)
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Figma import failed.')
+    } finally {
+      if (request.current === controller) {
+        request.current = null
+        setBusy(false)
+      }
+    }
+  }
+
+  return <dialog ref={dialogRef} className="workspace-import-dialog" aria-labelledby={title}
+    onClose={() => { reset(); setPath('file'); setLink(''); setFiles([]); setReading(false); setUploadSession(value => value + 1) }}>
+    <form onSubmit={readLink}>
+      <h2 id={title}>Import into Polaris</h2>
+      <RadioButtonGroup legend="Import source">
+        <RadioButton name="import-path" value="file" checked={path === 'file'} label="Upload a file"
+          onChange={() => { reset(); setPath('file') }} autoFocus />
+        <RadioButton name="import-path" value="link" checked={path === 'link'} label="Use a link"
+          onChange={() => { setReading(false); setPath('link') }} />
+      </RadioButtonGroup>
+      {path === 'file' ? <JsonFileUpload key={uploadSession} files={files} onChange={setFiles} onReadingChange={setReading} /> : <>
+        <TextInput type="url" label="Figma file or component link" name="figma-link" required value={link}
+          onChange={event => { reset(); setLink(event.currentTarget.value) }} error={error}
+          helper="Paste a link to a Figma design file or a specific node." />
+        {busy && <p role="status">Reading Figma…</p>}
+        {prepared && <FigmaImportReport report={prepared.report} />}
+      </>}
+      <div className="workspace-import-actions">
+        <button className="onboarding-button" type="button" onClick={event => event.currentTarget.closest('dialog')?.close()}>Cancel</button>
+        {path === 'file' ? <button className="onboarding-button" data-primary="true" type="button" disabled={reading || !files.length}
+          onClick={() => {
+            const result = reconcileJsonTokenFiles(files, workspace.project.foundations.colours)
+            dialogRef.current?.close()
+            onUpload({ files, result })
+          }}>Review files</button> : prepared ?
+          <button className="onboarding-button" data-primary="true" type="button" onClick={event => {
+            onImport({ ...workspace, project: prepared.project, figmaImports: [prepared.report, ...(workspace.figmaImports ?? [])] },
+              prepared.report.tokens || prepared.report.components ? 'Figma drafts imported' : 'Import findings saved')
+            event.currentTarget.closest('dialog')?.close()
+          }}>{prepared.report.tokens || prepared.report.components ? 'Import drafts' : 'Save import findings'}</button>
+          : <button className="onboarding-button" data-primary="true" type="submit" disabled={busy}>Read Figma link</button>}
+      </div>
+    </form>
+  </dialog>
+}

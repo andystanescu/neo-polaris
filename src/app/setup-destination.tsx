@@ -3,9 +3,10 @@ import { saveFirstSystemVersion, type WorkspaceDraft } from '../domain/first-tim
 import { emptyWorkspaceProject } from '../domain/workspace-import.ts'
 import type { SetupItem } from './first-time-setup-panel.tsx'
 import { TextInput } from './form-fields.tsx'
+import type { SaveWorkspace } from './preview-session.ts'
 
 export function SetupDestination({ item, workspace, onSave }: {
-  item: SetupItem; workspace?: WorkspaceDraft | undefined; onSave: (draft: WorkspaceDraft) => void
+  item: SetupItem; workspace?: WorkspaceDraft | undefined; onSave: SaveWorkspace
 }) {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -40,7 +41,8 @@ export function SetupDestination({ item, workspace, onSave }: {
         }
         case 'firstVersion': draft = saveFirstSystemVersion(draft); break
       }
-      onSave({ ...draft, project: { ...draft.project, foundations: next } })
+      onSave({ ...draft, project: { ...draft.project, foundations: next } },
+        item.id === 'firstVersion' ? 'First system version saved' : item.id === 'workspace' ? 'Workspace details saved' : 'Foundation tokens saved')
       window.location.hash = 'home'
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The step could not be saved.')

@@ -1,11 +1,11 @@
-import { useRef, useState, type FormEvent } from 'react'
-import { contrastRatio, shadeSteps, type Palette, type Shade } from '../domain/colours.ts'
+import { useRef, useState } from 'react'
+import { shadeSteps, type Palette, type RampMethod, type Shade } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import { ColourSwatch } from './colour-swatch.tsx'
-import { TextInput } from './form-fields.tsx'
+import { ShadeRow } from './shade-row.tsx'
 
-export function ColourRamp({ palette, locks, target, onEdit, onUnlock }: {
-  palette: Palette; locks: ReadonlySet<ColourToken>; target: string | undefined
+export function ColourRamp({ palette, locks, target, method, onEdit, onUnlock }: {
+  palette: Palette; locks: ReadonlySet<ColourToken>; target: string | undefined; method: RampMethod
   onEdit: (shade: Shade, hex: string) => void; onUnlock: (shade: Shade) => void
 }) {
   const token = (shade: Shade): ColourToken => `colour.${palette.id}.${shade}`
@@ -21,14 +21,6 @@ export function ColourRamp({ palette, locks, target, onEdit, onUnlock }: {
   const summary = [base ? 'Base' : 'No base', lockCount ? lockCount + ' locked' : '',
     generated ? generated + ' generated' : '', present < shadeSteps.length ? (shadeSteps.length - present) + ' missing' : '']
     .filter(Boolean).join(' · ')
-  const hex = palette.shades[shade]
-  const white = hex && contrastRatio(hex, '#FFFFFF')
-  const navy = hex && contrastRatio(hex, '#14213A')
-
-  function saveShade(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    onEdit(shade, String(new FormData(event.currentTarget).get('hex')).toUpperCase())
-  }
   return <>
     <div className="palette-ramp-heading"><h3 id="palette-swatches-heading">Generated ramp</h3><p>{summary}</p></div>
     <div className="palette-swatches" role="listbox" aria-labelledby="palette-swatches-heading"
@@ -47,18 +39,21 @@ export function ColourRamp({ palette, locks, target, onEdit, onUnlock }: {
         selected={shade === step} token={token(step)} onSelect={() => setShade(step)}
         buttonRef={element => { if (element) buttons.current.set(step, element); else buttons.current.delete(step) }} />)}
     </div>
-    <section className="palette-shade-editor" aria-label={'Shade ' + shade}>
-      <h3>Shade {shade}</h3>
-      {hex && <p><code>{hex.toUpperCase()}</code>{white && navy && ` · White ${white.toFixed(2)}:1 · Navy ${navy.toFixed(2)}:1`}</p>}
-      {shade === 500 ? <p>Edit the base colour above to regenerate the ramp.</p> :
-        <form className="palette-form" key={shade + ':' + hex} onSubmit={saveShade}>
-          <TextInput label={'Shade ' + shade + ' hex'} name="hex" defaultValue={hex ?? ''} required
-            pattern="#[0-9a-fA-F]{6}" placeholder="#F97316" error={undefined} />
-          <div className="onboarding-actions">
-            <button className="onboarding-button" type="submit">Set and lock shade</button>
-            {locked(shade) && base && <button className="onboarding-button" type="button" onClick={() => onUnlock(shade)}>Unlock shade</button>}
-          </div>
-        </form>}
-    </section>
+    {locked(shade) && <p className="shade-lock-note"><strong>{shade} is locked to {palette.shades[shade]?.toUpperCase()}.</strong>
+      {' '}{base ? 'Unlock it to edit the value.' : 'Set shade 500 before unlocking this shade.'}</p>}
+    <div className="shade-table-wrap">
+      <table className="shade-table" aria-label="Palette shades">
+        <thead><tr><th scope="col">Shade</th><th scope="col">Hex</th><th scope="col">On white</th>
+          <th scope="col">On navy 900</th><th scope="col">Lock</th></tr></thead>
+        <tbody>{shadeSteps.map(step => {
+          const value = palette.shades[step]
+          return <ShadeRow key={step} shade={step} hex={value} selected={step === shade} locked={locked(step)}
+            hasBase={Boolean(base)} onSelect={() => setShade(step)} onEdit={hex => onEdit(step, hex)}
+            onToggleLock={() => { if (locked(step)) onUnlock(step); else if (value) onEdit(step, value) }} />
+        })}</tbody>
+      </table>
+    </div>
+    <p className="shade-note">Generated in {method === 'oklch' ? 'OKLCH' : 'sRGB'} from the 500 shade. Contrast ratios use white (#FFFFFF) and navy 900 (#14213A).
+      AA is at least 4.5:1. Large text is at least 3:1.</p>
   </>
 }

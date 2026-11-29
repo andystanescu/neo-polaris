@@ -1,14 +1,23 @@
-import { useEffect, useRef, useState, type FormEvent, type Ref } from 'react'
-import { contrastRatio, displayPalette, generateRamp, shadeSteps, splitColours, type Colours, type Shade } from '../domain/colours.ts'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from 'react'
+import { contrastRatio, displayPalette, normaliseHex, resolveSemanticColours, generateRamp, paletteTokens, shadeSteps, splitColours,
+  type Colours, type RampMethod, type Shade, type SemanticBindings } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
+import { PaletteContext } from './palette-context.tsx'
+import type { Project } from '../domain/project.ts'
 import { ColourRamp } from './colour-ramp.tsx'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
+import type { SaveWorkspace } from './preview-session.ts'
+import { useToast } from './toast.tsx'
 import { PageHeader, SaveStatus } from './page-header.tsx'
 import { PaletteListItem } from './palette-list-item.tsx'
-import { TextInput } from './form-fields.tsx'
+import { SemanticColourEditor } from './semantic-colour-editor.tsx'
+import { SemanticContrastChecks } from './semantic-contrast-checks.tsx'
+import { VersionHistory } from './version-history.tsx'
+import { ColourInput } from './colour-input.tsx'
+import { IconButton } from './icon-button.tsx'
+import { SelectInput, TextInput } from './form-fields.tsx'
 import discard from './assets/icon-trash.svg'
 import exportIcon from './assets/icon-export.svg'
-import plus from './assets/icon-plus.svg'
 import './colours-page.css'
 
 const route = '#foundations/colours'
@@ -18,8 +27,13 @@ const tabs = [
   { id: 'contrast', label: 'Contrast Matrix' }, { id: 'docs', label: 'Docs' }, { id: 'history', label: 'History' },
 ].map(tab => ({ ...tab, href: route + '/' + tab.id }))
 
-function exportColours(colours: Colours) {
-  const source = 'export const colours = ' + JSON.stringify(colours, null, 2) + ' as const\n'
+function exportColours(colours: Colours, bindings: SemanticBindings) {
+  const light = resolveSemanticColours(colours, bindings)
+  const dark = resolveSemanticColours(colours, bindings, 'dark')
+  let source = 'export const colours = ' + JSON.stringify(light, null, 2) + ' as const\n'
+  if (Object.values(bindings).some(mapping => mapping?.dark || mapping?.darkDirect)) {
+    source += '\nexport const darkColours = ' + JSON.stringify(dark, null, 2) + ' as const\n'
+  }
   const url = URL.createObjectURL(new Blob([source], { type: 'text/plain;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
@@ -28,31 +42,144 @@ function exportColours(colours: Colours) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function PaletteEditor({ colours, saved, target, locks, onChange }: {
-  colours: Colours; saved: Colours; target: string | undefined; locks: ReadonlySet<ColourToken>
-  onChange: (colours: Colours, locks: ReadonlySet<ColourToken>) => void
+type RampMethods = NonNullable<WorkspaceDraft['colourRampMethods']>
+type PaletteNames = NonNullable<WorkspaceDraft['paletteNames']>
+
+function paletteName(id: string, names: PaletteNames) {
+  return (Object.hasOwn(names, id) ? names[id] : undefined) ?? displayPalette(id)
+}
+
+function PaletteHeading({ name, inUse, onRename, onDelete }: {
+  name: string; inUse: boolean; onRename: (name: string) => string | undefined; onDelete: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [error, setError] = useState<string>()
+  const confirmationId = useId()
+  const confirmation = useRef<HTMLDialogElement>(null)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const restoreFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (editing) {
+      input.current?.focus()
+      input.current?.select()
+    } else if (restoreFocus.current) {
+      restoreFocus.current = false
+      editButton.current?.focus()
+    }
+  }, [editing])
+
+  function close() {
+    restoreFocus.current = true
+    setError(undefined)
+    setEditing(false)
+  }
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const value = String(new FormData(event.currentTarget).get('name')).trim()
+    const problem = value ? onRename(value) : 'Enter a palette name.'
+    if (problem) {
+      setError(problem)
+      input.current?.focus()
+    } else close()
+  }
+
+  return <div className="palette-editor-heading">
+    <h2 id="palette-editor-heading" className={editing ? 'sr-only' : undefined}>{name}</h2>
+    {editing ? <form className="palette-rename" onSubmit={save} noValidate onKeyDown={event => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        close()
+      }
+    }}>
+      <TextInput ref={input} label="Palette name" hideLabel name="name" required defaultValue={name} error={error}
+        onChange={() => setError(undefined)} />
+      <IconButton label="Apply palette name" variant="tertiary" onClick={event => event.currentTarget.form?.requestSubmit()}>
+        <span className="palette-action-icon palette-name-apply" aria-hidden="true" />
+      </IconButton>
+      <IconButton label="Cancel renaming palette" variant="tertiary" onClick={close}>
+        <span className="palette-action-icon palette-name-cancel" aria-hidden="true" />
+      </IconButton>
+    </form> : <>
+      <IconButton ref={editButton} label="Rename palette" variant="tertiary" onClick={() => setEditing(true)}>
+        <span className="palette-action-icon palette-name-edit" aria-hidden="true" />
+      </IconButton>
+      <IconButton label="Delete palette" variant="destructive" aria-haspopup="dialog" aria-controls={confirmationId}
+        onClick={() => confirmation.current?.showModal()}>
+        <span className="palette-action-icon palette-delete-icon" aria-hidden="true" />
+      </IconButton>
+    </>}
+    <dialog className="palette-delete-dialog" ref={confirmation} id={confirmationId}
+      aria-labelledby={confirmationId + '-title'} aria-describedby={confirmationId + '-description'}>
+      <h2 id={confirmationId + '-title'}>Delete {name}?</h2>
+      <div id={confirmationId + '-description'}>
+        <p>This removes the palette and all its shades when you save your changes.</p>
+        {inUse && <p><strong>This palette is in use.</strong> Reassign any colour mappings or other token references that point to its shades.</p>}
+      </div>
+      <div className="palette-delete-actions">
+        <button className="onboarding-button" type="button" autoFocus onClick={() => confirmation.current?.close()}>Cancel</button>
+        <button className="onboarding-button palette-confirm-delete" type="button" onClick={() => {
+          confirmation.current?.close()
+          onDelete()
+        }}>Delete palette</button>
+      </div>
+    </dialog>
+  </div>
+}
+
+function PaletteEditor({ project, colours, saved, target, locks, methods, names, savedNames, bindings, onRename, onDelete, onChange }: {
+  project: Project; colours: Colours; saved: Colours; target: string | undefined; locks: ReadonlySet<ColourToken>
+  methods: RampMethods
+  names: PaletteNames; savedNames: PaletteNames; onRename: (names: PaletteNames) => void
+  bindings: SemanticBindings
+  onDelete: (id: string, tokens: ReadonlySet<ColourToken>) => void
+  onChange: (colours: Colours, locks: ReadonlySet<ColourToken>, methods: RampMethods) => void
 }) {
   const { palettes } = splitColours(colours)
   const [selected, setSelected] = useState(palettes.find(entry => shadeSteps.some(shade => encodeURIComponent(`colour.${entry.id}.${shade}`) === target))?.id ?? palettes[0]?.id)
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState('')
+  const [newBase, setNewBase] = useState('#F97316')
   const items = useRef(new Map<string, HTMLLIElement>())
+  const addButton = useRef<HTMLButtonElement>(null)
+  const focusAfterDelete = useRef(false)
   const palette = palettes.find(entry => entry.id === selected) ?? palettes[0]
+  const name = palette ? paletteName(palette.id, names) : ''
+  const method = palette ? methods[palette.id] ?? 'oklch' : 'oklch'
+  const deletionTokens = palette ? paletteTokens(palette.id) : undefined
+  const inUse = !!deletionTokens && (
+    Object.entries(bindings).some(([token, mapping]) => !deletionTokens.has(token as ColourToken) &&
+      (mapping?.light && deletionTokens.has(mapping.light) || mapping?.dark && deletionTokens.has(mapping.dark))) ||
+    Object.values(project.versions).some(version => version && Object.values(version.properties)
+      .some(property => property.kind === 'colours' && deletionTokens.has(property.token))))
+  useLayoutEffect(() => {
+    if (!focusAfterDelete.current) return
+    focusAfterDelete.current = false
+    const next = palette ? items.current.get(palette.id) : addButton.current
+    next?.focus()
+  }, [palette?.id])
+
+  function nameInUse(name: string, except?: string) {
+    return palettes.some(entry => entry.id !== except && paletteName(entry.id, names).toLowerCase() === name.toLowerCase())
+  }
 
   function addPalette(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const id = String(data.get('name')).trim().toLowerCase().replace(/\s+/g, '-')
-    if (!id || palettes.some(entry => entry.id === id)) {
+    if (!id || palettes.some(entry => entry.id === id) || nameInUse(displayPalette(id))) {
       setError('Enter a unique palette name.')
       return
     }
-    updateRamp(id, String(data.get('base')))
+    const base = normaliseHex(String(data.get('base')))
+    if (!base) return
+    updateRamp(id, base)
     setSelected(id)
     setAdding(false)
   }
 
-  function updateRamp(id: string, base: string) {
+  function updateRamp(id: string, base: string, rampMethods = methods) {
     const next = { ...colours }
     const nextLocks = new Set(locks)
     const existing = palettes.find(entry => entry.id === id)
@@ -60,30 +187,43 @@ function PaletteEditor({ colours, saved, target, locks, onChange }: {
       const token: ColourToken = `colour.${id}.${shade}`
       if (shade !== 500 && existing?.shades[shade] && !existing.shades[500]) nextLocks.add(token)
     }
-    const ramp = generateRamp(base)
+    const ramp = generateRamp(base, rampMethods[id])
     for (const shade of shadeSteps) {
       const token: ColourToken = `colour.${id}.${shade}`
       if (!nextLocks.has(token)) next[token] = ramp[shade]
     }
-    onChange(next, nextLocks)
+    onChange(next, nextLocks, rampMethods)
   }
 
   function editShade(shade: Shade, hex?: string) {
-    if (!palette) return
+    if (!palette || shade === 500) return
     const token: ColourToken = `colour.${palette.id}.${shade}`
     const nextLocks = new Set(locks)
     if (hex) {
+      if (locks.has(token) || (!palette.shades[500] && palette.shades[shade])) return
       nextLocks.add(token)
-      onChange({ ...colours, [token]: hex }, nextLocks)
+      onChange({ ...colours, [token]: hex }, nextLocks, methods)
     } else if (palette.shades[500]) {
       nextLocks.delete(token)
-      onChange({ ...colours, [token]: generateRamp(palette.shades[500])[shade] }, nextLocks)
+      onChange({ ...colours, [token]: generateRamp(palette.shades[500], method)[shade] }, nextLocks, methods)
     }
   }
 
   return <div className="colours-layout">
     <section className="onboarding-panel palettes-panel" aria-labelledby="palettes-heading">
-      <h2 id="palettes-heading">Palettes</h2>
+      <header className="palettes-heading">
+        <h2 id="palettes-heading">Palettes</h2>
+        <button ref={addButton} className="onboarding-button" data-tertiary="true" type="button" aria-expanded={adding}
+          onClick={() => { setAdding(!adding); setError(''); setNewBase('#F97316') }}>
+          <span className="palette-action-icon" aria-hidden="true" />
+          {adding ? 'Cancel' : 'Add palette'}
+        </button>
+      </header>
+      {adding && <form className="palette-form" onSubmit={addPalette}>
+        <TextInput label="Palette name" name="name" required error={error || undefined} autoFocus />
+        <ColourInput label="Base colour · 500" name="base" required value={newBase} onChange={setNewBase} />
+        <button className="onboarding-button" type="submit">Create palette</button>
+      </form>}
       {palettes.length ? <ul className="palette-list" role="listbox" aria-labelledby="palettes-heading"
         onKeyDown={event => {
           const index = palettes.findIndex(entry => entry.id === palette?.id)
@@ -96,43 +236,64 @@ function PaletteEditor({ colours, saved, target, locks, onChange }: {
           setSelected(id)
           items.current.get(id)?.focus()
         }}>
-        {palettes.map(entry => <PaletteListItem key={entry.id} palette={entry} selected={palette?.id === entry.id}
-          focused={palette?.id === entry.id} edited={shadeSteps.some(shade => entry.shades[shade] !== saved[`colour.${entry.id}.${shade}`])}
+        {palettes.map(entry => <PaletteListItem key={entry.id} palette={entry} name={paletteName(entry.id, names)}
+          selected={palette?.id === entry.id} focused={palette?.id === entry.id}
+          edited={paletteName(entry.id, names) !== paletteName(entry.id, savedNames) ||
+            shadeSteps.some(shade => entry.shades[shade] !== saved[`colour.${entry.id}.${shade}`])}
           onSelect={() => { setSelected(entry.id); items.current.get(entry.id)?.focus() }}
           itemRef={element => { if (element) items.current.set(entry.id, element); else items.current.delete(entry.id) }} />)}
       </ul> : <p>No primitive palettes yet.</p>}
-      <button className="onboarding-button" type="button" aria-expanded={adding} onClick={() => { setAdding(!adding); setError('') }}>
-        <img src={plus} alt="" width="18" height="18" />Add palette</button>
-      {adding && <form className="palette-form" onSubmit={addPalette}>
-        <TextInput label="Palette name" name="name" required error={error || undefined} autoFocus />
-        <TextInput label="Base colour · 500" name="base" type="color" defaultValue="#f97316" error={undefined} />
-        <button className="onboarding-button" type="submit">Create palette</button>
-      </form>}
     </section>
     {palette && <section className="onboarding-panel palette-editor" aria-labelledby="palette-editor-heading" key={palette.id}>
-      <h2 id="palette-editor-heading">{displayPalette(palette.id)}</h2>
-      <form key={palette.shades[500]} className="palette-form" onSubmit={event => {
-        event.preventDefault()
-        updateRamp(palette.id, String(new FormData(event.currentTarget).get('base')))
-      }}>
-        <TextInput label="Base colour · 500" name="base" defaultValue={palette.shades[500] ?? ''} required
-          pattern="#[0-9a-fA-F]{6}" placeholder="#F97316" helper="Enter a six-digit hex colour." error={undefined} />
-        <button className="onboarding-button" type="submit">Generate ramp</button>
-      </form>
-      <ColourRamp key={palette.id} palette={palette} locks={locks} target={target}
+      <PaletteHeading name={name} inUse={inUse} onDelete={() => {
+        if (!deletionTokens) return
+        const index = palettes.indexOf(palette)
+        setSelected((palettes[index + 1] ?? palettes[index - 1])?.id)
+        focusAfterDelete.current = true
+        onDelete(palette.id, deletionTokens)
+      }} onRename={next => {
+        if (next === name) return
+        if (nameInUse(next, palette.id)) return 'Enter a unique palette name.'
+        onRename({ ...names, [palette.id]: next })
+      }} />
+      <div className="palette-base-controls">
+        <ColourInput label="Base colour · 500" context={name} value={palette.shades[500] ?? ''}
+          helper={palette.shades[500] ? 'Polaris generates 50–950 from this shade.'
+            : 'Set shade 500 to generate the missing shades. Existing shades stay locked.'}
+          onChange={base => updateRamp(palette.id, base)} />
+        <SelectInput className="palette-method" label="Method" value={method} onChange={event => {
+          const value = event.currentTarget.value as RampMethod
+          const nextMethods = { ...methods, [palette.id]: value }
+          const base = palette.shades[500]
+          if (base) updateRamp(palette.id, base, nextMethods)
+          else onChange(colours, locks, nextMethods)
+        }}>
+          <option value="oklch">OKLCH</option>
+          <option value="srgb">sRGB</option>
+        </SelectInput>
+      </div>
+      <ColourRamp key={palette.id} palette={palette} locks={locks} target={target} method={method}
         onEdit={editShade} onUnlock={shade => editShade(shade)} />
     </section>}
+    {palette && <PaletteContext palette={palette} project={project} />}
   </div>
 }
 
 export function ColoursPage({ workspace, view, titleRef, onSave }: {
-  workspace: WorkspaceDraft; view: string | undefined; titleRef: Ref<HTMLHeadingElement>; onSave: (workspace: WorkspaceDraft) => void
+  workspace: WorkspaceDraft; view: string | undefined; titleRef: Ref<HTMLHeadingElement>; onSave: SaveWorkspace
 }) {
+  const toast = useToast()
+  const undo = useRef<number>(null)
   const saved = workspace.project.foundations.colours
-  const [draft, setDraft] = useState<{ colours: Colours; locks: ReadonlySet<ColourToken> }>()
+  const [draft, setDraft] = useState<{ colours: Colours; locks: ReadonlySet<ColourToken>; bindings: SemanticBindings;
+    methods: RampMethods; names: PaletteNames }>()
   const [justSaved, setJustSaved] = useState(false)
-  const colours = draft?.colours ?? saved
+  const bindings = draft?.bindings ?? workspace.semanticColourBindings ?? {}
+  const colours = draft ? resolveSemanticColours(draft.colours, bindings) : saved
   const locks = draft?.locks ?? new Set(workspace.colourLocks)
+  const methods = draft?.methods ?? workspace.colourRampMethods ?? {}
+  const savedNames = workspace.paletteNames ?? {}
+  const names = draft?.names ?? savedNames
   const { semantic, palettes } = splitColours(colours)
   const active = tabs.find(tab => tab.id === view)?.id ?? (semantic.some(([key]) => encodeURIComponent(key) === view) ? 'semantic' : 'primitives')
   useEffect(() => {
@@ -140,13 +301,63 @@ export function ColoursPage({ workspace, view, titleRef, onSave }: {
     const timer = window.setTimeout(() => setJustSaved(false), 5000)
     return () => window.clearTimeout(timer)
   }, [justSaved])
+  useEffect(() => () => { if (undo.current !== null) toast.dismiss(undo.current) }, [toast])
+
+  function updateDraft(next: NonNullable<typeof draft>) {
+    if (undo.current !== null) {
+      toast.dismiss(undo.current)
+      undo.current = null
+    }
+    setDraft(next)
+  }
+
+  function discardDraft() {
+    if (!draft) return
+    setDraft(undefined)
+    setJustSaved(false)
+    undo.current = toast.show({ tone: 'neutral', title: 'Colour changes discarded', showTimer: true,
+      action: { label: 'Undo', accessibleLabel: 'Undo discard of colour changes', onClick: () => {
+        undo.current = null
+        setDraft(draft)
+      } } })
+  }
+
+  function deletePalette(id: string, tokens: ReadonlySet<ColourToken>) {
+    const nextColours = { ...colours }
+    const nextBindings = { ...bindings }
+    const nextLocks = new Set(locks)
+    for (const token of tokens) {
+      delete nextColours[token]
+      delete nextBindings[token]
+      nextLocks.delete(token)
+    }
+    const nextMethods = { ...methods }
+    const nextNames = { ...names }
+    delete nextMethods[id]
+    delete nextNames[id]
+    updateDraft({ colours: nextColours, locks: nextLocks, bindings: nextBindings, methods: nextMethods, names: nextNames })
+  }
+
+  function downloadColours() {
+    try {
+      exportColours(saved, workspace.semanticColourBindings ?? {})
+      toast.show({ tone: 'success', title: 'Colour export prepared', message: 'The file is named polaris-colours.ts.' })
+    } catch {
+      toast.show({ tone: 'danger', title: 'Colour export failed', action: { label: 'Retry',
+        accessibleLabel: 'Retry exporting colours', onClick: downloadColours } })
+    }
+  }
+
   function save() {
     if (!draft) return
-    onSave({ ...workspace, project: { ...workspace.project, foundations: { ...workspace.project.foundations, colours: draft.colours } },
+    const saved = onSave({ ...workspace, project: { ...workspace.project, foundations: { ...workspace.project.foundations, colours } },
       colourLocks: [...draft.locks],
-      colourHistory: [{ savedAt: new Date().toISOString(), colours: draft.colours }, ...(workspace.colourHistory ?? [])] })
+      colourRampMethods: draft.methods,
+      paletteNames: draft.names,
+      semanticColourBindings: bindings,
+      colourHistory: [{ savedAt: new Date().toISOString(), colours: draft.colours }, ...(workspace.colourHistory ?? [])] }, 'Colours saved')
     setDraft(undefined)
-    setJustSaved(true)
+    setJustSaved(saved)
   }
   return <>
     <PageHeader title="Colours" id="workspace-home" titleRef={titleRef} ancestors={[{ label: 'Foundations', href: '#foundations' }]}
@@ -154,18 +365,21 @@ export function ColoursPage({ workspace, view, titleRef, onSave }: {
       status={draft ? <SaveStatus state="unsaved" /> : justSaved ? <SaveStatus state="saved" /> : undefined}
       primary={{ label: 'Save', onClick: save, disabled: !draft, disabledReason: 'No unsaved changes to save.' }}
       tertiaryActions={[
-        { label: 'Discard', icon: discard, iconOnly: true, disabled: !draft, disabledReason: 'No unsaved changes to discard.', onClick: () => { setDraft(undefined); setJustSaved(false) } },
-        { label: 'Export React', icon: exportIcon, iconOnly: true, disabled: !Object.keys(saved).length, disabledReason: 'Save at least one colour before exporting.', onClick: () => exportColours(saved) },
+        { label: 'Discard', icon: discard, iconOnly: true, disabled: !draft, disabledReason: 'No unsaved changes to discard.', onClick: discardDraft },
+        { label: 'Export React', icon: exportIcon, iconOnly: true, disabled: !Object.keys(saved).length, disabledReason: 'Save at least one colour before exporting.', onClick: downloadColours },
       ]}
       tabs={{ items: tabs, active, panelId, label: 'Colour views' }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + active} tabIndex={0}>
-      {active === 'primitives' && <PaletteEditor key={view && !tabs.some(tab => tab.id === view) ? view : 'primitives'} target={view} colours={colours} saved={saved} locks={locks} onChange={(colours, locks) => setDraft({ colours, locks })} />}
-      {active === 'semantic' && <section className="onboarding-panel"><h2>Semantic colours</h2>
-        {semantic.length ? <dl className="workspace-tokens">{semantic.map(([key, value]) => <div key={key} data-search-target={encodeURIComponent(key)} tabIndex={-1}>
-          <dt>{key}</dt><dd><input aria-label={key} type="color" value={/^#[\da-f]{6}$/i.test(value) ? value : '#000000'}
-            onChange={event => setDraft({ colours: { ...colours, [key]: event.currentTarget.value }, locks })} /> <code>{value}</code></dd></div>)}</dl>
-          : <p>No semantic colours yet.</p>}</section>}
+      {active === 'primitives' && <PaletteEditor project={workspace.project} key={view && !tabs.some(tab => tab.id === view) ? view : 'primitives'}
+        target={view} colours={colours} saved={saved} locks={locks} methods={methods} names={names} savedNames={savedNames}
+        bindings={bindings} onDelete={deletePalette}
+        onRename={names => updateDraft({ colours, locks, bindings, methods, names })}
+        onChange={(colours, locks, methods) => updateDraft({ colours, locks, bindings, methods, names })} />}
+      {active === 'semantic' && <SemanticColourEditor colours={colours} bindings={bindings}
+        onChange={(colours, bindings) => updateDraft({ colours, locks, bindings, methods, names })} />}
       {active === 'contrast' && <section className="onboarding-panel"><h2>Contrast Matrix</h2>
+        <SemanticContrastChecks project={workspace.project} colours={colours} bindings={bindings} />
+        <h3>Reference backgrounds</h3>
         <div className="colour-table-wrap"><table><thead><tr><th scope="col">Colour</th><th scope="col">On white</th><th scope="col">On black</th></tr></thead>
           <tbody>{Object.entries(colours).map(([key,value]) => <tr key={key}><th scope="row">{key}</th>
             {['#FFFFFF', '#000000'].map(background => { const ratio = value && contrastRatio(value, background)
@@ -175,9 +389,7 @@ export function ColoursPage({ workspace, view, titleRef, onSave }: {
         <p>Primitive palettes group shades from 50 to 950 around a base colour at 500. Semantic colours name how a colour is used, such as action text or a surface.</p>
         <p>Use Contrast Matrix to review ratios. AA requires 4.5:1 for normal text and 3:1 for large text.</p></section>}
       {active === 'history' && <section className="onboarding-panel"><h2>Colour history</h2>
-        {workspace.colourHistory?.length ? <ol>{workspace.colourHistory.map((entry, index) => <li key={index}>
-          <time dateTime={entry.savedAt}>{new Date(entry.savedAt).toLocaleString()}</time> · {Object.keys(entry.colours).length} colours
-        </li>)}</ol> : <p>No saved colour changes yet.</p>}</section>}
+        <VersionHistory entries={workspace.colourHistory ?? []} /></section>}
     </div>
   </>
 }

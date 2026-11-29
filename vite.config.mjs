@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
+import { figmaImportPlugin } from './scripts/figma-import.mjs'
 
 const majorRelease = 0
 const phaseVersion = 1
@@ -18,6 +19,7 @@ if (git('rev-parse', '--is-shallow-repository') === 'true') {
 const commitCount = git('rev-list', '--count', 'HEAD').padStart(4, '0')
 const polarisVersion = [majorRelease, completedFeatures.length, phaseVersion, commitCount].join('.')
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  plugins: [figmaImportPlugin(process.env.FIGMA_ACCESS_TOKEN ?? loadEnv(mode, repository, 'FIGMA_').FIGMA_ACCESS_TOKEN)],
   define: { __POLARIS_VERSION__: JSON.stringify(polarisVersion) },
-})
+}))

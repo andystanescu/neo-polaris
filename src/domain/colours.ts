@@ -5,6 +5,17 @@ export type Shade = typeof shadeSteps[number]
 export type Colours = Foundations['colours']
 export type ColourHistory = { savedAt: string; colours: Colours }
 export type Palette = { id: string; shades: Partial<Record<Shade, string>> }
+export type RampMethod = 'oklch' | 'srgb'
+
+export function paletteTokens(id: string): ReadonlySet<ColourToken> {
+  return new Set(shadeSteps.map(shade => `colour.${id}.${shade}` as const))
+}
+
+export function normaliseHex(value: string) {
+  const hex = value.trim().replace(/^#/, '')
+  if (!/^(?:[\da-f]{3}|[\da-f]{6})$/i.test(hex)) return undefined
+  return '#' + (hex.length === 3 ? [...hex].map(digit => digit.repeat(2)).join('') : hex).toUpperCase()
+}
 
 export function splitColours(colours: Colours) {
   const palettes = new Map<string, Palette>()
@@ -48,7 +59,7 @@ function linearRgb(lightness: number, a: number, b: number) {
     -.0041960863*l - .7034186147*m + 1.707614701*s]
 }
 
-export function generateRamp(hex: string) {
+function hexToOklab(hex: string) {
   const [red, green, blue] = channels(hex).map(linearize) as [number, number, number]
   const l = Math.cbrt(.4122214708*red + .5363325363*green + .0514459929*blue)
   const m = Math.cbrt(.2119034982*red + .6806995451*green + .1073969566*blue)
@@ -56,6 +67,27 @@ export function generateRamp(hex: string) {
   const baseLightness = .2104542553*l + .793617785*m - .0040720468*s
   const a = 1.9779984951*l - 2.428592205*m + .4505937099*s
   const b = .0259040371*l + .7827717662*m - .808675766*s
+  return { lightness: baseLightness, a, b }
+}
+
+export function hexToOklch(hex: string) {
+  const { lightness, a, b } = hexToOklab(hex)
+  const chroma = Math.hypot(a, b)
+  return { lightness, chroma, hue: chroma < .00001 ? 0 : (Math.atan2(b, a) * 180 / Math.PI + 360) % 360 }
+}
+
+export function generateRamp(hex: string, method: RampMethod = 'oklch') {
+  if (method === 'srgb') {
+    const rgb = channels(hex)
+    return Object.fromEntries(shadeSteps.map((shade, index) => {
+      const distance = Math.abs(index - 5) / 5
+      const endpoint = shade < 500 ? 1 : 0
+      const colour = rgb.map(channel => Math.round(255 * (channel + (endpoint - channel) * distance))
+        .toString(16).padStart(2, '0')).join('')
+      return [shade, '#' + colour.toUpperCase()]
+    })) as Record<Shade, string>
+  }
+  const { lightness: baseLightness, a, b } = hexToOklab(hex)
   return Object.fromEntries(shadeSteps.map((shade, index) => {
     if (shade === 500) return [shade, hex.toUpperCase()]
     const amount = Math.abs(index - 5) / 5
@@ -86,4 +118,18 @@ export function contrastRatio(foreground: string, background: string) {
   }
   const light = luminance(foreground), dark = luminance(background)
   return (Math.max(light, dark) + .05) / (Math.min(light, dark) + .05)
+}
+
+export type SemanticBindings = Readonly<Partial<Record<ColourToken, {
+  light?: ColourToken; dark?: ColourToken; direct?: string; darkDirect?: string
+}>>>
+
+export function resolveSemanticColours(colours: Colours, bindings: SemanticBindings, mode: 'light' | 'dark' = 'light'): Colours {
+  const next = { ...colours }
+  for (const [token, mapping] of Object.entries(bindings)) {
+    const light = (mapping?.light && colours[mapping.light]) ?? mapping?.direct
+    const value = mode === 'dark' ? (mapping?.dark && colours[mapping.dark]) ?? mapping?.darkDirect ?? light : light
+    if (value) next[token as ColourToken] = value
+  }
+  return next
 }

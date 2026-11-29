@@ -3,6 +3,7 @@ import type { CSSProperties, FormEvent } from 'react'
 import { PasswordInput, TextInput } from './form-fields.tsx'
 import { PolarisCompass } from './polaris-compass.tsx'
 import { previewNavigator } from './preview-session.ts'
+import { useToast } from './toast.tsx'
 
 type LoginField = 'email' | 'password'
 type Errors = Partial<Record<LoginField, string>>
@@ -26,11 +27,11 @@ async function previewSignIn(email: string, password: string) {
   return email === previewNavigator.email && password === 'polaris-preview'
 }
 
-export function Login({ onComplete, signedOut }: { onComplete: () => void; signedOut: boolean }) {
+export function Login({ onComplete }: { onComplete: () => void }) {
+  const toast = useToast()
   const [errors, setErrors] = useState<Errors>({})
   const [revealed, setRevealed] = useState(false)
   const [status, setStatus] = useState<SignInStatus>('idle')
-  const [recovery, setRecovery] = useState(false)
   const [compassOrigin, setCompassOrigin] = useState<CompassOrigin>()
   const emailInput = useRef<HTMLInputElement>(null)
   const passwordInput = useRef<HTMLInputElement>(null)
@@ -63,7 +64,6 @@ export function Login({ onComplete, signedOut }: { onComplete: () => void; signe
     const password = passwordInput.current.value
     emailInput.current.value = email
     attempted.current = true
-    setRecovery(false)
 
     const emailError = fieldError('email', email)
     const passwordError = fieldError('password', password)
@@ -118,7 +118,6 @@ export function Login({ onComplete, signedOut }: { onComplete: () => void; signe
             <h1 id="login-heading">Sign in to Polaris</h1>
             <p>Use the email your workspace invited you with.</p>
           </header>
-          {signedOut && !attempted.current && <p role="status">You're signed out.</p>}
           {status === 'rejected' && (
             <div className="login-alert" role="alert">
               <span className="form-icon form-icon-alert" aria-hidden="true" />
@@ -138,8 +137,8 @@ export function Login({ onComplete, signedOut }: { onComplete: () => void; signe
                 revealed={revealed} onReveal={() => setRevealed(value => !value)}
                 onBlur={event => { if (!pending.current) revalidate('password', event.currentTarget.value) }} />
               <button className="login-recovery" type="button" disabled={busy}
-                onClick={() => setRecovery(true)}>Forgot password?</button>
-              {recovery && <p className="login-recovery-status" role="status">Password reset is unavailable in this preview.</p>}
+                onClick={() => toast.show({ tone: 'info', title: 'Password reset is unavailable',
+                  message: 'This preview uses a local account.' })}>Forgot password?</button>
             </div>
           </div>
           <button className="login-submit" type="submit" disabled={busy}>

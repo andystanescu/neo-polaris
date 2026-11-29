@@ -18,6 +18,8 @@
   --polaris-color-text-disabled: #8e8473;
   --polaris-color-text-danger: #a51d22;
   --polaris-color-border-subtle: #ebe4d8;
+  --polaris-color-border-strong: #45526b;
+  --polaris-color-border-brand: #ea580c;
   --polaris-color-border-control: #7a879f;
   --polaris-color-border-focus: #2b8ca3;
   --polaris-color-border-nav: #2f3d57;
@@ -59,6 +61,8 @@
   --polaris-color-text-disabled: #7a879f;
   --polaris-color-text-danger: #ffadb0;
   --polaris-color-border-subtle: #1f2c45;
+  --polaris-color-border-strong: #7a879f;
+  --polaris-color-border-brand: #fb923c;
   --polaris-color-border-focus: #6dbbd0;
   --polaris-color-border-nav: #1f2c45;
   --polaris-color-border-danger: #ff8a8e;

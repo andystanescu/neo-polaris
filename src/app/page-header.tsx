@@ -12,7 +12,7 @@ import { Tooltip } from './tooltip.tsx'
 import './page-header.css'
 
 export type BreadcrumbLink = { label: string; href: string }
-export type HeaderAction = { label: string; icon?: string; iconOnly?: boolean; destructive?: boolean } & (
+export type HeaderAction = { label: string; icon?: string; iconOnly?: boolean; opensDialog?: boolean; destructive?: boolean } & (
   { href: string; onClick?: never; disabled?: never } | { href?: never; onClick: () => void; disabled?: boolean; disabledReason?: string }
 )
 
@@ -32,6 +32,7 @@ function HeaderButton({ action, primary = false, tertiary = false, mobileOverflo
   const props = {
     className: 'onboarding-button page-header-action', 'data-primary': primary, 'data-tertiary': tertiary,
     'data-mobile-overflow': mobileOverflow, 'data-icon-only': action.iconOnly,
+    'aria-haspopup': action.opensDialog ? 'dialog' as const : undefined,
     'aria-label': action.iconOnly ? action.label : undefined,
     'aria-describedby': tooltip ? tooltipId : undefined,
   }
@@ -184,7 +185,7 @@ export function SaveStatus({ state, elapsed }: {
   }
   const icons = { unsaved: undefined, saving: undefined, saved: checkCircle, restored: restore, published: lock }
   const icon = icons[state]
-  return <span className="page-header-status" data-save-state={state} role="status">
+  return <span className="page-header-status" data-save-state={state} role={state === 'saved' ? undefined : 'status'}>
     {icon ? <HeaderIcon src={icon} /> : <span className="page-header-status-indicator" aria-hidden="true" />}
     {labels[state]}
   </span>

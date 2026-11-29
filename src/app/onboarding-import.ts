@@ -1,36 +1,36 @@
-import { listFoundationOptions } from '../domain/foundations.ts'
-import type { FoundationKind, Foundations } from '../domain/foundations.ts'
+import { describeTypography, type ColourToken, type Foundations, type FoundationValue } from '../domain/foundations.ts'
+import { categories, categoryNames, type Category } from '../domain/catalogue.ts'
 import type { Project } from '../domain/project.ts'
 import { resolveComposition } from '../domain/composition.ts'
-import { emptyWorkspaceProject } from '../domain/workspace-import.ts'
+import { emptyWorkspaceProject, type JsonImportReview } from '../domain/workspace-import.ts'
 import { phaseOneEntries, phaseOneProject } from '../fixtures/phase-one.ts'
 import type { ImportArea, ImportItem } from './import-rows.tsx'
 
-type TokenItem = ImportItem & { kind: FoundationKind; value: string | number }
+type TokenItem = ImportItem & { kind: Category; token: string; value: FoundationValue }
 export type ReviewArea = Omit<ImportArea, 'items'> & { items: TokenItem[] }
 export type ImportJob = { id: string; label: string; count: number; run: (draft: Project) => Project }
 
-const areas: ReadonlyArray<{ id: string; label: string; kinds: FoundationKind[] }> = [
-  { id: 'colours', label: 'Colours', kinds: ['colours'] },
-  { id: 'typography', label: 'Typography', kinds: [] },
-  { id: 'dimensions', label: 'Spacing & radius', kinds: ['spacing', 'radii', 'breakpoints'] },
-  { id: 'elevation', label: 'Elevation', kinds: [] },
-  { id: 'icons', label: 'Icons', kinds: [] },
-  { id: 'components', label: 'Components', kinds: [] },
-]
-
-export function getReviewAreas(foundations: Foundations, fillGaps: boolean): ReviewArea[] {
-  return areas.map(({ id, label, kinds }) => {
-    const read = (data: Foundations) => kinds.flatMap(kind =>
-      listFoundationOptions(data, kind).map(({ token, value }) => ({
-        id: token, label: `${token} · ${value}${kind === 'colours' ? '' : 'px'}`, kind, value,
-      })))
+export function getReviewAreas(foundations: Foundations, fillGaps: boolean, colourModes: JsonImportReview['colourModes'] = {}): ReviewArea[] {
+  const result: ReviewArea[] = categories.map(kind => {
+    const id = kind
+    const label = categoryNames[kind]
+    const read = (data: Foundations): TokenItem[] => Object.entries(data[kind] ?? {}).flatMap(([token, value]) => {
+      if (value === undefined) return []
+      const modes = kind === 'colours' ? colourModes[token as ColourToken] : undefined
+      const detail = modes ? `${modes.light ? 'Light' : 'Light (existing or fallback)'} ${value} · Dark ${modes.dark}`
+        : typeof value === 'number' ? `${value}px`
+        : typeof value === 'object' ? describeTypography(value)
+        : kind === 'icons' ? 'SVG' : value
+      const selectionId = kind === 'typography' || kind === 'icons' || kind === 'elevation' ? `${kind}:${token}` : token
+      return [{ id: selectionId, token, label: `${token} · ${detail}`, kind, value }]
+    })
     const found = read(foundations)
     const defaults = fillGaps && !found.length ? read(phaseOneProject.foundations) : []
     if (defaults.length) return { id, label, items: defaults, source: 'Polaris defaults', detail: 'Filled from Polaris defaults' }
-    if (found.length) return { id, label, items: found, source: 'JSON file' }
+    if (found.length) return { id, label, items: found, source: 'JSON' }
     return { id, label, items: [] }
   })
+  return [...result, { id: 'components', label: 'Components', items: [] }]
 }
 
 export function getImportJobs(areas: ReviewArea[], selected: ReadonlySet<string>, useStarter: boolean): ImportJob[] {
@@ -40,8 +40,9 @@ export function getImportJobs(areas: ReviewArea[], selected: ReadonlySet<string>
     return [{
       id: area.id, label: area.label, count: items.length,
       run(draft: Project): Project {
-        const foundations = structuredClone(draft.foundations)
-        for (const item of items) Object.assign(foundations[item.kind], { [item.id]: item.value })
+        const kind = items[0]!.kind
+        const imported = Object.fromEntries(items.map(item => [item.token, item.value]))
+        const foundations = { ...draft.foundations, [kind]: { ...draft.foundations[kind], ...imported } }
         return { ...draft, foundations }
       },
     }]
@@ -54,7 +55,7 @@ export function getImportJobs(areas: ReviewArea[], selected: ReadonlySet<string>
     id: 'checks', label: 'Run checks', count: 0,
     run(draft) {
       if (useStarter) resolveComposition(draft, phaseOneEntries.layout)
-      else if (!Object.keys(draft.foundations).some(kind => Object.keys(draft.foundations[kind as FoundationKind]).length)) {
+      else if (!categories.some(kind => Object.keys(draft.foundations[kind] ?? {}).length)) {
         throw new Error('Choose at least one supported token, then try the import again.')
       }
       return draft

@@ -3,6 +3,16 @@ export type SpacingToken = `spacing.${string}`
 export type RadiusToken = `radius.${string}`
 export type BreakpointToken = `breakpoint.${string}`
 
+export type TypographyToken = {
+  fontFamily?: string
+  fontSize?: number
+  fontWeight?: number
+  lineHeight?: number
+  lineHeightUnit?: 'px'
+  letterSpacing?: number
+  fontStyle?: 'normal' | 'italic' | 'oblique'
+}
+
 type TokenFoundations = {
   readonly colours: Readonly<Partial<Record<ColourToken, string>>>
   readonly spacing: Readonly<Partial<Record<SpacingToken, number>>>
@@ -12,12 +22,21 @@ type TokenFoundations = {
 
 export type Foundations = TokenFoundations & {
   readonly elevation?: Readonly<Record<string, string>>
-  readonly typography?: Readonly<Record<string, { fontFamily: string }>>
+  readonly typography?: Readonly<Record<string, TypographyToken>>
   readonly sizes?: Readonly<Record<string, number>>
   readonly icons?: Readonly<Record<string, string>>
 }
 
 export type FoundationKind = keyof TokenFoundations
+export type FoundationValue = string | number | TypographyToken
+
+export function describeTypography(value: TypographyToken) {
+  return [value.fontFamily, value.fontSize !== undefined && `${value.fontSize}px size`,
+    value.fontWeight !== undefined && `weight ${value.fontWeight}`,
+    value.lineHeight !== undefined && `${value.lineHeight}${value.lineHeightUnit ?? ''} line height`,
+    value.letterSpacing !== undefined && `${value.letterSpacing}px letter spacing`, value.fontStyle]
+    .filter(Boolean).join(' · ')
+}
 
 export type PropertyValue =
   | { readonly kind: 'text'; readonly value: string }
