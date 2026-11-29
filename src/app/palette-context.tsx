@@ -1,26 +1,23 @@
-import { contrastRatio, paletteTokens, shadeContrastRating, type Colours, type Palette, type SemanticBindings, type Shade } from '../domain/colours.ts'
+import { paletteTokens, type Colours, type Palette, type SemanticBindings, type Shade } from '../domain/colours.ts'
 import type { Project } from '../domain/project.ts'
 import type { ColourToken } from '../domain/foundations.ts'
-import { semanticPrimitiveUsage } from '../domain/semantic-colour-groups.ts'
+import { semanticPrimitiveUsage, summariseBackgroundContrast, type BackgroundContrastCheck } from '../domain/semantic-colour-groups.ts'
 import layers from './assets/icon-layers.svg'
 import check from './assets/icon-check-circle.svg'
 import { ComplianceRow } from './compliance-row.tsx'
 import { tokenPath } from './token-mapping-row.tsx'
 import { TokenRow } from './token-row.tsx'
-
-const contrastChecks = [
-  { check: '500 on white', background: '#FFFFFF' },
-  { check: '500 on navy 900', background: '#14213A' },
-]
+import { BackgroundContrastSummary } from './background-contrast-summary.tsx'
 
 function shadeValue(shade: ColourToken | undefined, paletteShades: ReadonlySet<ColourToken>) {
   if (!shade) return '—'
   return paletteShades.has(shade) ? shade.slice(shade.lastIndexOf('.') + 1) : tokenPath(shade).replace(/\/(\d+)$/, ' $1')
 }
 
-export function PaletteContext({ palette, shade, colours, project, bindings, semanticTokens }: {
+export function PaletteContext({ palette, shade, colours, project, bindings, semanticTokens, backgroundChecks }: {
   palette: Palette | undefined; shade: Shade; colours: Colours; project: Project
   bindings: SemanticBindings; semanticTokens: readonly ColourToken[]
+  backgroundChecks: readonly BackgroundContrastCheck[]
 }) {
   const usage = new Map<string, Set<ColourToken>>()
   const tokens = palette ? paletteTokens(palette.id) : new Set<ColourToken>()
@@ -35,9 +32,10 @@ export function PaletteContext({ palette, shade, colours, project, bindings, sem
       }
     }
   }
-  const base = palette?.shades[500]
   const selectedShade = palette ? `colour.${palette.id}.${shade}` : undefined
   const semanticUsage = palette ? semanticPrimitiveUsage(tokens, semanticTokens, bindings) : []
+  const contrast = summariseBackgroundContrast(backgroundChecks.filter(({ foregroundShade, backgroundShade }) =>
+    (foregroundShade && tokens.has(foregroundShade)) || (backgroundShade && tokens.has(backgroundShade))))
   return <aside className="palette-context" aria-label="Palette usage and contrast">
     <section className="onboarding-panel">
       <h2><img src={layers} width="20" height="20" alt="" />Used by</h2>
@@ -63,14 +61,12 @@ export function PaletteContext({ palette, shade, colours, project, bindings, sem
     </section>
     <section className="onboarding-panel">
       <h2><img src={check} width="18" height="18" alt="" />Contrast checks</h2>
-      {base ? <ul>{contrastChecks.map(({ check, background }) => {
-        const ratio = contrastRatio(base, background)
-        if (ratio === undefined) return <ComplianceRow key={check} check={check} result="pending" criterion="Unavailable" value="—" />
-        const rating = shadeContrastRating(ratio)
-        return <ComplianceRow key={check} check={check} criterion={rating} value={`${ratio.toFixed(2)}:1`}
-          result={rating === 'AA' ? 'pass' : rating === 'Large' ? 'warning' : 'fail'} />
-      })}</ul> : <p className="shade-note">{palette ? 'Set the base colour to check its contrast.'
-        : 'Add a palette to see its base colour contrast.'}</p>}
+      {contrast.failures.length > 0 && <ul>{contrast.failures.map(({ foreground, background, mode, ratio, threshold }) =>
+        <ComplianceRow key={`${foreground}/${background}/${mode}`} check={`${tokenPath(foreground)} on ${tokenPath(background)} · ${mode === 'light' ? 'Light' : 'Dark'}`}
+          criterion={`Needs ${threshold}:1`} result="fail" value={`${ratio.toFixed(2)}:1`}
+          href={'#foundations/colours/' + encodeURIComponent(foreground)} />)}</ul>}
+      {palette ? <BackgroundContrastSummary summary={contrast} />
+        : <p className="shade-note">Add a palette to see its semantic contrast checks.</p>}
     </section>
   </aside>
 }

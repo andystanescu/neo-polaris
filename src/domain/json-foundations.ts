@@ -1,5 +1,5 @@
 import type { Category } from './catalogue.ts'
-import type { Foundations, FoundationValue, TypographyToken } from './foundations.ts'
+import type { ColourToken, Foundations, FoundationValue, TypographyToken } from './foundations.ts'
 
 export type JsonTokenFinding = { token: string; reason: string }
 
@@ -178,7 +178,7 @@ function interpret(name: string, type: string, value: unknown): [Category, strin
 
 type SourceToken = { type: unknown; value: unknown }
 
-export function parseJsonFoundations(json: unknown) {
+export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<ColourToken, string>) {
   if (!isRecord(json)) throw new Error('Choose a JSON file containing design tokens.')
   const tokens = new Map<string, SourceToken>()
   const pending: { node: Record<string, unknown>; path: string[]; inheritedType: unknown }[] = [
@@ -215,6 +215,8 @@ export function parseJsonFoundations(json: unknown) {
 
   const foundations = emptyFoundationGroups()
   const unsupported: JsonTokenFinding[] = []
+  const colourReferences: Partial<Record<ColourToken, ColourToken>> = {}
+  const colourId = (name: string): ColourToken => name.startsWith('colour.') ? name as ColourToken : `colour.${name}`
   function referenceTo(value: unknown) {
     return typeof value === 'string' ? /^\{([^{}]+)\}$/.exec(value.trim())?.[1] : undefined
   }
@@ -229,12 +231,15 @@ export function parseJsonFoundations(json: unknown) {
     }
     return ''
   }
-  function resolve(value: unknown, trail: ReadonlySet<string>): unknown {
+  function resolve(value: unknown, trail: ReadonlySet<string>, onReference?: (id: ColourToken) => void): unknown {
     const reference = referenceTo(value)
     if (reference) {
       const token = tokens.get(reference)
+      const id = colourId(reference)
+      onReference?.(id)
+      if (!token && onReference && primitives?.has(id)) return primitives.get(id)
       if (!token || trail.has(reference)) throw new Error(`Cannot resolve the reference {${reference}} in this file.`)
-      return resolve(token.value, new Set([...trail, reference]))
+      return resolve(token.value, new Set([...trail, reference]), onReference)
     }
     if (Array.isArray(value)) return value.map(item => resolve(item, trail))
     if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, resolve(child, trail)]))
@@ -243,14 +248,17 @@ export function parseJsonFoundations(json: unknown) {
   for (const [name, token] of tokens) {
     const type = sourceType(token)
     try {
-      const entry = interpret(name, type, resolve(token.value, new Set([name])))
+      let reference: ColourToken | undefined
+      const value = resolve(token.value, new Set([name]), id => { reference = id })
+      const entry = interpret(name, type, value)
       if (entry) {
         const [category, id, value] = entry
         Object.defineProperty(foundations[category], id, { value, enumerable: true, writable: true, configurable: true })
+        if (category === 'colours' && reference) colourReferences[id as ColourToken] = reference
       } else unsupported.push({ token: name, reason: `Polaris could not map the ${type || 'untyped'} value to a foundation category.` })
     } catch (error) {
       unsupported.push({ token: name, reason: error instanceof Error ? error.message : 'Could not read this value.' })
     }
   }
-  return { foundations, skipped: unsupported.length, unsupported }
+  return { foundations, skipped: unsupported.length, unsupported, colourReferences }
 }

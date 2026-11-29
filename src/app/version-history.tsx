@@ -5,7 +5,9 @@ import { VersionPicker } from './version-picker.tsx'
 
 const filters = ['All', 'Added', 'Changed', 'Removed'] as const
 
-export function VersionHistory({ entries }: { entries: readonly ColourHistory[] }) {
+export function VersionHistory({ entries, onRestore }: {
+  entries: readonly ColourHistory[]; onRestore: (revision: ColourHistory) => void
+}) {
   const [selected, setSelected] = useState('0')
   const [filter, setFilter] = useState<typeof filters[number]>('All')
   const index = Math.min(Number(selected), entries.length - 1)
@@ -24,6 +26,9 @@ export function VersionHistory({ entries }: { entries: readonly ColourHistory[] 
     <VersionPicker label="Saved revision" versions={entries.map((entry, i) => ({
       id: String(i), label: new Date(entry.savedAt).toLocaleString(),
     }))} selected={String(index)} onChange={setSelected} />
+    <button className="onboarding-button colour-restore-trigger" type="button" onClick={() => onRestore(current)}>
+      Restore this version
+    </button>
     <div className="reuse-filter" role="group" aria-label="Filter changes">
       {filters.map(value => <OptionChip key={value} label={value} selected={value === filter} onSelect={() => setFilter(value)} />)}
     </div>

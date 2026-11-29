@@ -17,6 +17,7 @@ import { currentVersion, EntityCard, FoundationCards, FoundationDetails } from '
 import { categories, categoryNames, entityAreas } from '../domain/catalogue.ts'
 import { useWorkspaceScan } from './use-workspace-scan.ts'
 import { HealthByArea } from './health-by-area.tsx'
+import { BackgroundContrastSummary } from './background-contrast-summary.tsx'
 import { ComponentWorkbench } from './component-workbench.tsx'
 import { FoundationEditor } from './foundation-editor.tsx'
 import { ColoursPage } from './colours-page.tsx'
@@ -28,6 +29,7 @@ import { getDefaultJobs, getImportJobs, getReviewAreas } from './onboarding-impo
 import type { ImportJob } from './onboarding-import.ts'
 import { phaseOneProject } from '../fixtures/phase-one.ts'
 import { emptyWorkspaceProject, mergeImportedColourBindings, reconcileJsonTokenFiles } from '../domain/workspace-import.ts'
+import { lockedShadeTokens } from '../domain/colours.ts'
 import type { JsonImportReview, ReviewedJsonFile, ReviewedJsonImport } from '../domain/workspace-import.ts'
 import type { Project } from '../domain/project.ts'
 import arrowLeft from './assets/icon-arrow-left.svg'
@@ -232,6 +234,11 @@ export function Onboarding({ navigator, onComplete, onSignOut, jsonImportWorkspa
               selected={[]} onChange={() => {}} /></tbody>}
           </table>
         </section>
+        {imported.lockedShades.length > 0 && <details className="onboarding-panel">
+          <summary>Locked shades skipped ({imported.lockedShades.length})</summary>
+          <p>Unlock these shades in Primitives before importing new values for them.</p>
+          <ul>{imported.lockedShades.map(token => <li key={token}><code>{token}</code></li>)}</ul>
+        </details>}
         {imported.unsupported.length > 0 && <details className="onboarding-panel">
           <summary>Unmapped tokens</summary>
           <ul>{imported.unsupported.map(({ token, reason }, index) => <li key={index}><strong>{token}</strong> · {reason}</li>)}</ul>
@@ -259,7 +266,11 @@ export function Onboarding({ navigator, onComplete, onSignOut, jsonImportWorkspa
           <Action disabled={!project} onClick={() => {
             if (project) onComplete({ ...jsonImportWorkspace, name, madeBy, project,
               ...(imported && start === 'json' ? {
-                semanticColourBindings: mergeImportedColourBindings(imported, included, jsonImportWorkspace?.semanticColourBindings),
+                semanticColourBindings: mergeImportedColourBindings(imported, included, jsonImportWorkspace?.semanticColourBindings,
+                  jsonImportWorkspace?.project.foundations.colours, project.foundations.colours),
+                ...(jsonImportWorkspace ? { colourLocks: lockedShadeTokens(
+                  jsonImportWorkspace.project.foundations.colours, jsonImportWorkspace.colourLocks,
+                ) } : {}),
               } : {}) }, start === 'json' ? 'JSON tokens imported' : 'Workspace created')
           }}>Go to Home</Action>
         </div>
@@ -314,9 +325,12 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const setupItem = location.item === 'setup' ? setupItems.find(step => step.area === location.area.id && step.id === location.view) : undefined
   const { area, item, view } = workspace || setupItem ? location : { area: homeArea, item: undefined, view: undefined }
   const isHome = area.id === 'home' && !setupItem
-  const scan = useWorkspaceScan(isHome ? workspace?.project : undefined)
+  const scan = useWorkspaceScan(isHome ? workspace?.project : undefined, isHome ? workspace?.semanticColourBindings : undefined)
   const [healthArea, setHealthArea] = useState<string>()
   const findings = scan.result?.findings.filter(finding => !healthArea || finding.area === healthArea)
+  const backgroundContrast = scan.result?.backgroundContrast
+  const showContrast = backgroundContrast && (!healthArea || healthArea === 'colours') &&
+    Boolean(backgroundContrast.passed || backgroundContrast.failures.length || backgroundContrast.unavailable)
   const project = workspace?.project ?? emptyWorkspaceProject
   const content = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -384,7 +398,8 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         ? 'This workspace is for the onboarding replay. It is available until you refresh or sign out.'
         : 'This browser could not save the workspace. It remains available in this tab.'}</p>}
       {setupItem ? <PageHeader title={setupItem.title} id="workspace-home" titleRef={title} ancestors={[{ label: 'Home', href: '#home' }]} />
-        : coloursPage ? <ColoursPage workspace={workspace} view={view ?? (item !== 'colours' ? item : undefined)} titleRef={title} onSave={onSaveWorkspace} />
+        : coloursPage ? <ColoursPage workspace={workspace} view={view ?? (item !== 'colours' ? item : undefined)}
+          titleRef={title} onSave={onSaveWorkspace} persistDraft={!replayOnboarding} />
         : category ? <PageHeader title={categoryNames[category]} id="workspace-home" titleRef={title}
           ancestors={[{ label: 'Foundations', href: '#foundations' }]} />
         : selectedEntity ? <PageHeader title={selectedEntity.name} id="workspace-home" titleRef={title}
@@ -416,12 +431,16 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         <HealthByArea {...(scan.result ? { areas: scan.result.areas } : {})} scanning={scan.state === 'loading'}
           failed={scan.state === 'error'} {...(healthArea ? { selected: healthArea } : {})} onSelect={setHealthArea} />
       </div>}
-      {isHome && findings && (findings.length > 0 || healthArea) && <section className="onboarding-panel" aria-labelledby="health-findings">
-        <h2 id="health-findings">Needs attention</h2>
-        <p role="status">{findings.length} {findings.length === 1 ? 'finding' : 'findings'}{healthArea &&
-          ' in ' + scan.result?.areas.find(entry => entry.id === healthArea)?.label}</p>
+      {isHome && findings && (findings.length > 0 || healthArea || showContrast) && <section className="onboarding-panel" aria-labelledby="health-findings">
+        <h2 id="health-findings">{findings.length || healthArea ? 'Needs attention' : 'Contrast checks'}</h2>
+        {(findings.length > 0 || healthArea) && <p role="status">{findings.length} {findings.length === 1 ? 'finding' : 'findings'}{healthArea &&
+          ' in ' + scan.result?.areas.find(entry => entry.id === healthArea)?.label}</p>}
         {findings.length > 0 && <ul>{findings.map((finding, index) => <li key={index}>
-          <strong>{finding.severity === 'fails' ? 'Fail' : 'Warning'}</strong> {finding.message}</li>)}</ul>}
+          <strong>{finding.severity === 'fails' ? 'Fail' : 'Warning'}</strong> {finding.message}
+          {finding.colourToken && <> <a href={'#foundations/colours/' + encodeURIComponent(finding.colourToken)}
+            aria-label={`Review ${finding.colourToken}`}>Review token</a></>}
+        </li>)}</ul>}
+        {showContrast && <BackgroundContrastSummary summary={backgroundContrast} />}
       </section>}
       {isHome && workspace?.figmaImports?.length ? <section className="onboarding-panel" aria-labelledby="figma-imports-heading">
         <h2 id="figma-imports-heading">Figma imports</h2>

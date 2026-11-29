@@ -1,6 +1,9 @@
 import { categoryNames, type Category } from './catalogue.ts'
+import { splitColours, type SemanticBindings } from './colours.ts'
 import { resolveComposition } from './composition.ts'
+import type { ColourToken } from './foundations.ts'
 import type { Project } from './project.ts'
+import { semanticColourEntries, semanticColourGroups, summariseBackgroundContrast } from './semantic-colour-groups.ts'
 
 export type HealthCounts = { fails: number; warnings: number; decisions: number }
 export type HealthStatus = 'Healthy' | 'Warnings' | 'Failing'
@@ -13,7 +16,7 @@ const foundationAreas = {
   spacing: ['spacing', 'sizes', 'radii', 'breakpoints'], icons: ['icons'],
 } as const
 type HealthAreaId = keyof typeof foundationAreas | 'components'
-type Finding = { area: HealthAreaId; severity: 'fails' | 'warnings'; message: string }
+type Finding = { area: HealthAreaId; severity: 'fails' | 'warnings'; message: string; colourToken?: ColourToken }
 
 function validFoundationValue(category: Category, value: unknown) {
   switch (category) {
@@ -35,7 +38,7 @@ function validFoundationValue(category: Category, value: unknown) {
   }
 }
 
-export function scanWorkspace(project: Project) {
+export function scanWorkspace(project: Project, bindings: SemanticBindings = {}) {
   const findings: Finding[] = []
   for (const area of Object.keys(foundationAreas) as (keyof typeof foundationAreas)[]) {
     for (const category of foundationAreas[area]) {
@@ -65,13 +68,23 @@ export function scanWorkspace(project: Project) {
     }
   }
 
+  const colours = project.foundations.colours
+  const { semantic, palettes } = splitColours(colours)
+  const entries = semanticColourEntries(semantic, colours, bindings)
+  const { backgroundChecks } = semanticColourGroups(entries, colours, bindings, {}, project, palettes)
+  const backgroundContrast = summariseBackgroundContrast(backgroundChecks)
+  for (const { foreground, background, mode, ratio, threshold } of backgroundContrast.failures) {
+    findings.push({ area: 'colours', severity: 'fails', colourToken: foreground,
+      message: `${foreground} on ${background} in ${mode === 'light' ? 'Light' : 'Dark'} measures ${ratio.toFixed(2)}:1. WCAG AA requires ${threshold}:1.` })
+  }
+
   function count(items: Finding[]): HealthCounts {
     const counts = { fails: 0, warnings: 0, decisions: 0 }
     for (const item of items) counts[item.severity]++
     return counts
   }
   const ids: HealthAreaId[] = ['colours', 'typography', 'elevation', 'spacing', 'icons', 'components']
-  return { findings, totals: count(findings), areas: ids.map(id => ({
+  return { findings, backgroundContrast, totals: count(findings), areas: ids.map(id => ({
     id, label: id === 'components' ? 'Components' : categoryNames[id],
     counts: count(findings.filter(finding => finding.area === id)),
   })) }

@@ -177,7 +177,7 @@ export function ShadePicker({ label, title, fieldValue, fieldColour, palettes, n
             : failing || missingCurrent || partial ? 'shade-picker-alert' : 'shade-picker-info'}`} aria-hidden="true" />}
           <p>{readOnly ? 'View only. Ask an editor to change this mapping.' : <>
             {missingCurrent ? `${currentLabel} is missing. Choose an available shade to save.`
-              : failing ? `${currentLabel} is below ${pair?.threshold}:1. Choose a passing shade to save.`
+              : failing ? `${currentLabel} is below ${pair?.threshold}:1. Saved contrast failures appear on Home.`
               : previous ? `Changed from ${previous} to ${currentLabel}. Save to keep the change.`
               : `Picking a shade is an unsaved change. Current ${currentLabel}.`}
             {partial && <> {defined} of {rows.length} shades are set. Add missing shades in Primitives.</>}

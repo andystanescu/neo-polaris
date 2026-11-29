@@ -66,7 +66,7 @@
   gap: 28px;
   inline-size: min(calc(100% - 80px), 800px);
   margin-inline: auto;
-  padding-block: 48px 64px;
+  padding-block: 48px var(--polaris-spacing-6xl);
 }
 .onboarding-body[data-wide='true'] { inline-size: min(calc(100% - 80px), 960px); }
 .onboarding-heading { display: grid; gap: 8px; }
@@ -222,6 +222,7 @@
 .workspace-shell {
   --navigation-offset: 112px;
   --navigation-trigger-width: 146px;
+  --workspace-sticky-offset: 104px;
 }
 .workspace-shell .onboarding-header {
   position: sticky;
@@ -231,7 +232,7 @@
   padding-block: 24px;
   background: var(--polaris-color-bg-canvas);
 }
-.workspace-shell .workspace-search-target { scroll-margin-block-start: 104px; }
+.workspace-shell .workspace-search-target { scroll-margin-block-start: var(--workspace-sticky-offset); }
 .workspace-shell main {
   margin-inline-start: var(--navigation-offset);
   inline-size: calc(100% - var(--navigation-offset) - 40px);

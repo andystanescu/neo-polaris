@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Login } from './login.tsx'
 import { Onboarding, WorkspaceHome } from './onboarding.tsx'
 import { recordSetupCompletion, type WorkspaceDraft } from '../domain/first-time-setup.ts'
+import type { ColourWorkingDraft } from '../domain/colours.ts'
 import type { ReviewedJsonFile, ReviewedJsonImport } from '../domain/workspace-import.ts'
 import { initializeTheme } from './theme.ts'
 import { PolarisHelp } from './user-menu.tsx'
@@ -83,9 +84,15 @@ function App() {
     window.scrollTo(0, 0)
   }
 
-  function completeOnboarding(draft: WorkspaceDraft, notice = definedWorkspace ? 'Changes saved' : 'Workspace created') {
+  function completeOnboarding(draft: WorkspaceDraft, notice = definedWorkspace ? 'Changes saved' : 'Workspace created',
+    colourDraft?: ColourWorkingDraft | null) {
     const completed = recordSetupCompletion({ ...draft, onboardingCompleted: true })
-    const saved = !replayOnboarding && saveWorkspace(completed)
+    const saved = !replayOnboarding && saveWorkspace(completed, colourDraft)
+    if (!saved && !replayOnboarding && colourDraft !== undefined) {
+      toast.show({ tone: 'danger', title: 'Colour version could not be saved',
+        message: 'Your working draft is still open. Try saving again.' })
+      return false
+    }
     setWorkspaceSaved(saved)
     if (saved) toast.show({ tone: 'success', title: notice })
     else if (replayOnboarding) toast.show({ tone: 'info', title: 'Preview updated', message: 'Changes apply to this preview session.' })
@@ -94,7 +101,7 @@ function App() {
     setWorkspace(completed)
     setDefiningWorkspace(false)
     setJsonImport(undefined)
-    return saved
+    return saved || replayOnboarding
   }
 
   function defineWorkspace() {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { resolveSemanticColours } from '../src/domain/colours.ts'
+import { lockedShadeTokens, resolveSemanticColours } from '../src/domain/colours.ts'
 import { emptyWorkspaceProject, mergeImportedColourBindings, readJsonTokenFiles, reconcileJsonTokenFiles } from '../src/domain/workspace-import.ts'
 import { getImportJobs, getReviewAreas } from '../src/app/onboarding-import.ts'
 import { scanWorkspace } from '../src/domain/health.ts'
@@ -8,7 +8,7 @@ import { scanWorkspace } from '../src/domain/health.ts'
 const colour = value => ({ $type: 'color', $value: value })
 const dimension = value => ({ $type: 'dimension', $value: { value, unit: 'px' } })
 const json = (name, tokens) => new File([JSON.stringify(tokens)], name)
-const read = files => readJsonTokenFiles(files, new AbortController().signal)
+const read = (files, existing) => readJsonTokenFiles(files, new AbortController().signal, existing)
 
 test('imports one colour token with Light and Dark values through review and persistence', async () => {
   const { reviewed, errors } = await read([
@@ -57,6 +57,73 @@ test('keeps readable files and accepts a manual mode assignment', async () => {
   assert.equal(reconcileJsonTokenFiles(reviewed).conflicts.length, 1)
   reviewed[1].mode = 'dark'
   assert.deepEqual(reconcileJsonTokenFiles(reviewed).colourModes['colour.surface'], { light: '#fafafa', dark: '#151515' })
+})
+
+test('maps JSON colour modes to exact existing primitive values and respects explicit aliases', async () => {
+  const existing = {
+    'colour.brand.500': '#aabbcc', 'colour.brand.600': '#112233',
+    'colour.neutral.50': '#ffffff', 'colour.paper.50': '#FFF',
+    'colour.bg.legacy': '#123456',
+  }
+  const { reviewed, errors } = await read([
+    json('theme.json', { bg: { shared: colour('#ABCf'), duplicate: colour('#fff'),
+      alias: colour('{paper.50}'), alpha: colour('#aabbcc80'), legacy: colour('#123456') } }),
+    json('theme-light.json', { text: { action: colour('#ABC'), lightOnly: colour('#abc') } }),
+    json('theme-dark.json', { text: { action: colour('#112233') } }),
+  ], existing)
+  assert.deepEqual(errors, [])
+  const review = reconcileJsonTokenFiles(reviewed, existing)
+  assert.deepEqual(review.unsupported, [])
+  const project = { ...emptyWorkspaceProject, foundations: { ...emptyWorkspaceProject.foundations, colours: existing } }
+  const areas = getReviewAreas(review.foundations, false, review.colourModes)
+  const selected = new Set(areas.flatMap(area => area.items.map(item => item.id)))
+  const imported = getImportJobs(areas, selected, false).reduce((draft, job) => job.run(draft), project)
+  const bindings = mergeImportedColourBindings(review, selected, {}, existing, imported.foundations.colours)
+  assert.deepEqual(bindings, {
+    'colour.bg.shared': { light: 'colour.brand.500', dark: 'colour.brand.500' },
+    'colour.bg.alias': { light: 'colour.paper.50', dark: 'colour.paper.50' },
+    'colour.text.action': { light: 'colour.brand.500', dark: 'colour.brand.600' },
+    'colour.text.lightOnly': { light: 'colour.brand.500' },
+  })
+  assert.equal(resolveSemanticColours(imported.foundations.colours, bindings, 'dark')['colour.text.action'], '#112233')
+})
+
+test('keeps a matching prior mapping and excludes a primitive replaced in the same import', async () => {
+  const existing = { 'colour.paper.50': '#fff', 'colour.neutral.50': '#fff', 'colour.brand.500': '#abc' }
+  const { reviewed } = await read([
+    json('theme.json', { bg: { previous: colour('#fff'), replaced: colour('#abc') }, brand: { 500: colour('#123456') } }),
+  ], existing)
+  const review = reconcileJsonTokenFiles(reviewed, existing)
+  const bindings = { 'colour.bg.previous': { light: 'colour.paper.50', dark: 'colour.paper.50' } }
+  const selected = new Set(['colour.bg.previous', 'colour.bg.replaced', 'colour.brand.500'])
+  assert.deepEqual(mergeImportedColourBindings(review, selected, bindings, existing, {
+    ...existing, 'colour.brand.500': '#123456',
+  }), bindings)
+})
+
+test('keeps locked shades through imports, including when an import adds a missing base', async () => {
+  const project = { ...emptyWorkspaceProject, foundations: { ...emptyWorkspaceProject.foundations, colours: {
+    'colour.brand.500': '#222222', 'colour.brand.600': '#111111', 'colour.brand.700': '#000000',
+    'colour.partial.600': '#444444',
+  } } }
+  const locks = ['colour.brand.600']
+  const { reviewed } = await read([
+    json('theme-light.json', { brand: { 600: colour('#eeeeee'), 700: colour('#333333') },
+      partial: { 500: colour('#555555'), 600: colour('#dddddd') } }),
+    json('theme-dark.json', { brand: { 600: colour('#cccccc') } }),
+  ])
+  const review = reconcileJsonTokenFiles(reviewed, project.foundations.colours, locks)
+  assert.deepEqual(review.lockedShades, ['colour.brand.600', 'colour.partial.600'])
+  assert.equal(review.colourModes['colour.brand.600'], undefined)
+  const areas = getReviewAreas(review.foundations, false, review.colourModes)
+  const selected = new Set(areas.flatMap(area => area.items.map(item => item.id)))
+  const imported = getImportJobs(areas, selected, false).reduce((draft, job) => job.run(draft), project)
+  assert.deepEqual(imported.foundations.colours, {
+    ...project.foundations.colours, 'colour.brand.700': '#333333', 'colour.partial.500': '#555555',
+  })
+  const persistedLocks = lockedShadeTokens(project.foundations.colours, locks)
+  assert.deepEqual(lockedShadeTokens(imported.foundations.colours, persistedLocks),
+    ['colour.brand.600', 'colour.partial.600'])
 })
 
 test('routes every supported foundation category through review and saves optional groups in older workspaces', async () => {

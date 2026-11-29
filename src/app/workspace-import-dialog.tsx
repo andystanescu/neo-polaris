@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { lockedShadeTokens } from '../domain/colours.ts'
 import { prepareFigmaImport } from '../domain/figma-import.ts'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import type { SaveWorkspace } from './preview-session.ts'
@@ -75,7 +76,8 @@ export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUp
         <RadioButton name="import-path" value="link" checked={path === 'link'} label="Use a link"
           onChange={() => { setReading(false); setPath('link') }} />
       </RadioButtonGroup>
-      {path === 'file' ? <JsonFileUpload key={uploadSession} files={files} onChange={setFiles} onReadingChange={setReading} /> : <>
+      {path === 'file' ? <JsonFileUpload key={uploadSession} files={files} onChange={setFiles} onReadingChange={setReading}
+        existingColours={workspace.project.foundations.colours} /> : <>
         <TextInput type="url" label="Figma file or component link" name="figma-link" required value={link}
           onChange={event => { reset(); setLink(event.currentTarget.value) }} error={error}
           helper="Paste a link to a Figma design file or a specific node." />
@@ -86,12 +88,14 @@ export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUp
         <button className="onboarding-button" type="button" onClick={event => event.currentTarget.closest('dialog')?.close()}>Cancel</button>
         {path === 'file' ? <button className="onboarding-button" data-primary="true" type="button" disabled={reading || !files.length}
           onClick={() => {
-            const result = reconcileJsonTokenFiles(files, workspace.project.foundations.colours)
+            const result = reconcileJsonTokenFiles(files, workspace.project.foundations.colours, workspace.colourLocks)
             dialogRef.current?.close()
             onUpload({ files, result })
           }}>Review files</button> : prepared ?
           <button className="onboarding-button" data-primary="true" type="button" onClick={event => {
-            onImport({ ...workspace, project: prepared.project, figmaImports: [prepared.report, ...(workspace.figmaImports ?? [])] },
+            onImport({ ...workspace, project: prepared.project,
+              colourLocks: lockedShadeTokens(workspace.project.foundations.colours, workspace.colourLocks),
+              figmaImports: [prepared.report, ...(workspace.figmaImports ?? [])] },
               prepared.report.tokens || prepared.report.components ? 'Figma drafts imported' : 'Import findings saved')
             event.currentTarget.closest('dialog')?.close()
           }}>{prepared.report.tokens || prepared.report.components ? 'Import drafts' : 'Save import findings'}</button>

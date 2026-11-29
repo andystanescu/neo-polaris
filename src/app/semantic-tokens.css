@@ -59,6 +59,14 @@
 }
 
 .onboarding-panel.semantic-token-details, .semantic-token-sheet[open] { display: grid; gap: 14px; }
+@media (min-width: 1024px) {
+  .semantic-token-details {
+    position: sticky;
+    inset-block-start: var(--workspace-sticky-offset);
+    max-block-size: calc(100dvh - var(--workspace-sticky-offset) - var(--polaris-spacing-6xl));
+    overflow-y: auto;
+  }
+}
 .semantic-token-header h2 { overflow-wrap: anywhere; }
 .editor-field:has(.semantic-background-select) { position: relative; min-inline-size: 0; }
 .editor-field:has(.semantic-background-select)::after {

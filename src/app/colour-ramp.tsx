@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { shadeSteps, type Palette, type RampMethod, type Shade } from '../domain/colours.ts'
+import { isShadeLocked, shadeSteps, type Palette, type RampMethod, type Shade } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import { ColourSwatch } from './colour-swatch.tsx'
 import { ShadeRow } from './shade-row.tsx'
@@ -12,7 +12,7 @@ export function ColourRamp({ palette, locks, shade, method, onSelect, onEdit, on
   const buttons = useRef(new Map<Shade, HTMLButtonElement>())
   const base = palette.shades[500]
   function locked(step: Shade) {
-    return step !== 500 && Boolean(palette.shades[step]) && (!base || locks.has(token(step)))
+    return isShadeLocked(palette, step, locks)
   }
   const lockCount = shadeSteps.filter(locked).length
   const present = shadeSteps.filter(step => palette.shades[step]).length

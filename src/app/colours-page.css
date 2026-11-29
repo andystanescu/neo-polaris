@@ -11,6 +11,7 @@
 .palette-panel-action[aria-expanded='true'] .palette-action-icon { mask-image: url('./assets/icon-x.svg'); }
 .palette-editor-heading { display: flex; align-items: center; gap: 4px; min-inline-size: 0; }
 .palette-editor-heading > h2 { overflow-wrap: anywhere; }
+.palette-editor-heading > h2:not(.sr-only) { margin-inline-end: auto; }
 .palette-rename { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: start; gap: 4px; inline-size: 100%; }
 .palette-rename .field { display: grid; gap: 4px; min-inline-size: 0; }
 .palette-editor-heading .polaris-icon-button { padding: 0; }
@@ -18,7 +19,7 @@
 .palette-name-apply { mask-image: url('./assets/icon-check.svg'); }
 .palette-name-cancel { mask-image: url('./assets/icon-x.svg'); }
 .palette-delete-icon { mask-image: url('./assets/icon-trash.svg'); }
-.palette-delete-dialog {
+.palette-delete-dialog, .colour-restore-dialog {
   inline-size: min(440px, calc(100% - 32px));
   max-block-size: calc(100dvh - 32px);
   padding: var(--polaris-spacing-2xl);
@@ -28,10 +29,11 @@
   color: var(--polaris-color-text-primary);
   box-shadow: var(--polaris-elevation-card);
 }
-.palette-delete-dialog::backdrop { background: #0b142480; }
-.palette-delete-dialog h2 { margin-block-end: 12px; font-size: 20px; overflow-wrap: anywhere; }
-.palette-delete-dialog p + p { margin-block-start: 8px; }
-.palette-delete-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-block-start: 20px; }
+.palette-delete-dialog::backdrop, .colour-restore-dialog::backdrop { background: #0b142480; }
+:is(.palette-delete-dialog, .colour-restore-dialog) h2 { margin-block-end: 12px; font-size: 20px; overflow-wrap: anywhere; }
+:is(.palette-delete-dialog, .colour-restore-dialog) p + p { margin-block-start: 8px; }
+.palette-delete-actions, .colour-restore-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-block-start: 20px; }
+.colour-restore-trigger { justify-self: start; }
 .palette-delete-actions .palette-confirm-delete { background: var(--polaris-color-text-danger); color: var(--polaris-color-bg-surface); border-color: transparent; }
 .palette-delete-actions .palette-confirm-delete:hover { background: var(--polaris-color-border-danger); }
 .palette-list { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }

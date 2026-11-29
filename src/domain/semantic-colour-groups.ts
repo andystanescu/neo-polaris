@@ -51,6 +51,28 @@ export type SemanticTokenReview = {
   layouts: ReadonlySet<string> | undefined
 }
 
+export type BackgroundContrastCheck = {
+  foreground: ColourToken
+  background: ColourToken
+  mode: 'light' | 'dark'
+  foregroundShade: ColourToken | undefined
+  backgroundShade: ColourToken | undefined
+  threshold: number
+  ratio: number | undefined
+}
+
+export function summariseBackgroundContrast(checks: readonly BackgroundContrastCheck[]) {
+  const failures: (BackgroundContrastCheck & { ratio: number })[] = []
+  let passed = 0, unavailable = 0
+  for (const check of checks) {
+    const { ratio } = check
+    if (ratio === undefined) unavailable++
+    else if (ratio < check.threshold) failures.push({ ...check, ratio })
+    else passed++
+  }
+  return { passed, unavailable, failures }
+}
+
 export function semanticColourGroups(semantic: ReadonlyMap<ColourToken, string>, colours: Colours,
   bindings: SemanticBindings, names: SemanticGroupNames, project: Project, primitives = splitColours(colours).palettes) {
   const groups = new Map<string, ColourToken[]>()
@@ -100,9 +122,11 @@ export function semanticColourGroups(semantic: ReadonlyMap<ColourToken, string>,
     }
   }
   const paths = new Map([...semantic.keys()].map(token => [token.slice('colour.'.length).replaceAll('/', '.'), token]))
+  const backgrounds = groups.get('bg') ?? []
   const needsAttention = new Set<ColourToken>()
   const blockers = new Set<ColourToken>()
   const reviews = new Map<ColourToken, SemanticTokenReview>()
+  const backgroundChecks: BackgroundContrastCheck[] = []
   function ratio(token: ColourToken, background: ColourToken | undefined, colours: Colours) {
     const foreground = colours[token]
     const backdrop = background && colours[background]
@@ -133,8 +157,17 @@ export function semanticColourGroups(semantic: ReadonlyMap<ColourToken, string>,
     reviews.set(token, { background, defaultBackground, ratios, alternates, threshold, exempt, unmapped: missing,
       components: usage.component.get(token), patterns: usage.pattern.get(token), layouts: usage.layout.get(token) })
     if (missing) unmapped++
-    if (missing || (!exempt && (ratios.some(value => value !== undefined && value < threshold) || (background && override && !colours[override])))) blockers.add(token)
-    if (blockers.has(token) || alternates.some(alternate => alternate.ratio !== undefined && alternate.ratio < threshold)) needsAttention.add(token)
+    if (missing || (!exempt && background && override && !colours[override])) blockers.add(token)
+    if (blockers.has(token)) needsAttention.add(token)
+    if (!threshold || exempt) continue
+    for (const backdrop of backgrounds) {
+      for (const [mode, values] of [['light', light], ['dark', dark]] as const) {
+        const value = ratio(token, backdrop, values)
+        backgroundChecks.push({ foreground: token, background: backdrop, mode, ratio: value, threshold,
+          foregroundShade: mappedShade(mapping, mode), backgroundShade: mappedShade(bindings[backdrop], mode) })
+        if (value !== undefined && value < threshold) needsAttention.add(token)
+      }
+    }
   }
 
   const unused = [...semantic.keys()].filter(token => !usage.component.has(token))
@@ -146,6 +179,6 @@ export function semanticColourGroups(semantic: ReadonlyMap<ColourToken, string>,
       return { prefix, name, tokens, review: tokens.filter(token => needsAttention.has(token)).length }
     }),
     needsAttention: [...needsAttention], unmapped, unused, patternsOnly, reviews, blockers, light, dark, palettes, primitiveColours,
-    backgrounds: [...paths].filter(([path]) => path.startsWith('bg.')).map(([, token]) => token),
+    backgrounds, backgroundChecks,
   }
 }

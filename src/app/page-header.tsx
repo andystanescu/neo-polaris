@@ -176,12 +176,14 @@ export function StatusChip({ status, version }: { status: LifecycleStatus; versi
   </span>
 }
 
-export function SaveStatus({ state, elapsed }: {
-  state: 'unsaved' | 'saving' | 'saved' | 'restored' | 'published'; elapsed?: string
+export function SaveStatus({ state, elapsed, draftStored }: {
+  state: 'unsaved' | 'saving' | 'saved' | 'restored' | 'published'; elapsed?: string; draftStored?: boolean | undefined
 }) {
   const labels = {
-    unsaved: 'Unsaved changes', saving: 'Saving…', saved: elapsed ? `Saved · ${elapsed}` : 'Saved',
-    restored: 'Recovery point loaded · not saved', published: 'Published · read-only',
+    unsaved: draftStored === true ? 'Draft autosaved' : draftStored === false ? 'Draft could not be autosaved' : 'Unsaved changes',
+    saving: 'Saving…', saved: elapsed ? `Saved · ${elapsed}` : 'Saved',
+    restored: draftStored === true ? 'Restored as draft · autosaved' : 'Recovery point loaded · not saved',
+    published: 'Published · read-only',
   }
   const icons = { unsaved: undefined, saving: undefined, saved: checkCircle, restored: restore, published: lock }
   const icon = icons[state]

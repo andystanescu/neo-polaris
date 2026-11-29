@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { paletteTokens, splitColours } from '../src/domain/colours.ts'
-import { semanticColourGroups, semanticPrimitiveUsage } from '../src/domain/semantic-colour-groups.ts'
+import { semanticColourGroups, semanticPrimitiveUsage, summariseBackgroundContrast } from '../src/domain/semantic-colour-groups.ts'
+import { scanWorkspace } from '../src/domain/health.ts'
 import { phaseOneEntries, phaseOneProject } from '../src/fixtures/phase-one.ts'
 
 const swatches = { 'colour.neutral.50': '#FFFFFF', 'colour.neutral.100': '#EEEEEE', 'colour.neutral.900': '#000000' }
@@ -93,7 +94,7 @@ test('mapping rows use their paired backgrounds and count each component once', 
   assert.equal(reviews.get('colour.text.disabled').exempt, true)
 })
 
-test('overriding Checked on changes the blocking pair while alternate failures remain warnings', () => {
+test('overriding Checked on changes the editor pair without changing the background audit or blocking Save', () => {
   const colours = {
     ...swatches,
     'colour.bg.surface': '#FFFFFF', 'colour.bg/subtle': '#000000', 'colour.bg.canvas': '#FFFFFF',
@@ -113,10 +114,39 @@ test('overriding Checked on changes the blocking pair while alternate failures r
 
   const customBindings = JSON.parse(JSON.stringify({ ...bindings, 'colour.text.primary': { ...shades(900), background: 'colour.bg/subtle' } }))
   const custom = semanticColourGroups(entries, colours, customBindings, {}, phaseOneProject)
-  assert.deepEqual([...custom.blockers], ['colour.text.primary'])
+  assert.equal(custom.blockers.size, 0)
   assert.equal(custom.reviews.get('colour.text.primary').defaultBackground, 'colour.bg.surface')
   assert.deepEqual(custom.reviews.get('colour.text.primary').ratios, [1, 1])
   assert.deepEqual(custom.reviews.get('colour.text.primary').alternates, [{ background: 'colour.bg.canvas', ratio: 21 }])
+  assert.deepEqual(custom.backgroundChecks, baseline.backgroundChecks)
+})
+
+test('Home reports only failing semantic background pairings in their affected modes', () => {
+  const colours = {
+    ...swatches, 'colour.bg.surface': '#FFFFFF', 'colour.bg/muted': '#FFFFFF', 'colour.bg.pending': '#000000',
+    'colour.text.primary': '#000000', 'colour.text.disabled': '#FFFFFF',
+  }
+  const bindings = {
+    'colour.bg.surface': shades(50), 'colour.bg/muted': shades(50, 900),
+    'colour.bg.pending': { light: 'colour.neutral.50' },
+    'colour.text.primary': shades(900), 'colour.text.disabled': shades(50),
+  }
+  const project = { ...phaseOneProject, entities: {}, versions: {}, foundations: { ...phaseOneProject.foundations, colours } }
+  const entries = new Map(splitColours(colours).semantic)
+  const result = semanticColourGroups(entries, colours, bindings, {}, project)
+  const summary = summariseBackgroundContrast(result.backgroundChecks)
+  assert.deepEqual([...result.blockers], ['colour.bg.pending'])
+  assert.equal(summary.passed, 4)
+  assert.equal(summary.unavailable, 1)
+  assert.deepEqual(summary.failures, [{ foreground: 'colour.text.primary', background: 'colour.bg/muted', mode: 'dark',
+    foregroundShade: 'colour.neutral.900', backgroundShade: 'colour.neutral.900', ratio: 1, threshold: 4.5 }])
+
+  const home = scanWorkspace(project, bindings)
+  assert.deepEqual(home.backgroundContrast, summary)
+  assert.equal(home.totals.fails, 1)
+  assert.deepEqual(home.findings, [{ area: 'colours', severity: 'fails', colourToken: 'colour.text.primary',
+    message: 'colour.text.primary on colour.bg/muted in Dark measures 1.00:1. WCAG AA requires 4.5:1.' }])
+  assert.deepEqual(scanWorkspace({ ...project, foundations: { ...project.foundations, colours: swatches } }).findings, [])
 })
 
 test('requires a defined primitive in each mode and excludes semantic tokens from the palette choices', () => {

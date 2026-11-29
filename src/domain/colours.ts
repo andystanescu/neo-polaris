@@ -1,11 +1,25 @@
 import type { ColourToken, Foundations } from './foundations.ts'
+import type { SemanticGroupNames } from './semantic-colour-groups.ts'
 
 export const shadeSteps = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const
 export type Shade = typeof shadeSteps[number]
 export type Colours = Foundations['colours']
-export type ColourHistory = { savedAt: string; colours: Colours }
 export type Palette = { id: string; shades: Partial<Record<Shade, string>> }
 export type RampMethod = 'oklch' | 'srgb'
+export type ColourSettings = {
+  locks: readonly ColourToken[]
+  methods: Readonly<Partial<Record<string, RampMethod>>>
+  names: Readonly<Partial<Record<string, string>>>
+  bindings: SemanticBindings
+  groups: SemanticGroupNames
+}
+export type ColourHistory = { savedAt: string; colours: Colours; settings?: ColourSettings }
+export type ColourWorkingDraft = ColourSettings & { colours: Colours; restored?: true }
+
+export function isShadeLocked(palette: Palette, shade: Shade, locks: ReadonlySet<ColourToken>) {
+  return shade !== 500 && Boolean(palette.shades[shade]) &&
+    (!palette.shades[500] || locks.has(`colour.${palette.id}.${shade}`))
+}
 
 export function paletteTokens(id: string): ReadonlySet<ColourToken> {
   return new Set(shadeSteps.map(shade => `colour.${id}.${shade}` as const))
@@ -34,6 +48,38 @@ export function splitColours(colours: Colours) {
     palettes.set(id, palette)
   }
   return { palettes: [...palettes.values()], semantic }
+}
+
+export function lockedShadeTokens(colours: Colours, locks: readonly ColourToken[] = []): ColourToken[] {
+  const locksByToken = new Set(locks)
+  return splitColours(colours).palettes.flatMap(palette =>
+    shadeSteps.filter(shade => isShadeLocked(palette, shade, locksByToken))
+      .map(shade => `colour.${palette.id}.${shade}` as const))
+}
+
+export function restoreColourRevision(revision: ColourHistory, current: ColourSettings): ColourWorkingDraft {
+  const colours = revision.colours
+  if (revision.settings) return { colours, ...revision.settings, restored: true }
+
+  // Older revisions recorded values only. Keep current settings that fit those values.
+  const { palettes, semantic } = splitColours(colours)
+  const bindings: Partial<Record<ColourToken, SemanticBindings[ColourToken]>> = {}
+  for (const [token, hex] of semantic) {
+    const mapping = current.bindings[token]
+    if (!mapping?.light || colours[mapping.light]?.toUpperCase() !== hex.toUpperCase()) continue
+    const { light, dark, background } = mapping
+    bindings[token] = {
+      light, ...(dark && colours[dark] ? { dark } : {}),
+      ...(background && colours[background] ? { background } : {}),
+    }
+  }
+  const ids = new Set(palettes.map(palette => palette.id))
+  return {
+    colours, bindings, restored: true, groups: current.groups,
+    locks: lockedShadeTokens(colours, current.locks),
+    methods: Object.fromEntries(Object.entries(current.methods).filter(([id]) => ids.has(id))),
+    names: Object.fromEntries(Object.entries(current.names).filter(([id]) => ids.has(id))),
+  }
 }
 
 export function displayPalette(id: string) {
