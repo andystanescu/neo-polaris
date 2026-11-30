@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readColourDraft, readWorkspace, saveWorkspace, writeColourDraft } from '../src/app/preview-session.ts'
-import { restoreColourRevision } from '../src/domain/colours.ts'
+import { recordColourRevision, restoreColourRevision } from '../src/domain/colours.ts'
+import { compareColourHistory, compareHistoryPair } from '../src/domain/colour-history.ts'
+import { publishColourVersion, publishedColourVersions, reviewColourPublication } from '../src/domain/colour-publication.ts'
+import { changedDocSections, docSectionReview } from '../src/domain/documentation.ts'
 import { emptyWorkspaceProject } from '../src/domain/workspace-import.ts'
 
 const originalColours = { 'colour.brand.500': '#123456', 'colour.text.primary': '#123456' }
@@ -57,6 +60,40 @@ test('recovers a draft separately and saves the old draft and restored version t
   assert.equal(readColourDraft(workspace), undefined)
 })
 
+test('publishes a saved snapshot with acknowledged failures and preserves it across later saves', () => {
+  const snapshot = { ...first, colours: { ...originalColours, 'colour.bg.surface': '#123456' }, settings: {
+    ...settings, bindings: { ...settings.bindings, 'colour.bg.surface': { light: 'colour.brand.500', dark: 'colour.brand.500' } },
+  } }
+  const releaseDate = '2026-02-02T00:00:00Z'
+  const newer = { ...first, savedAt: '2026-02-01T00:00:00Z' }
+  const entries = [newer, snapshot]
+  const review = reviewColourPublication(snapshot, workspace.project)
+  assert.equal(review.ready, true)
+  assert.deepEqual(review.failures.map(check => [check.foreground, check.background, check.mode, check.ratio, check.threshold]), [
+    ['colour.text.primary', 'colour.bg.surface', 'light', 1, 4.5],
+    ['colour.text.primary', 'colour.bg.surface', 'dark', 1, 4.5],
+  ])
+  assert.deepEqual(publishedColourVersions(entries), [])
+  assert.equal(publishColourVersion(entries, snapshot.savedAt, workspace.project, releaseDate, false), undefined)
+  const released = publishColourVersion(entries, snapshot.savedAt, workspace.project, releaseDate, true)
+  assert.deepEqual(released[1], { ...snapshot, publication: { at: releaseDate, acknowledgedFailures: 2 } })
+  assert.equal(released[0], newer)
+  assert.equal(publishColourVersion(released, snapshot.savedAt, workspace.project, releaseDate, true), undefined)
+  const nextRelease = publishColourVersion(released, newer.savedAt, workspace.project, '2026-02-03T00:00:00Z', false)
+  const history = recordColourRevision(nextRelease, { ...first, savedAt: '2026-02-04T00:00:00Z', incomplete: true })
+  assert.deepEqual(publishedColourVersions(history).map(entry => entry.savedAt), [newer.savedAt, snapshot.savedAt])
+  const outOfOrder = publishColourVersion(publishColourVersion(entries, newer.savedAt, workspace.project, releaseDate, false),
+    snapshot.savedAt, workspace.project, '2026-02-03T00:00:00Z', true)
+  assert.deepEqual(publishedColourVersions(outOfOrder).map(entry => entry.savedAt), [snapshot.savedAt, newer.savedAt])
+})
+
+test('rejects incomplete and older unmapped snapshots even after acknowledging contrast warnings', () => {
+  for (const version of [{ ...first, incomplete: true }, { savedAt: first.savedAt, colours: first.colours },
+    { ...first, settings: { ...settings, bindings: { 'colour.text.primary': { light: 'colour.brand.500', dark: 'colour.brand.900' } } } }]) {
+    assert.equal(publishColourVersion([version], version.savedAt, workspace.project, '2026-02-02T00:00:00Z', true), undefined)
+  }
+})
+
 test('restores legacy hex values and retains only compatible current mappings', () => {
   const colours = { ...originalColours, 'colour.text.secondary': '#AAAAAA' }
   const current = { ...settings, bindings: {
@@ -66,4 +103,53 @@ test('restores legacy hex values and retains only compatible current mappings', 
   assert.deepEqual(draft.colours, colours)
   assert.deepEqual(draft.bindings, settings.bindings)
   assert.equal(draft.restored, true)
+})
+
+test('marks written sections for review when their generated figures change', () => {
+  const starter = { accessibility: [{ id: 'intro', label: 'Intro', body: 'Check both modes.' }] }
+  const initial = docSectionReview('accessibility', {}, starter, true, 'one failing pair')
+  assert.equal(initial.status, 'review')
+  const docs = { reviewed: { accessibility: initial.signature } }
+  assert.equal(docSectionReview('accessibility', docs, starter, true, 'one failing pair').status, 'ready')
+  assert.equal(docSectionReview('accessibility', docs, starter, true, 'no failures').status, 'review')
+  assert.deepEqual(changedDocSections({}, docs).map(section => section.id), ['accessibility'])
+  const revision = { ...first, settings: { ...settings, documentation: docs } }
+  assert.deepEqual(restoreColourRevision(revision, settings).documentation, docs)
+})
+
+test('updates the incomplete colour version until it is complete', () => {
+  const incomplete = { ...first, savedAt: '2026-01-02T00:00:00Z', incomplete: true }
+  const created = recordColourRevision([first], incomplete)
+  assert.equal(created.length, 2)
+  const updated = recordColourRevision(created, { ...incomplete, savedAt: '2026-01-03T00:00:00Z' })
+  assert.equal(updated.length, 2)
+  assert.equal(updated[0].savedAt, incomplete.savedAt)
+  assert.equal(updated[0].updatedAt, '2026-01-03T00:00:00Z')
+  const completed = recordColourRevision(updated, { ...incomplete, savedAt: '2026-01-04T00:00:00Z', incomplete: false })
+  assert.equal(completed.length, 2)
+  assert.equal(completed[0].savedAt, incomplete.savedAt)
+  assert.equal(completed[0].incomplete, false)
+  assert.equal(recordColourRevision(completed, { ...first, savedAt: '2026-01-05T00:00:00Z' }).length, 3)
+})
+
+test('defaults to the latest saved comparison and orders a custom range from oldest to newest', () => {
+  const ids = ['workspace', 'newest', 'middle', 'oldest']
+  assert.deepEqual(compareHistoryPair(ids, undefined, undefined, false), { from: 'middle', to: 'newest' })
+  assert.deepEqual(compareHistoryPair(ids, 'newest', 'oldest', true), { from: 'oldest', to: 'newest' })
+  assert.deepEqual(compareHistoryPair(ids, undefined, 'workspace', false), { from: 'newest', to: 'workspace' })
+  assert.deepEqual(compareHistoryPair(ids, undefined, 'oldest', false), { from: undefined, to: 'oldest' })
+})
+
+test('detects a dark-only shade change without reporting a change to its token mapping', () => {
+  const bindings = { 'colour.text.primary': { light: 'colour.brand.500', dark: 'colour.brand.700' } }
+  const before = { ...first, colours: { ...originalColours, 'colour.brand.700': '#223344' }, settings: { ...settings, bindings } }
+  const after = { ...before, colours: { ...before.colours, 'colour.brand.700': '#334455' } }
+  const changes = compareColourHistory(before, after, workspace.project, {})
+  const token = changes.find(change => change.id === 'colour.text.primary')
+  assert.equal(token.context, 'Dark')
+  assert.equal(token.before.colour, '#223344')
+  assert.equal(token.after.colour, '#334455')
+  assert.equal(token.restorable, false)
+  assert.equal(changes.find(change => change.id === 'colour.brand.700').kind, 'changed')
+  assert.deepEqual(compareColourHistory(before, before, workspace.project, {}), [])
 })

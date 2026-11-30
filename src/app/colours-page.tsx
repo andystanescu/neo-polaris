@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from 'react'
-import { contrastRatio, displayPalette, normaliseHex, resolveSemanticColours, restoreColourRevision, generateRamp, isShadeLocked, paletteTokens, shadeSteps, splitColours,
+import { displayPalette, normaliseHex, recordColourRevision, resolveSemanticColours, restoreColourRevision, generateRamp, isShadeLocked, paletteTokens, shadeSteps, splitColours,
   type ColourHistory, type ColourWorkingDraft, type Colours, type RampMethod, type Shade, type SemanticBindings } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import { PaletteContext } from './palette-context.tsx'
@@ -13,8 +13,14 @@ import { PageHeader, SaveStatus } from './page-header.tsx'
 import { PaletteListItem } from './palette-list-item.tsx'
 import { PaletteList, PalettePanel, PalettePanelAction } from './palette-panel.tsx'
 import { SemanticColourEditor } from './semantic-colour-editor.tsx'
-import { SemanticContrastChecks } from './semantic-contrast-checks.tsx'
-import { VersionHistory } from './version-history.tsx'
+import { ContrastMatrix } from './contrast-matrix.tsx'
+import { colourDocStarter, ColoursDocs } from './colours-docs.tsx'
+import { docWrittenBlocks, type Documentation } from '../domain/documentation.ts'
+import { restoreColourHistorySetting, type HistoryChange } from '../domain/colour-history.ts'
+import { publishColourVersion, publishedColourVersions, reviewColourPublication } from '../domain/colour-publication.ts'
+import saveIcon from './assets/icon-save.svg'
+import { ColourVersionHistory } from './colour-version-history.tsx'
+import { ColourPublishDialog } from './colour-publish-dialog.tsx'
 import { ColourInput } from './colour-input.tsx'
 import { IconButton } from './icon-button.tsx'
 import { SelectInput, TextInput } from './form-fields.tsx'
@@ -24,6 +30,8 @@ import './colours-page.css'
 
 const route = '#foundations/colours'
 const panelId = 'colours-panel'
+const emptyDocumentation: Documentation = {}
+const emptyHistory: readonly ColourHistory[] = []
 const tabs = [
   { id: 'primitives', label: 'Primitives' }, { id: 'semantic', label: 'Semantic' },
   { id: 'contrast', label: 'Contrast Matrix' }, { id: 'docs', label: 'Docs' }, { id: 'history', label: 'History' },
@@ -284,18 +292,24 @@ function PaletteEditor({ project, colours, saved, target, locks, methods, names,
   </div>
 }
 
-export function ColoursPage({ workspace, view, titleRef, onSave, persistDraft }: {
-  workspace: WorkspaceDraft; view: string | undefined; titleRef: Ref<HTMLHeadingElement>; onSave: SaveWorkspace; persistDraft: boolean
+export function ColoursPage({ workspace, view, docSection, titleRef, onSave, persistDraft }: {
+  workspace: WorkspaceDraft; view: string | undefined; docSection?: string | undefined
+  titleRef: Ref<HTMLHeadingElement>; onSave: SaveWorkspace; persistDraft: boolean
 }) {
   const toast = useToast()
   const undo = useRef<number>(null)
   const restoreDialog = useRef<HTMLDialogElement>(null)
+  const publishDialog = useRef<HTMLDialogElement>(null)
   const restoreId = useId()
   const saved = workspace.project.foundations.colours
   const [draft, setDraft] = useState(() => persistDraft ? readColourDraft(workspace) : undefined)
   const [draftStored, setDraftStored] = useState(true)
   const [restoreTarget, setRestoreTarget] = useState<ColourHistory>()
+  const [publishTarget, setPublishTarget] = useState<{ id: string; label: string }>()
   const [justSaved, setJustSaved] = useState(false)
+  const colourHistory = workspace.colourHistory ?? emptyHistory
+  const published = publishedColourVersions(colourHistory)[0]
+  const publicationCandidate = colourHistory.find(entry => entry.savedAt === publishTarget?.id && !entry.publication)
   const savedBindings = workspace.semanticColourBindings ?? {}
   const bindings = draft?.bindings ?? savedBindings
   const colours = draft ? resolveSemanticColours(draft.colours, bindings) : saved
@@ -304,13 +318,16 @@ export function ColoursPage({ workspace, view, titleRef, onSave, persistDraft }:
   const savedNames = workspace.paletteNames ?? {}
   const names = draft?.names ?? savedNames
   const groups = draft?.groups ?? workspace.semanticGroupNames ?? {}
+  const excludedPairs = draft?.excludedPairs ?? workspace.excludedContrastPairs ?? []
+  const documentation = draft?.documentation ?? workspace.colourDocumentation ?? emptyDocumentation
   const { semantic, palettes } = splitColours(colours)
   const semanticEntries = semanticColourEntries(semantic, colours, bindings)
   const active = tabs.find(tab => tab.id === view)?.id ?? ([...semanticEntries.keys()].some(key => encodeURIComponent(key) === view) ? 'semantic' : 'primitives')
-  const semanticData = draft || active === 'semantic' || active === 'primitives'
+  const semanticData = draft || active === 'semantic' || active === 'primitives' || active === 'contrast'
     ? semanticColourGroups(semanticEntries, colours, bindings, groups, workspace.project, palettes) : undefined
-  const blockedToken = semanticData?.blockers.values().next().value
-  const saveBlockReason = blockedToken ? `Resolve the missing mapping for ${blockedToken} before saving.` : undefined
+  const hasColourChanges = draft && JSON.stringify([draft.colours, draft.locks, methods, names, bindings, groups, excludedPairs]) !==
+    JSON.stringify([saved, workspace.colourLocks ?? [], workspace.colourRampMethods ?? {}, savedNames, savedBindings,
+      workspace.semanticGroupNames ?? {}, workspace.excludedContrastPairs ?? []])
   useEffect(() => {
     if (!justSaved) return
     const timer = window.setTimeout(() => setJustSaved(false), 5000)
@@ -327,7 +344,7 @@ export function ColoursPage({ workspace, view, titleRef, onSave, persistDraft }:
   }
 
   function updateDraft(next: Omit<ColourWorkingDraft, 'locks'> & { locks: ReadonlySet<ColourToken> }) {
-    const working = { ...next, locks: [...next.locks] }
+    const working = { excludedPairs, documentation, ...next, locks: [...next.locks] }
     setWorkingDraft(working)
     setDraftStored(persistDraft && writeColourDraft(workspace, working))
   }
@@ -370,8 +387,9 @@ export function ColoursPage({ workspace, view, titleRef, onSave, persistDraft }:
   }
 
   function downloadColours() {
+    if (!published) return
     try {
-      exportColours(saved, workspace.semanticColourBindings ?? {})
+      exportColours(published.colours, published.settings?.bindings ?? {})
       toast.show({ tone: 'success', title: 'Colour export prepared', message: 'The file is named polaris-colours.ts.' })
     } catch {
       toast.show({ tone: 'danger', title: 'Colour export failed', action: { label: 'Retry',
@@ -379,17 +397,29 @@ export function ColoursPage({ workspace, view, titleRef, onSave, persistDraft }:
     }
   }
 
+  function publish(acknowledged: boolean) {
+    if (!publishTarget) return false
+    const history = publishColourVersion(colourHistory, publishTarget.id, workspace.project, new Date().toISOString(), acknowledged)
+    return Boolean(history && onSave({ ...workspace, colourHistory: history }, `${publishTarget.label} published`, undefined, colourHistory))
+  }
+
   function save(nextDraft?: ColourWorkingDraft) {
-    if (!draft || blockedToken) return false
-    const settings = { locks: draft.locks, methods, names, bindings, groups }
-    if (!onSave({ ...workspace, project: { ...workspace.project, foundations: { ...workspace.project.foundations, colours } },
+    if (!draft) return false
+    const settings = { locks: draft.locks, methods, names, bindings, groups, excludedPairs, documentation }
+    const savedColours = hasColourChanges ? colours : saved
+    const incomplete = Boolean(semanticData?.blockers.size)
+    if (!onSave({ ...workspace, project: { ...workspace.project, foundations: { ...workspace.project.foundations, colours: savedColours } },
       colourLocks: settings.locks,
       colourRampMethods: settings.methods,
       paletteNames: settings.names,
       semanticColourBindings: settings.bindings,
       semanticGroupNames: settings.groups,
-      colourHistory: [{ savedAt: new Date().toISOString(), colours, settings }, ...(workspace.colourHistory ?? [])] },
-    'Colours saved', nextDraft ?? null)) return false
+      excludedContrastPairs: settings.excludedPairs,
+      colourDocumentation: settings.documentation,
+      colourHistory: recordColourRevision(colourHistory, {
+        savedAt: new Date().toISOString(), colours: savedColours, settings, incomplete,
+      }) },
+    incomplete ? 'Incomplete colour version saved' : 'Colours saved', nextDraft ?? null, colourHistory)) return false
     setWorkingDraft(nextDraft)
     setDraftStored(persistDraft)
     setJustSaved(!nextDraft)
@@ -397,10 +427,10 @@ export function ColoursPage({ workspace, view, titleRef, onSave, persistDraft }:
   }
 
   function restore(revision: ColourHistory, saveFirst = false) {
-    const next = restoreColourRevision(revision, {
+    const next = { ...restoreColourRevision(revision, {
       locks: workspace.colourLocks ?? [], methods: workspace.colourRampMethods ?? {}, names: savedNames,
       bindings: savedBindings, groups: workspace.semanticGroupNames ?? {},
-    })
+    }), excludedPairs: revision.settings?.excludedPairs ?? [], documentation: revision.settings?.documentation ?? emptyDocumentation }
     if (!(saveFirst ? save(next) : replaceDraft(next))) return
     restoreDialog.current?.close()
     window.location.hash = route + '/primitives'
@@ -408,16 +438,50 @@ export function ColoursPage({ workspace, view, titleRef, onSave, persistDraft }:
       message: 'This older revision stored colour values. Review the mappings before saving.',
     }) })
   }
+
+  function restoreChange(change: HistoryChange, revision: ColourHistory) {
+    const working = { colours: draft?.colours ?? saved, locks, methods, names, bindings, groups, restored: true as const }
+    if (change.token) {
+      const token = change.token
+      const value = revision.colours[token]
+      if (value === undefined) return
+      const nextBindings = { ...bindings }
+      const mapping = revision.settings?.bindings[token]
+      if (mapping) nextBindings[token] = mapping
+      else delete nextBindings[token]
+      const nextLocks = new Set(locks)
+      if (revision.settings?.locks.includes(token)) nextLocks.add(token)
+      else nextLocks.delete(token)
+      updateDraft({ ...working, colours: { ...working.colours, [token]: value }, locks: nextLocks, bindings: nextBindings })
+    } else if (change.doc) {
+      const source = revision.settings?.documentation ?? emptyDocumentation
+      const reviewed = { ...documentation.reviewed }
+      const review = source.reviewed?.[change.doc]
+      if (review) reviewed[change.doc] = review
+      else delete reviewed[change.doc]
+      updateDraft({ ...working, documentation: { ...documentation, reviewed,
+        written: { ...documentation.written, [change.doc]: docWrittenBlocks(change.doc, source, colourDocStarter) } } })
+    } else if (change.setting) {
+      const { field, key } = change.setting
+      updateDraft({ ...working, [field]: restoreColourHistorySetting(working[field], revision.settings?.[field], key) })
+    } else return
+    toast.show({ tone: 'info', title: 'Value restored to the working draft' })
+  }
+
   return <>
     <PageHeader title="Colours" id="workspace-home" titleRef={titleRef} ancestors={[{ label: 'Foundations', href: '#foundations' }]}
-      description="Set the 500 of each palette. Polaris generates 50–950 and lets you review contrast before you save."
+      description={active === 'contrast' ? 'Pick background groups, then check that text, icons and edges stand out in Light and Dark. Problems appear first, with suggested fixes.'
+        : active === 'docs' ? 'Edit the Colours documentation readers see in the Library. Generated sections stay in step with the tokens and the Contrast Matrix.'
+        : active === 'history' ? 'Compare colour versions, see what changed and restore earlier values to your working draft.'
+        : 'Set the 500 of each palette. Polaris generates 50–950 and lets you review contrast before you save.'}
       status={draft ? <SaveStatus state={draft.restored ? 'restored' : 'unsaved'} draftStored={persistDraft ? draftStored : undefined} />
         : justSaved ? <SaveStatus state="saved" /> : undefined}
-      primary={{ label: 'Save', onClick: () => save(), disabled: !draft || Boolean(blockedToken), disabledReason: !draft
-        ? 'No unsaved changes to save.' : saveBlockReason ?? '' }}
+      primary={{ ...(active === 'contrast' ? { label: 'Save version', icon: saveIcon } : { label: 'Save' }),
+        onClick: () => save(), disabled: !draft, disabledReason: 'No unsaved changes to save.' }}
       tertiaryActions={[
-        { label: 'Discard', icon: discard, iconOnly: true, disabled: !draft, disabledReason: 'No unsaved changes to discard.', onClick: discardDraft },
-        { label: 'Export React', icon: exportIcon, iconOnly: true, disabled: !Object.keys(saved).length, disabledReason: 'Save at least one colour before exporting.', onClick: downloadColours },
+        { label: 'Discard', icon: discard, iconOnly: true, disabled: !draft,
+          disabledReason: 'No unsaved changes to discard.', onClick: discardDraft },
+        { label: 'Export React', icon: exportIcon, iconOnly: true, disabled: !published, disabledReason: 'Publish a colour version before exporting.', onClick: downloadColours },
       ]}
       tabs={{ items: tabs, active, panelId, label: 'Colour views' }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + active} tabIndex={0}>
@@ -431,39 +495,47 @@ export function ColoursPage({ workspace, view, titleRef, onSave, persistDraft }:
         project={workspace.project} target={view}
         onAddGroup={(prefix, name) => updateDraft({ colours, locks, bindings, methods, names, groups: { ...groups, [prefix]: name } })}
         onChange={(colours, bindings) => updateDraft({ colours, locks, bindings, methods, names, groups })} />}
-      {active === 'contrast' && <section className="onboarding-panel"><h2>Contrast Matrix</h2>
-        <SemanticContrastChecks project={workspace.project} colours={colours} bindings={bindings} />
-        <h3>Reference backgrounds</h3>
-        <div className="colour-table-wrap"><table><thead><tr><th scope="col">Colour</th><th scope="col">On white</th><th scope="col">On black</th></tr></thead>
-          <tbody>{Object.entries(colours).map(([key,value]) => <tr key={key}><th scope="row">{key}</th>
-            {['#FFFFFF', '#000000'].map(background => { const ratio = value && contrastRatio(value, background)
-              return <td key={background}>{ratio ? ratio.toFixed(2) + ':1 · ' + (ratio >= 4.5 ? 'AA' : ratio >= 3 ? 'Large text' : 'Fail') : '—'}</td> })}</tr>)}</tbody></table></div>
-        {!palettes.length && !semantic.length && <p>Add colours to check their contrast.</p>}</section>}
-      {active === 'docs' && <section className="onboarding-panel"><h2>Colour guidance</h2>
-        <p>Primitive palettes group shades from 50 to 950 around a base colour at 500. Semantic colours name how a colour is used, such as action text or a surface.</p>
-        <p>Use Contrast Matrix to review ratios. AA requires 4.5:1 for normal text and 3:1 for large text.</p></section>}
-      {active === 'history' && <section className="onboarding-panel"><h2>Colour history</h2>
-        <VersionHistory entries={workspace.colourHistory ?? []} onRestore={revision => {
+      {active === 'contrast' && semanticData && <ContrastMatrix project={workspace.project} data={semanticData} bindings={bindings}
+        exclusions={excludedPairs} onMap={(foreground, mode, shade) => {
+          const mapping = { ...bindings[foreground], [mode]: shade }
+          if (mode === 'light') delete mapping.direct
+          else delete mapping.darkDirect
+          updateDraft({ colours, locks, bindings: { ...bindings, [foreground]: mapping }, methods, names, groups })
+          window.location.hash = route + '/' + encodeURIComponent(foreground)
+        }} onTogglePair={key => {
+          const next = excludedPairs.includes(key) ? excludedPairs.filter(pair => pair !== key) : [...excludedPairs, key]
+          updateDraft({ colours, locks, bindings, methods, names, groups, excludedPairs: next })
+        }} />}
+      {active === 'docs' && <ColoursDocs project={workspace.project} colours={colours} bindings={bindings} names={names}
+        groups={groups} exclusions={excludedPairs} docs={documentation} section={docSection} history={colourHistory}
+        onChange={next => updateDraft({ colours: draft?.colours ?? saved, locks, methods, names, bindings, groups, documentation: next })} />}
+      {active === 'history' && <ColourVersionHistory entries={colourHistory} draft={draft}
+        project={workspace.project} onRestoreChange={restoreChange} onPublish={(id, label) => {
+          setPublishTarget({ id, label })
+          publishDialog.current?.showModal()
+        }} onRestoreVersion={revision => {
           if (!draft) restore(revision)
           else {
             setRestoreTarget(revision)
             restoreDialog.current?.showModal()
           }
-        }} /></section>}
+        }} />}
     </div>
     <dialog className="colour-restore-dialog" ref={restoreDialog} aria-labelledby={restoreId + '-title'}
       aria-describedby={restoreId + '-description'} onClose={() => setRestoreTarget(undefined)}>
       <h2 id={restoreId + '-title'}>Restore colour version?</h2>
       <div id={restoreId + '-description'}>
         <p>Save or discard your current draft before loading the selected version as a new draft.</p>
-        {saveBlockReason && <p>{saveBlockReason}</p>}
       </div>
       <div className="colour-restore-actions">
         <button className="onboarding-button" type="button" autoFocus onClick={() => restoreDialog.current?.close()}>Cancel</button>
         <button className="onboarding-button" type="button" onClick={() => restoreTarget && restore(restoreTarget)}>Discard and restore</button>
-        <button className="onboarding-button" data-primary="true" type="button" disabled={Boolean(blockedToken)}
+        <button className="onboarding-button" data-primary="true" type="button"
           onClick={() => restoreTarget && restore(restoreTarget, true)}>Save and restore</button>
       </div>
     </dialog>
+    <ColourPublishDialog dialog={publishDialog} label={publishTarget?.label}
+      review={publicationCandidate ? reviewColourPublication(publicationCandidate, workspace.project) : undefined}
+      onPublish={publish} onClose={() => setPublishTarget(undefined)} />
   </>
 }

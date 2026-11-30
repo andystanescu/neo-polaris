@@ -4,12 +4,11 @@ import { useEffect, useState } from 'react'
 import { Login } from './login.tsx'
 import { Onboarding, WorkspaceHome } from './onboarding.tsx'
 import { recordSetupCompletion, type WorkspaceDraft } from '../domain/first-time-setup.ts'
-import type { ColourWorkingDraft } from '../domain/colours.ts'
 import type { ReviewedJsonFile, ReviewedJsonImport } from '../domain/workspace-import.ts'
 import { initializeTheme } from './theme.ts'
 import { PolarisHelp } from './user-menu.tsx'
 import { ToastProvider, useToast } from './toast.tsx'
-import { isWorkspaceDefined, previewNavigator, readSession, readWorkspace, saveWorkspace, sessionKey, writeSession } from './preview-session.ts'
+import { isWorkspaceDefined, previewNavigator, readSession, readWorkspace, saveWorkspace, sessionKey, writeSession, type SaveWorkspace } from './preview-session.ts'
 import './tokens.css'
 import './login.css'
 import './onboarding.css'
@@ -84,13 +83,13 @@ function App() {
     window.scrollTo(0, 0)
   }
 
-  function completeOnboarding(draft: WorkspaceDraft, notice = definedWorkspace ? 'Changes saved' : 'Workspace created',
-    colourDraft?: ColourWorkingDraft | null) {
+  const completeOnboarding: SaveWorkspace = (draft, notice = definedWorkspace ? 'Changes saved' : 'Workspace created',
+    colourDraft, expectedColourHistory) => {
     const completed = recordSetupCompletion({ ...draft, onboardingCompleted: true })
-    const saved = !replayOnboarding && saveWorkspace(completed, colourDraft)
-    if (!saved && !replayOnboarding && colourDraft !== undefined) {
-      toast.show({ tone: 'danger', title: 'Colour version could not be saved',
-        message: 'Your working draft is still open. Try saving again.' })
+    const saved = !replayOnboarding && saveWorkspace(completed, colourDraft, expectedColourHistory)
+    if (!saved && !replayOnboarding && (colourDraft !== undefined || expectedColourHistory)) {
+      toast.show({ tone: 'danger', title: 'Colour version could not be updated',
+        message: 'If History changed in another tab, refresh to see the latest versions.' })
       return false
     }
     setWorkspaceSaved(saved)

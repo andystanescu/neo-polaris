@@ -1,5 +1,6 @@
 import type { ColourToken, Foundations } from './foundations.ts'
 import type { SemanticGroupNames } from './semantic-colour-groups.ts'
+import type { Documentation } from './documentation.ts'
 
 export const shadeSteps = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const
 export type Shade = typeof shadeSteps[number]
@@ -12,9 +13,20 @@ export type ColourSettings = {
   names: Readonly<Partial<Record<string, string>>>
   bindings: SemanticBindings
   groups: SemanticGroupNames
+  excludedPairs?: readonly string[]
+  documentation?: Documentation
 }
-export type ColourHistory = { savedAt: string; colours: Colours; settings?: ColourSettings }
+export type ColourHistory = {
+  savedAt: string; updatedAt?: string; incomplete?: boolean; colours: Colours; settings?: ColourSettings
+  publication?: { at: string; acknowledgedFailures: number }
+}
 export type ColourWorkingDraft = ColourSettings & { colours: Colours; restored?: true }
+
+export function recordColourRevision(history: readonly ColourHistory[], revision: ColourHistory): readonly ColourHistory[] {
+  const previous = history[0]
+  if (!previous?.incomplete || previous.publication) return [revision, ...history]
+  return [{ ...revision, savedAt: previous.savedAt, updatedAt: revision.savedAt }, ...history.slice(1)]
+}
 
 export function isShadeLocked(palette: Palette, shade: Shade, locks: ReadonlySet<ColourToken>) {
   return shade !== 500 && Boolean(palette.shades[shade]) &&
@@ -156,13 +168,20 @@ export function generateRamp(hex: string, method: RampMethod = 'oklch') {
 }
 
 export function contrastRatio(foreground: string, background: string) {
-  const hex = /^#(?:[\da-f]{3}|[\da-f]{6})$/i
+  const hex = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i
   if (!hex.test(foreground) || !hex.test(background)) return undefined
-  function luminance(colour: string) {
-    const [r, g, b] = channels(colour).map(linearize) as [number, number, number]
+  function alpha(colour: string) {
+    return colour.length === 5 ? parseInt(colour.slice(-1), 16) / 15
+      : colour.length === 9 ? parseInt(colour.slice(-2), 16) / 255 : 1
+  }
+  if (alpha(background) !== 1) return undefined
+  function luminance(colour: number[]) {
+    const [r, g, b] = colour.map(linearize) as [number, number, number]
     return .2126 * r + .7152 * g + .0722 * b
   }
-  const light = luminance(foreground), dark = luminance(background)
+  const backdrop = channels(background), opacity = alpha(foreground)
+  const composite = channels(foreground).map((channel, index) => opacity * channel + (1 - opacity) * backdrop[index]!)
+  const light = luminance(composite), dark = luminance(backdrop)
   return (Math.max(light, dark) + .05) / (Math.min(light, dark) + .05)
 }
 

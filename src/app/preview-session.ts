@@ -1,5 +1,5 @@
 import { recordSetupCompletion, type WorkspaceDraft } from '../domain/first-time-setup.ts'
-import type { ColourWorkingDraft } from '../domain/colours.ts'
+import type { ColourHistory, ColourWorkingDraft } from '../domain/colours.ts'
 import type { NavigatorProfile } from './user-menu.tsx'
 
 export const previewNavigator: NavigatorProfile = {
@@ -10,7 +10,8 @@ export const previewNavigator: NavigatorProfile = {
 
 export const sessionKey = 'polaris.preview.session'
 const workspaceKey = 'polaris.preview.workspace'
-export type SaveWorkspace = (draft: WorkspaceDraft, notice?: string, colourDraft?: ColourWorkingDraft | null) => boolean
+export type SaveWorkspace = (draft: WorkspaceDraft, notice?: string, colourDraft?: ColourWorkingDraft | null,
+  expectedColourHistory?: readonly ColourHistory[]) => boolean
 type StoredWorkspace = WorkspaceDraft & { colourDraft?: ColourWorkingDraft }
 
 export function readSession() {
@@ -70,8 +71,9 @@ export function isWorkspaceDefined(workspace: WorkspaceDraft | undefined): works
     || Object.keys(entities).length > 0 || Object.keys(versions).length > 0
 }
 
-export function saveWorkspace(workspace: WorkspaceDraft, draft?: ColourWorkingDraft | null) {
+export function saveWorkspace(workspace: WorkspaceDraft, draft?: ColourWorkingDraft | null, expectedColourHistory?: readonly ColourHistory[]) {
   try {
+    if (expectedColourHistory && JSON.stringify(currentWorkspace(workspace)?.colourHistory ?? []) !== JSON.stringify(expectedColourHistory)) return false
     const colourDraft = draft === undefined ? readColourDraft(workspace) : draft ?? undefined
     localStorage.setItem(workspaceKey, JSON.stringify({ ...recordSetupCompletion(workspace), colourDraft }))
     return true

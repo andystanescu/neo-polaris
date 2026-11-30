@@ -3,6 +3,7 @@ import type { ColourHistory, RampMethod, SemanticBindings } from './colours.ts'
 import type { FigmaReport } from './figma-import.ts'
 import type { Project } from './project.ts'
 import type { SemanticGroupNames } from './semantic-colour-groups.ts'
+import type { Documentation } from './documentation.ts'
 
 export type WorkspaceDraft = {
   name: string
@@ -10,10 +11,12 @@ export type WorkspaceDraft = {
   project: Project
   colourLocks?: readonly ColourToken[]
   colourRampMethods?: Readonly<Partial<Record<string, RampMethod>>>
+  excludedContrastPairs?: readonly string[]
   paletteNames?: Readonly<Partial<Record<string, string>>>
   semanticColourBindings?: SemanticBindings
   semanticGroupNames?: SemanticGroupNames
   colourHistory?: readonly ColourHistory[]
+  colourDocumentation?: Documentation
   figmaImports?: readonly FigmaReport[]
   onboardingCompleted?: true
   firstTimeSetupCompleted?: true

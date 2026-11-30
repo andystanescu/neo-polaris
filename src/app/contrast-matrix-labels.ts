@@ -1,0 +1,56 @@
+import { displayPalette } from '../domain/colours.ts'
+import type { ColourToken } from '../domain/foundations.ts'
+
+const labels: Partial<Record<ColourToken, string>> = {
+  'colour.text.primary': 'Main text',
+  'colour.text.secondary': 'Supporting text',
+  'colour.text.disabled': 'Disabled text',
+  'colour.text.on-brand': 'Text on orange',
+  'colour.text.on-danger': 'Text on red',
+  'colour.text.inverse': 'Text on dark',
+  'colour.text.brand': 'Brand text',
+  'colour.text.link': 'Links',
+  'colour.text.nav': 'Menu text',
+  'colour.text.nav-active': 'Active menu text',
+  'colour.text.success': 'Success text',
+  'colour.text.warning': 'Warning text',
+  'colour.text.danger': 'Error text',
+  'colour.text.info': 'Info text',
+  'colour.text.brand-pressed': 'Pressed brand text',
+  'colour.icon.default': 'Main icons',
+  'colour.icon.secondary': 'Supporting icons',
+  'colour.icon.brand': 'Brand icons',
+  'colour.icon.on-brand': 'Icons on orange',
+  'colour.icon.nav': 'Menu icons',
+  'colour.icon.nav-active': 'Active menu icon',
+  'colour.icon.success': 'Success icons',
+  'colour.icon.warning': 'Warning icons',
+  'colour.icon.danger': 'Error icons',
+  'colour.icon.info': 'Info icons',
+  'colour.icon.disabled': 'Disabled icons',
+  'colour.icon.on-danger': 'Icons on red',
+  'colour.border.default': 'Dividers',
+  'colour.border.subtle': 'Faint dividers',
+  'colour.border.control': 'Input edges',
+  'colour.border.strong': 'Strong edges',
+  'colour.border.focus': 'Focus ring',
+  'colour.border.brand': 'Selected edges',
+  'colour.border.danger': 'Error edges',
+  'colour.border.nav': 'Menu dividers',
+  'colour.bg.canvas': 'Page',
+  'colour.bg.surface': 'Cards',
+  'colour.bg.surface-raised': 'Raised cards',
+  'colour.bg.subtle': 'Panels',
+  'colour.bg.neutral-subtle': 'Neutral tint',
+  'colour.bg.pressed': 'Pressed',
+  'colour.bg.brand-subtle': 'Brand tint',
+  'colour.bg.brand': 'Orange',
+  'colour.bg.danger': 'Red',
+  'colour.bg.inverse': 'Dark',
+  'colour.bg.nav': 'Menu',
+}
+
+export function matrixTokenLabel(token: ColourToken) {
+  const path = token.replaceAll('/', '.')
+  return labels[path as ColourToken] ?? displayPalette(path.split('.').slice(2).join('.') || path.slice('colour.'.length))
+}

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SaveWorkspace } from './preview-session.ts'
+import { colourDocIssues, coloursLibraryDoc, PublishedColoursDocs } from './colours-docs.tsx'
 import type { ReactNode } from 'react'
 import { TextInput } from './form-fields.tsx'
 import { FloatingNavigation, PolarisIsland } from './floating-navigation.tsx'
@@ -290,8 +291,8 @@ const workspaceAreas = [
 ]
 
 function workspaceLocation() {
-  const [id, item, view] = window.location.hash.slice(1).split('/')
-  return { area: workspaceAreas.find(area => area.id === id) ?? homeArea, item, view }
+  const [id, item, view, section] = window.location.hash.slice(1).split('?')[0]?.split('/') ?? []
+  return { area: workspaceAreas.find(area => area.id === id) ?? homeArea, item, view, section }
 }
 
 const componentViews = [
@@ -323,8 +324,11 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const importDialog = useRef<HTMLDialogElement>(null)
   const [location, setLocation] = useState(workspaceLocation)
   const setupItem = location.item === 'setup' ? setupItems.find(step => step.area === location.area.id && step.id === location.view) : undefined
-  const { area, item, view } = workspace || setupItem ? location : { area: homeArea, item: undefined, view: undefined }
+  const { area, item, view, section } = workspace || setupItem ? location
+    : { area: homeArea, item: undefined, view: undefined, section: undefined }
+  const libraryDocument = area.id === 'library' && item === 'colours-doc'
   const isHome = area.id === 'home' && !setupItem
+  const docIssues = useMemo(() => isHome && workspace ? colourDocIssues(workspace) : [], [isHome, workspace])
   const scan = useWorkspaceScan(isHome ? workspace?.project : undefined, isHome ? workspace?.semanticColourBindings : undefined)
   const [healthArea, setHealthArea] = useState<string>()
   const findings = scan.result?.findings.filter(finding => !healthArea || finding.area === healthArea)
@@ -358,7 +362,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   }
   const entities = Object.values(project.entities).filter(entity => entity !== undefined)
   const visibleEntities = entities.filter(entity => area.id === 'library' || area.id === entityAreas[entity.kind])
-  const selectedEntity = !setupItem && visibleEntities.find(entity => encodeURIComponent(entity.id) === item)
+  const selectedEntity = !setupItem && !libraryDocument && visibleEntities.find(entity => encodeURIComponent(entity.id) === item)
   const version = selectedEntity && currentVersion(project, selectedEntity)
   const category = area.id === 'foundations' && item && !setupItem ? categories.find(key => key === item)
     ?? categories.find(key => Object.keys(project.foundations[key] ?? {}).some(token => encodeURIComponent(token) === item)) : undefined
@@ -367,6 +371,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   useEffect(() => {
     const previous = previousRoute.current
     previousRoute.current = location
+    if (previous.area === area && previous.item === item && (libraryDocument || (view === 'docs' && previous.view === 'docs'))) return
     if (item) {
       if (!content.current?.querySelector('[data-search-target="' + CSS.escape(area.id === 'foundations' ? view ?? item : item) + '"]')) title.current?.focus()
     } else if (previous.item) {
@@ -375,7 +380,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       const destination = card ?? title.current
       destination?.focus()
     }
-  }, [location, area.id, item, view])
+  }, [location, area, item, view, libraryDocument])
   const selectedView = view ?? (selectedEntity ? rememberedComponentView(selectedEntity.id) : null)
   const activeView = componentViews.find(tab => tab.id === selectedView)?.id ?? 'overview'
   useEffect(() => {
@@ -399,7 +404,10 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         : 'This browser could not save the workspace. It remains available in this tab.'}</p>}
       {setupItem ? <PageHeader title={setupItem.title} id="workspace-home" titleRef={title} ancestors={[{ label: 'Home', href: '#home' }]} />
         : coloursPage ? <ColoursPage workspace={workspace} view={view ?? (item !== 'colours' ? item : undefined)}
-          titleRef={title} onSave={onSaveWorkspace} persistDraft={!replayOnboarding} />
+          docSection={section} titleRef={title} onSave={onSaveWorkspace} persistDraft={!replayOnboarding} />
+        : libraryDocument ? <PageHeader title="Colours documentation" id="workspace-home" titleRef={title}
+          description="Read the Colours documentation for the current published version."
+          ancestors={[{ label: 'Library', href: '#library' }]} />
         : category ? <PageHeader title={categoryNames[category]} id="workspace-home" titleRef={title}
           ancestors={[{ label: 'Foundations', href: '#foundations' }]} />
         : selectedEntity ? <PageHeader title={selectedEntity.name} id="workspace-home" titleRef={title}
@@ -442,6 +450,11 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         </li>)}</ul>}
         {showContrast && <BackgroundContrastSummary summary={backgroundContrast} />}
       </section>}
+      {isHome && docIssues.length > 0 && (!healthArea || healthArea === 'colours') && <section className="onboarding-panel">
+        <h2>Documentation needs attention</h2>
+        <ul>{docIssues.map(issue => <li key={issue.id}><a href={issue.href}>{issue.title}</a>
+          {' · '}{issue.status === 'missing' ? 'Required section missing' : 'Needs review'}</li>)}</ul>
+      </section>}
       {isHome && workspace?.figmaImports?.length ? <section className="onboarding-panel" aria-labelledby="figma-imports-heading">
         <h2 id="figma-imports-heading">Figma imports</h2>
         {workspace.figmaImports.map((report, index) => <FigmaImportReport key={index} report={report} />)}
@@ -472,7 +485,11 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
           </div>)}
         </dl></div>}
       </> : <p>No version details yet.</p>}</section>)}
-      {!setupItem && !selectedEntity && ['components','patterns','layouts','library'].includes(area.id) && (visibleEntities.length
+      {libraryDocument && workspace && <PublishedColoursDocs workspace={workspace} section={view} />}
+      {area.id === 'library' && !item && workspace && <section className="onboarding-panel">
+        <h2>Foundation documentation</h2><p><a href={coloursLibraryDoc}>Colours documentation</a></p>
+      </section>}
+      {!setupItem && !selectedEntity && !libraryDocument && ['components','patterns','layouts','library'].includes(area.id) && (visibleEntities.length
         ? <ul className="catalogue-grid" aria-label={area.label}>{visibleEntities.map(entity =>
           <EntityCard key={entity.id} project={project} entity={entity} />)}</ul>
         : <p>This workspace has no {area.id === 'library' ? 'library items' : area.id} yet.</p>)}

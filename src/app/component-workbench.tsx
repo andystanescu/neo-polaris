@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { resolveSemanticColours } from '../domain/colours.ts'
+import { componentContrastPairs } from '../domain/contrast-matrix.ts'
 import { resolveComposition, listRegionOptions } from '../domain/composition.ts'
 import { listPropertyTokenOptions, type Entity, type Project, type Version, type Reference } from '../domain/project.ts'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
@@ -9,6 +10,8 @@ import { CompositionPreview } from './catalogue.tsx'
 import { SelectInput, TextArea, TextInput } from './form-fields.tsx'
 import { VersionPicker } from './version-picker.tsx'
 import { Switch } from './switch.tsx'
+import { ComplianceRow } from './compliance-row.tsx'
+import { tokenPath } from './token-mapping-row.tsx'
 
 export function ComponentWorkbench({ workspace, entity, initial, onSave }: {
   workspace: WorkspaceDraft; entity: Entity; initial: Version; onSave: SaveWorkspace
@@ -32,6 +35,8 @@ function VersionEditor({ workspace, version, onSave }: { workspace: WorkspaceDra
   const dirty = JSON.stringify(draft) !== JSON.stringify(version)
   const project: Project = { ...workspace.project, versions: { ...workspace.project.versions, [draft.id]: draft } }
   const owner = { entityId: draft.entityId, versionId: draft.id, kind: draft.kind }
+  const disallowed = draft.kind === 'component' ? componentContrastPairs(draft)
+    .filter(pair => workspace.excludedContrastPairs?.includes(pair.key)) : []
   let preview
   let error
   try {
@@ -63,6 +68,10 @@ function VersionEditor({ workspace, version, onSave }: { workspace: WorkspaceDra
     <div className="reuse-grid">
       <div className="reuse-editor">
         <h3>Properties</h3>
+        {disallowed.length > 0 && <ul className="semantic-compliance-list" role="status">
+          {disallowed.map(({ key, foreground, background }) => <ComplianceRow key={key} result="warning"
+            check={`${tokenPath(foreground)} on ${tokenPath(background)} is marked as not allowed in Contrast Matrix.`} />)}
+        </ul>}
         {Object.entries(draft.properties).map(([name, property]) => {
           if (property.kind === 'text') return <TextInput key={name} label={name} value={property.value} error={undefined}
             onChange={event => change(name, { kind: 'text', value: event.currentTarget.value })} />
