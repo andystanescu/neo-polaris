@@ -1,13 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react'
 import { splitColours, type Colours, type SemanticBindings } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import type { Project } from '../domain/project.ts'
 import { mappedShade, semanticPrefix, tokenCount, type semanticColourGroups } from '../domain/semantic-colour-groups.ts'
 import { TextInput } from './form-fields.tsx'
+import { IconButton } from './icon-button.tsx'
 import { PalettePanelAction } from './palette-panel.tsx'
 import { SemanticGroupsPanel } from './semantic-groups-panel.tsx'
 import { SemanticTokenDetails } from './semantic-token-details.tsx'
-import { TokenMappingRow } from './token-mapping-row.tsx'
+import { TokenMappingRow, tokenPath } from './token-mapping-row.tsx'
 import './semantic-tokens.css'
 
 const tokenSheetQuery = '(width < 1024px)'
@@ -33,11 +34,12 @@ function navigateRows(event: KeyboardEvent<HTMLDivElement>) {
   rows[next]?.focus()
 }
 
-export function SemanticColourEditor({ colours, bindings, saved, savedBindings, data, paletteNames, project, target, onAddGroup, onChange }: {
+export function SemanticColourEditor({ colours, bindings, saved, savedBindings, data, paletteNames, project, target, onAddGroup, onChange, onDelete }: {
   colours: Colours; bindings: SemanticBindings; saved: Colours; savedBindings: SemanticBindings
   data: ReturnType<typeof semanticColourGroups>; paletteNames: Readonly<Partial<Record<string, string>>>
   project: Project; target: string | undefined
   onAddGroup: (prefix: string, name: string) => void; onChange: (colours: Colours, bindings: SemanticBindings) => void
+  onDelete: (tokens: readonly ColourToken[], prefix?: string) => void
 }) {
   const { primitiveColours, palettes } = data
   const [adding, setAdding] = useState(false)
@@ -47,9 +49,13 @@ export function SemanticColourEditor({ colours, bindings, saved, savedBindings, 
   const [selectedToken, setSelectedToken] = useState(targetToken)
   const [focusedToken, setFocusedToken] = useState(targetToken)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [deletion, setDeletion] = useState<{ name: string; tokens: readonly ColourToken[]; prefix?: string }>()
   const compactEditor = useSyncExternalStore(subscribeToTokenSheet, isTokenSheet)
   const dialog = useRef<HTMLDialogElement>(null)
+  const deleteDialog = useRef<HTMLDialogElement>(null)
+  const deleteId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
+  const listHeading = useRef<HTMLHeadingElement>(null)
   const focusEditor = useRef(false)
   const group = data.groups.find(group => `group:${group.prefix}` === selection)
     ?? data.groups.find(group => group.prefix === 'text') ?? data.groups[0]
@@ -65,6 +71,11 @@ export function SemanticColourEditor({ colours, bindings, saved, savedBindings, 
   const lightShade = template?.light && primitiveColours.has(template.light) ? template.light
     : [...primitiveColours.keys()].find(id => id.endsWith('.500')) ?? primitiveColours.keys().next().value
   const darkShade = template?.dark && primitiveColours.has(template.dark) ? template.dark : lightShade
+  const deletingGroup = deletion?.prefix !== undefined
+  const usedCount = deletion?.tokens.filter(id => {
+    const use = data.reviews.get(id)
+    return use?.components?.size || use?.patterns?.size || use?.layouts?.size
+  }).length ?? 0
 
   useEffect(() => {
     if (compactEditor && sheetOpen && dialog.current && !dialog.current.open) dialog.current.showModal()
@@ -76,6 +87,10 @@ export function SemanticColourEditor({ colours, bindings, saved, savedBindings, 
     focusEditor.current = false
     heading.current?.focus()
   }, [token])
+
+  useLayoutEffect(() => {
+    if (deletion && !deleteDialog.current?.open) deleteDialog.current?.showModal()
+  }, [deletion])
 
   function select(id: string) {
     setSelection(id)
@@ -115,11 +130,28 @@ export function SemanticColourEditor({ colours, bindings, saved, savedBindings, 
     openToken(id, true)
   }
 
+  function confirmDelete() {
+    if (!deletion) return
+    deleteDialog.current?.close()
+    dialog.current?.close()
+    setSheetOpen(false)
+    if (deletingGroup) select('')
+    else {
+      const index = tokens.indexOf(deletion.tokens[0]!)
+      const next = tokens[index + 1] ?? tokens[index - 1]
+      setSelectedToken(next)
+      setFocusedToken(next)
+    }
+    onDelete(deletion.tokens, deletion.prefix)
+    listHeading.current?.focus()
+  }
+
   const first = group?.tokens[0]
   const details = token && review && <SemanticTokenDetails key={token} token={token} colours={colours} bindings={bindings}
     saved={saved} savedBindings={savedBindings} modes={data} palettes={palettes} paletteNames={paletteNames}
     backgrounds={data.backgrounds} fallback={first ? bindings[first] : undefined}
-    review={review} project={project} headingRef={heading} onChange={onChange}
+    review={review} project={project} headingRef={heading} onChange={onChange} deleteDialogId={deleteId}
+    onDelete={() => setDeletion({ name: tokenPath(token), tokens: [token] })}
     {...(compactEditor ? { onClose: () => dialog.current?.close() } : {})} />
 
   return <div className="colours-layout semantic-colours-layout">
@@ -130,15 +162,21 @@ export function SemanticColourEditor({ colours, bindings, saved, savedBindings, 
     <section className="onboarding-panel semantic-tokens-panel" aria-labelledby="semantic-tokens-heading">
       <header className="semantic-tokens-header">
         <div>
-          <h2 id="semantic-tokens-heading">{title}</h2>
+          <h2 id="semantic-tokens-heading" ref={listHeading} tabIndex={-1}>{title}</h2>
           {!isView && group?.prefix && <p className="semantic-groups-help">
             {group.prefix}/ · {tokenCount(tokens.length)}{checksContrast && ' · checked on bg/surface unless noted'}
           </p>}
         </div>
-        {!isView && <PalettePanelAction label="Add token" expanded={adding} disabled={!lightShade} onClick={() => {
-          setAdding(!adding)
-          setError('')
-        }} />}
+        {!isView && <div className="semantic-token-actions">
+          <PalettePanelAction label="Add token" expanded={adding} disabled={!lightShade} onClick={() => {
+            setAdding(!adding)
+            setError('')
+          }} />
+          {group && <IconButton label="Delete group" variant="destructive" aria-haspopup="dialog" aria-controls={deleteId}
+            onClick={() => setDeletion({ name: group.name, tokens: group.tokens, prefix: group.prefix })}>
+            <span className="palette-action-icon palette-delete-icon" aria-hidden="true" />
+          </IconButton>}
+        </div>}
       </header>
       {!isView && !lightShade && <p className="shade-note">Add a primitive palette before creating a semantic token.</p>}
       {adding && lightShade && <form className="palette-form" onSubmit={addToken}>
@@ -177,5 +215,21 @@ export function SemanticColourEditor({ colours, bindings, saved, savedBindings, 
           <p className="shade-note">Tokens in this view can be opened to edit their light and dark mappings.</p>
         </>}
       </section>}
+    <dialog className="palette-delete-dialog" ref={deleteDialog} id={deleteId}
+      aria-labelledby={deleteId + '-title'} aria-describedby={deleteId + '-description'} onClose={() => setDeletion(undefined)}>
+      <h2 id={deleteId + '-title'}>Delete {deletion?.name}?</h2>
+      <div id={deleteId + '-description'}>
+        <p>{deletingGroup ? deletion?.tokens.length ? `This removes the group and its ${tokenCount(deletion.tokens.length)} from the draft.`
+          : 'This removes the empty group from the draft.' : 'This removes the token and its Light and Dark mappings from the draft.'}</p>
+        {usedCount > 0 && <p>{tokenCount(usedCount)} in this selection {usedCount === 1 ? 'is' : 'are'} used by components, patterns or layouts.
+          Reassign those references to avoid missing values after saving.</p>}
+      </div>
+      <div className="palette-delete-actions">
+        <button className="onboarding-button" type="button" autoFocus onClick={() => deleteDialog.current?.close()}>Cancel</button>
+        <button className="onboarding-button palette-confirm-delete" type="button" onClick={confirmDelete}>
+          {deletingGroup ? 'Delete group' : 'Delete token'}
+        </button>
+      </div>
+    </dialog>
   </div>
 }

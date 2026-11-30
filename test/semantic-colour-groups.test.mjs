@@ -1,12 +1,34 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { paletteTokens, splitColours } from '../src/domain/colours.ts'
-import { semanticColourGroups, semanticPrimitiveUsage, summariseBackgroundContrast } from '../src/domain/semantic-colour-groups.ts'
+import { removeSemanticColours, semanticColourGroups, semanticPrimitiveUsage, summariseBackgroundContrast } from '../src/domain/semantic-colour-groups.ts'
 import { healthStatus, scanWorkspace } from '../src/domain/health.ts'
 import { phaseOneEntries, phaseOneProject } from '../src/fixtures/phase-one.ts'
 
 const swatches = { 'colour.neutral.50': '#FFFFFF', 'colour.neutral.100': '#EEEEEE', 'colour.neutral.900': '#000000' }
 const shades = (light, dark = light) => ({ light: `colour.neutral.${light}`, dark: `colour.neutral.${dark}` })
+
+test('removes a semantic token or group and clears only its related contrast settings', () => {
+  const background = 'colour.bg.surface', raised = 'colour.bg.raised', text = 'colour.text.primary'
+  const removedPair = JSON.stringify([text, background]), retainedPair = JSON.stringify([text, raised])
+  const initial = {
+    colours: { ...swatches, [background]: '#FFFFFF', [raised]: '#EEEEEE', [text]: '#000000' },
+    bindings: { [background]: shades(50), [raised]: shades(100), [text]: { ...shades(900), background } },
+    groups: { bg: 'Custom backgrounds', text: 'Text' },
+    excludedPairs: [removedPair, retainedPair],
+  }
+  const single = removeSemanticColours(initial, [background])
+  assert.equal(single.colours[background], undefined)
+  assert.equal(single.bindings[background], undefined)
+  assert.deepEqual(single.bindings[text], shades(900))
+  assert.deepEqual(single.excludedPairs, [retainedPair])
+  assert.deepEqual(single.groups, initial.groups)
+  const group = removeSemanticColours(initial, [background, raised], 'bg')
+  assert.deepEqual(group.colours, { ...swatches, [text]: '#000000' })
+  assert.deepEqual(group.groups, { text: 'Text' })
+  assert.deepEqual(group.excludedPairs, [])
+  assert.equal(initial.bindings[text].background, background)
+})
 
 test('palette usage lists each semantic token once and keeps only mappings to the requested shades', () => {
   const bindings = {

@@ -1,10 +1,10 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { contrastRatio, displayPalette, shadeSteps, type Palette, type Shade } from '../domain/colours.ts'
+import { contrastRatio, displayPalette, paletteShadeSteps, primitiveShadeSteps, type Palette, type Shade } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import { tokenPath } from './token-mapping-row.tsx'
 import './shade-picker.css'
 
-const nearestToBase = [...shadeSteps].sort((a, b) => Math.abs(a - 500) - Math.abs(b - 500))
+const nearestToBase = [...primitiveShadeSteps].sort((a, b) => Math.abs(a - 500) - Math.abs(b - 500))
 
 type ShadePickerProps = {
   label: string
@@ -33,7 +33,7 @@ export function ShadePicker({ label, title, fieldValue, fieldColour, palettes, n
   const [activePalette, setActivePalette] = useState<string>()
   const [focused, setFocused] = useState<Shade>()
   const palette = palettes.find(item => item.id === activePalette) ?? palettes[0]
-  const rows = palette ? shadeSteps.map(shade => {
+  const rows = palette ? paletteShadeSteps(palette).map(shade => {
     const token = `colour.${palette.id}.${shade}` as const
     const colour = palette.shades[shade]
     const ratio = colour && pair?.colour ? contrastRatio(colour, pair.colour) : undefined
@@ -43,7 +43,7 @@ export function ShadePicker({ label, title, fieldValue, fieldColour, palettes, n
   const focusable = rows.filter(row => !row.disabled)
   const activeRow = focusable.find(row => row.shade === focused) ?? focusable.find(row => row.selected) ?? focusable[0]
   const currentPalette = palettes.find(item => current?.startsWith(`colour.${item.id}.`) &&
-    shadeSteps.some(shade => current === `colour.${item.id}.${shade}`))
+    paletteShadeSteps(item).some(shade => current === `colour.${item.id}.${shade}`))
   const selectedRatio = fieldColour && pair?.colour ? contrastRatio(fieldColour, pair.colour) : undefined
   const failing = selectedRatio !== undefined && pair && !pair.exempt && selectedRatio < pair.threshold
   const missingCurrent = Boolean(current && !fieldColour)
@@ -118,7 +118,7 @@ export function ShadePicker({ label, title, fieldValue, fieldColour, palettes, n
       onToggle={event => {
         const showing = event.currentTarget.matches(':popover-open')
         if (showing) {
-          setActivePalette(currentPalette?.id ?? palettes.find(item => shadeSteps.some(shade => fallback === `colour.${item.id}.${shade}`))?.id)
+          setActivePalette(currentPalette?.id ?? palettes.find(item => paletteShadeSteps(item).some(shade => fallback === `colour.${item.id}.${shade}`))?.id)
           setFocused(undefined)
         }
         setOpen(showing)

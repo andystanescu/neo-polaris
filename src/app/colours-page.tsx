@@ -1,10 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from 'react'
-import { displayPalette, normaliseHex, recordColourRevision, resolveSemanticColours, restoreColourRevision, generateRamp, isShadeLocked, paletteTokens, shadeSteps, splitColours,
+import { displayPalette, normaliseHex, recordColourRevision, resolveSemanticColours, restoreColourRevision, generateRamp, isShadeLocked, paletteShadeSteps, paletteTokens, primitiveShadeSteps, shadeSteps, splitColours,
   type ColourHistory, type ColourWorkingDraft, type Colours, type RampMethod, type Shade, type SemanticBindings } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import { PaletteContext } from './palette-context.tsx'
 import type { Project } from '../domain/project.ts'
-import { semanticColourEntries, semanticColourGroups, type BackgroundContrastCheck, type SemanticGroupNames } from '../domain/semantic-colour-groups.ts'
+import { removeSemanticColours, semanticColourEntries, semanticColourGroups, type BackgroundContrastCheck, type SemanticGroupNames } from '../domain/semantic-colour-groups.ts'
 import { ColourRamp } from './colour-ramp.tsx'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import { readColourDraft, writeColourDraft, type SaveWorkspace } from './preview-session.ts'
@@ -150,10 +150,10 @@ function PaletteEditor({ project, colours, saved, target, locks, methods, names,
 }) {
   const { palettes } = splitColours(colours)
   function initialShade(id: string | undefined): Shade {
-    return shadeSteps.find(shade => encodeURIComponent(`colour.${id}.${shade}`) === target) ?? 500
+    return primitiveShadeSteps.find(shade => encodeURIComponent(`colour.${id}.${shade}`) === target) ?? 500
   }
   const [selection, setSelection] = useState(() => {
-    const id = palettes.find(entry => shadeSteps.some(shade => encodeURIComponent(`colour.${entry.id}.${shade}`) === target))?.id ?? palettes[0]?.id
+    const id = palettes.find(entry => paletteShadeSteps(entry).some(shade => encodeURIComponent(`colour.${entry.id}.${shade}`) === target))?.id ?? palettes[0]?.id
     return { id, shade: initialShade(id) }
   })
   const [adding, setAdding] = useState(false)
@@ -229,7 +229,7 @@ function PaletteEditor({ project, colours, saved, target, locks, methods, names,
       onChange({ ...colours, [token]: hex }, nextLocks, methods)
     } else if (locked && palette.shades[500]) {
       nextLocks.delete(token)
-      onChange({ ...colours, [token]: generateRamp(palette.shades[500], method)[shade] }, nextLocks, methods)
+      onChange(shade === 0 ? colours : { ...colours, [token]: generateRamp(palette.shades[500], method)[shade] }, nextLocks, methods)
     }
   }
 
@@ -246,7 +246,7 @@ function PaletteEditor({ project, colours, saved, target, locks, methods, names,
           {palettes.map(entry => <PaletteListItem key={entry.id} palette={entry} name={paletteName(entry.id, names)}
             selected={palette?.id === entry.id} focused={palette?.id === entry.id}
             edited={paletteName(entry.id, names) !== paletteName(entry.id, savedNames) ||
-              shadeSteps.some(shade => entry.shades[shade] !== saved[`colour.${entry.id}.${shade}`])}
+              primitiveShadeSteps.some(shade => entry.shades[shade] !== saved[`colour.${entry.id}.${shade}`])}
             onSelect={() => selectPalette(entry.id)}
             itemRef={element => { if (element) items.current.set(entry.id, element); else items.current.delete(entry.id) }} />)}
         </PaletteList> : <p>No primitive palettes yet.</p>}
@@ -395,6 +395,11 @@ export function ColoursPage({ workspace, view, docSection, titleRef, onSave, per
     updateDraft({ colours: nextColours, locks: nextLocks, bindings: nextBindings, methods: nextMethods, names: nextNames, groups })
   }
 
+  function deleteSemanticTokens(tokens: readonly ColourToken[], prefix?: string) {
+    if (tokens.some(token => encodeURIComponent(token) === view)) window.location.hash = route + '/semantic'
+    updateDraft({ ...removeSemanticColours({ colours, bindings, groups, excludedPairs }, tokens, prefix), locks, methods, names })
+  }
+
   function downloadColours() {
     if (!published) return
     try {
@@ -502,7 +507,7 @@ export function ColoursPage({ workspace, view, docSection, titleRef, onSave, per
         onChange={(colours, locks, methods) => updateDraft({ colours, locks, bindings, methods, names, groups })} />}
       {active === 'semantic' && semanticData && <SemanticColourEditor key={view} colours={colours} bindings={bindings}
         saved={saved} savedBindings={savedBindings} data={semanticData} paletteNames={names}
-        project={workspace.project} target={view}
+        project={workspace.project} target={view} onDelete={deleteSemanticTokens}
         onAddGroup={(prefix, name) => updateDraft({ colours, locks, bindings, methods, names, groups: { ...groups, [prefix]: name } })}
         onChange={(colours, bindings) => updateDraft({ colours, locks, bindings, methods, names, groups })} />}
       {active === 'contrast' && semanticData && <ContrastMatrix project={workspace.project} data={semanticData} bindings={bindings}

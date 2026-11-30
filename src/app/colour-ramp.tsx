@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { isShadeLocked, shadeSteps, type Palette, type RampMethod, type Shade } from '../domain/colours.ts'
+import { isShadeLocked, paletteShadeSteps, type Palette, type RampMethod, type Shade } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import { ColourSwatch } from './colour-swatch.tsx'
 import { ShadeRow } from './shade-row.tsx'
@@ -11,18 +11,20 @@ export function ColourRamp({ palette, locks, shade, method, onSelect, onEdit, on
   const token = (shade: Shade): ColourToken => `colour.${palette.id}.${shade}`
   const buttons = useRef(new Map<Shade, HTMLButtonElement>())
   const base = palette.shades[500]
+  const shadeSteps = paletteShadeSteps(palette)
   function locked(step: Shade) {
     return isShadeLocked(palette, step, locks)
   }
   const lockCount = shadeSteps.filter(locked).length
   const present = shadeSteps.filter(step => palette.shades[step]).length
-  const generated = present - lockCount - Number(Boolean(base))
+  const imported = palette.shades[0] !== undefined && !locked(0)
+  const generated = present - lockCount - Number(Boolean(base)) - Number(imported)
   const summary = [base ? 'Base' : 'No base', lockCount ? lockCount + ' locked' : '',
-    generated ? generated + ' generated' : '', present < shadeSteps.length ? (shadeSteps.length - present) + ' missing' : '']
+    imported ? '1 extra shade' : '', generated ? generated + ' generated' : '', present < shadeSteps.length ? (shadeSteps.length - present) + ' missing' : '']
     .filter(Boolean).join(' · ')
   return <>
     <div className="palette-ramp-heading"><h3 id="palette-swatches-heading">Generated ramp</h3><p>{summary}</p></div>
-    <div className="palette-swatches" role="listbox" aria-labelledby="palette-swatches-heading"
+    <div className="palette-swatches" data-extra-shade={palette.shades[0] !== undefined} role="listbox" aria-labelledby="palette-swatches-heading"
       onKeyDown={event => {
         const index = shadeSteps.indexOf(shade)
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? shadeSteps.length - 1

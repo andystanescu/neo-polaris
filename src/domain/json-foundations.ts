@@ -18,7 +18,14 @@ function finite(value: unknown): value is number {
 
 function colourValue(value: unknown) {
   const hex = isRecord(value) ? value.hex : value
-  if (typeof hex === 'string' && /^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i.test(hex)) return hex
+  if (typeof hex === 'string' && /^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i.test(hex)) {
+    const alpha = isRecord(value) ? value.alpha : undefined
+    if (alpha === undefined || hex.length === 5 || hex.length === 9) return hex
+    if (!finite(alpha) || alpha < 0 || alpha > 1) return
+    if (alpha === 1) return hex
+    const rgb = hex.length === 4 ? [...hex.slice(1)].map(digit => digit.repeat(2)).join('') : hex.slice(1)
+    return '#' + rgb + Math.round(alpha * 255).toString(16).padStart(2, '0')
+  }
   const rgb = typeof value === 'string' && /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(value)
   const components: unknown = rgb ? rgb.slice(1, 4).map(part => Number(part) / 255)
     : isRecord(value) && value.colorSpace === 'srgb' ? value.components
@@ -177,7 +184,13 @@ function interpret(name: string, type: string, value: unknown): [Category, strin
   }
 }
 
-type SourceToken = { type: unknown; value: unknown }
+type SourceToken = { type: unknown; value: unknown; figmaAlias?: string }
+
+function figmaAlias(extensions: unknown) {
+  const alias = isRecord(extensions) ? extensions['com.figma.aliasData'] : undefined
+  const name = isRecord(alias) ? alias.targetVariableName : undefined
+  return typeof name === 'string' ? name.trim() : undefined
+}
 
 export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<ColourToken, string>) {
   if (!isRecord(json)) throw new Error('Choose a JSON file containing design tokens.')
@@ -192,7 +205,8 @@ export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<Col
     const legacyValue = Object.hasOwn(node, 'value') &&
       !(isRecord(node.value) && (Object.hasOwn(node.value, '$value') || Object.hasOwn(node.value, 'value')))
     if (name && (Object.hasOwn(node, '$value') || legacyValue)) {
-      tokens.set(name, { type, value: Object.hasOwn(node, '$value') ? node.$value : node.value })
+      const alias = figmaAlias(node.$extensions)
+      tokens.set(name, { type, value: Object.hasOwn(node, '$value') ? node.$value : node.value, ...(alias && { figmaAlias: alias }) })
       continue
     }
     const rawFontFamily = typeof node.fontFamily === 'string' || Array.isArray(node.fontFamily)
@@ -258,7 +272,8 @@ export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<Col
       if (entry) {
         const [category, id, value] = entry
         Object.defineProperty(foundations[category], id, { value, enumerable: true, writable: true, configurable: true })
-        if (category === 'colours' && reference) colourReferences[id as ColourToken] = reference
+        const target = token.figmaAlias ? colourId(token.figmaAlias) : reference
+        if (category === 'colours' && target) colourReferences[id as ColourToken] = target
       } else unsupported.push({ token: name, reason: `Polaris could not map the ${type || 'untyped'} value to a foundation category.` })
     } catch (error) {
       unsupported.push({ token: name, reason: error instanceof Error ? error.message : 'Could not read this value.' })

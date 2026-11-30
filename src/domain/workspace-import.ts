@@ -3,7 +3,7 @@ import type { Category } from './catalogue.ts'
 import type { ColourToken, Foundations, FoundationValue } from './foundations.ts'
 import { lockedShadeTokens, type Colours, type ColourWorkingDraft, type SemanticBindings } from './colours.ts'
 import type { WorkspaceDraft } from './first-time-setup.ts'
-import { comparableColour, matchImportedColourBindings, primitiveColours, type ColourSource } from './colour-import-mapping.ts'
+import { comparableColour, matchImportedColourBindings, primitiveColours, type ColourSource, type UnmappedColourAlias } from './colour-import-mapping.ts'
 import type { Project } from './project.ts'
 import { emptyFoundationGroups, parseJsonFoundations, type JsonTokenFinding } from './json-foundations.ts'
 
@@ -138,12 +138,18 @@ export function reconcileJsonTokenFiles(files: ReviewedJsonFile[], existing: Fou
   return { foundations, colourModes, colourSources, conflicts, lockedShades, skipped: unsupported.length, unsupported }
 }
 
-export function mergeImportedColourBindings(review: JsonImportReview, selected: ReadonlySet<string>,
-  bindings: SemanticBindings = {}, existing: Colours = {}, finalColours: Colours = existing): SemanticBindings {
+export function reviewImportedColourMappings(review: JsonImportReview, selected: ReadonlySet<string>,
+  bindings: SemanticBindings = {}, existing: Colours = {}, finalColours: Colours = existing) {
   const importedPrimitives = primitiveColours(review.foundations.colours)
   const sources = Object.fromEntries(Object.entries(review.colourSources).filter(([token]) =>
     selected.has(token) && (!importedPrimitives.has(token as ColourToken) || bindings[token as ColourToken])))
-  return matchImportedColourBindings(sources, bindings, existing, finalColours)
+  const unmapped: UnmappedColourAlias[] = []
+  return { bindings: matchImportedColourBindings(sources, bindings, existing, finalColours, unmapped), unmapped }
+}
+
+export function mergeImportedColourBindings(review: JsonImportReview, selected: ReadonlySet<string>,
+  bindings: SemanticBindings = {}, existing: Colours = {}, finalColours: Colours = existing): SemanticBindings {
+  return reviewImportedColourMappings(review, selected, bindings, existing, finalColours).bindings
 }
 
 export function rebaseColourDraftAfterImport(before: WorkspaceDraft, after: WorkspaceDraft, draft: ColourWorkingDraft | undefined) {

@@ -19,6 +19,10 @@
   --compliance-icon: url('./assets/icon-check-circle.svg');
   --compliance-result-colour: var(--onboarding-success, #166534);
 }
+.compliance-row[data-result='info'] {
+  --compliance-icon: url('./assets/icon-info.svg');
+  --compliance-result-colour: var(--polaris-color-text-secondary);
+}
 .compliance-row[data-result='pending'] { --compliance-icon: url('./assets/icon-clock.svg'); }
 .compliance-row[data-result='pending'], .compliance-row[data-result='warning'] { --compliance-result-colour: var(--compliance-warning, #92570a); }
 .compliance-row:is([data-result='fail'], [data-result='warning']) { --compliance-icon: url('./assets/icon-alert-triangle.svg'); }

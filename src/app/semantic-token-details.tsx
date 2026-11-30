@@ -1,9 +1,10 @@
 import type { Ref } from 'react'
-import { shadeSteps, type Colours, type Palette, type SemanticBindings } from '../domain/colours.ts'
+import { paletteShadeSteps, type Colours, type Palette, type SemanticBindings } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import type { Project } from '../domain/project.ts'
 import { mappedShade, type SemanticTokenReview } from '../domain/semantic-colour-groups.ts'
 import { ComplianceRow } from './compliance-row.tsx'
+import { IconButton } from './icon-button.tsx'
 import { SelectInput } from './form-fields.tsx'
 import { ShadePicker } from './shade-picker.tsx'
 import { tokenPath } from './token-mapping-row.tsx'
@@ -11,19 +12,20 @@ import { tokenPath } from './token-mapping-row.tsx'
 type Mode = 'light' | 'dark'
 
 export function SemanticTokenDetails({ token, colours, bindings, saved, savedBindings, modes, palettes, paletteNames, fallback,
-  backgrounds, review, project, headingRef, onChange, onClose }: {
+  backgrounds, review, project, headingRef, onChange, onClose, onDelete, deleteDialogId }: {
   token: ColourToken; colours: Colours; bindings: SemanticBindings; saved: Colours; savedBindings: SemanticBindings
   modes: { light: Colours; dark: Colours }; palettes: readonly Palette[]; paletteNames: Readonly<Partial<Record<string, string>>>
   fallback: SemanticBindings[ColourToken]; backgrounds: readonly ColourToken[]; review: SemanticTokenReview
   project: Project; headingRef: Ref<HTMLHeadingElement>
   onChange: (colours: Colours, bindings: SemanticBindings) => void; onClose?: () => void
+  onDelete: () => void; deleteDialogId: string
 }) {
   const mapping = bindings[token]
   const background = review.background
   const backgroundName = background && tokenPath(background)
   const lightShade = mappedShade(mapping, 'light')
   const darkShade = mappedShade(mapping, 'dark')
-  const paletteId = (shade: ColourToken | undefined) => palettes.find(palette => shadeSteps.some(step =>
+  const paletteId = (shade: ColourToken | undefined) => palettes.find(palette => paletteShadeSteps(palette).some(step =>
     shade === 'colour.' + palette.id + '.' + step && palette.shades[step]))?.id
   const lightPalette = paletteId(lightShade), darkPalette = paletteId(darkShade)
   const sharedPalette = lightPalette && lightPalette === darkPalette ? lightPalette : undefined
@@ -42,7 +44,12 @@ export function SemanticTokenDetails({ token, colours, bindings, saved, savedBin
   return <>
     <header className="semantic-token-header">
       <h2 id="semantic-token-editor-heading" ref={headingRef} tabIndex={-1}>{tokenPath(token)}</h2>
-      {onClose && <button className="onboarding-button" type="button" onClick={onClose}>Close</button>}
+      <div className="semantic-token-actions">
+        <IconButton label="Delete token" variant="destructive" aria-haspopup="dialog" aria-controls={deleteDialogId} onClick={onDelete}>
+          <span className="palette-action-icon palette-delete-icon" aria-hidden="true" />
+        </IconButton>
+        {onClose && <button className="onboarding-button" type="button" onClick={onClose}>Close</button>}
+      </div>
     </header>
     {review.threshold > 0 && <SelectInput className="semantic-background-select" label="Checked on" value={mapping?.background ?? ''} onChange={event => {
       const chosen = backgrounds.find(id => id === event.currentTarget.value)
@@ -90,7 +97,7 @@ export function SemanticTokenDetails({ token, colours, bindings, saved, savedBin
           check={'On ' + tokenPath(alternate)} result={ratio === undefined ? 'pending' : ratio >= review.threshold ? 'pass' : 'warning'}
           value={ratio === undefined ? '—' : `${ratio.toFixed(2)}:1`} />)}
         {lightPalette && darkPalette && (sharedPalette ? <ComplianceRow size="compact" check="Same hue in both modes" result="pass" value={sharedPalette} />
-          : <ComplianceRow size="compact" check="Different palettes in light and dark" result="warning" />)}
+          : <ComplianceRow size="compact" check="Different palettes in light and dark" result="info" />)}
       </ul>
     </div>}
     <div className="semantic-token-usage">

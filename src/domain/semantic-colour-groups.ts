@@ -1,8 +1,33 @@
-import { contrastRatio, displayPalette, shadeSteps, splitColours, type Colours, type Palette, type SemanticBindings } from './colours.ts'
+import { contrastRatio, displayPalette, paletteShadeSteps, splitColours, type Colours, type Palette, type SemanticBindings } from './colours.ts'
 import type { ColourToken } from './foundations.ts'
 import type { Kind, Project } from './project.ts'
 
 export type SemanticGroupNames = Readonly<Partial<Record<string, string>>>
+
+export function removeSemanticColours({ colours, bindings, groups, excludedPairs }: {
+  colours: Colours; bindings: SemanticBindings; groups: SemanticGroupNames; excludedPairs: readonly string[]
+}, tokens: readonly ColourToken[], prefix?: string) {
+  const removed = new Set(tokens)
+  const nextColours = { ...colours }, nextBindings = { ...bindings }, nextGroups = { ...groups }
+  for (const token of removed) {
+    delete nextColours[token]
+    delete nextBindings[token]
+  }
+  for (const [token, mapping] of Object.entries(nextBindings)) {
+    if (!mapping?.background || !removed.has(mapping.background)) continue
+    const { background, ...kept } = mapping
+    if (Object.keys(kept).length) nextBindings[token as ColourToken] = kept
+    else delete nextBindings[token as ColourToken]
+  }
+  const nextExclusions = excludedPairs.filter(key => {
+    try {
+      const pair = JSON.parse(key)
+      return !Array.isArray(pair) || !pair.some(token => removed.has(token))
+    } catch { return true }
+  })
+  if (prefix !== undefined) delete nextGroups[prefix]
+  return { colours: nextColours, bindings: nextBindings, groups: nextGroups, excludedPairs: nextExclusions }
+}
 
 export function semanticPrefix(token: ColourToken) {
   const [prefix, ...rest] = token.slice('colour.'.length).split(/[./]/)
@@ -103,7 +128,7 @@ export function semanticColourGroups(semantic: ReadonlyMap<ColourToken, string>,
   const primitiveColours = new Map<ColourToken, string>()
   for (const palette of primitives) {
     const shades: Palette['shades'] = {}
-    for (const step of shadeSteps) {
+    for (const step of paletteShadeSteps(palette)) {
       const id: ColourToken = `colour.${palette.id}.${step}`
       const colour = palette.shades[step]
       if (!colour || semantic.has(id)) continue

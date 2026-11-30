@@ -1,8 +1,8 @@
 import './compliance-row.css'
 
-export type ComplianceResult = 'pass' | 'pending' | 'fail' | 'warning'
+export type ComplianceResult = 'pass' | 'pending' | 'fail' | 'warning' | 'info'
 
-const resultLabel: Record<ComplianceResult, string> = { pass: 'Pass', pending: 'Pending', fail: 'Fail', warning: 'Warning' }
+const resultLabel: Record<ComplianceResult, string> = { pass: 'Pass', pending: 'Pending', fail: 'Fail', warning: 'Warning', info: 'Information' }
 
 export function ComplianceRow({ check, result, value, criterion, href, size = 'default' }: {
   check: string; result: ComplianceResult; value?: string; criterion?: string; href?: string

@@ -33,7 +33,7 @@ import { ImportProgress } from './import-progress.tsx'
 import { getDefaultJobs, getImportJobs, getReviewAreas } from './onboarding-import.ts'
 import type { ImportJob } from './onboarding-import.ts'
 import { phaseOneProject } from '../fixtures/phase-one.ts'
-import { emptyWorkspaceProject, mergeImportedColourBindings, rebaseColourDraftAfterImport, reconcileJsonTokenFiles } from '../domain/workspace-import.ts'
+import { emptyWorkspaceProject, mergeImportedColourBindings, rebaseColourDraftAfterImport, reconcileJsonTokenFiles, reviewImportedColourMappings } from '../domain/workspace-import.ts'
 import { lockedShadeTokens } from '../domain/colours.ts'
 import type { JsonImportReview, ReviewedJsonFile, ReviewedJsonImport } from '../domain/workspace-import.ts'
 import type { Project } from '../domain/project.ts'
@@ -94,6 +94,10 @@ export function Onboarding({ navigator, onComplete, onSignOut, jsonImportWorkspa
   const heading = useRef<HTMLHeadingElement>(null)
   const nameField = useRef<HTMLInputElement>(null)
   const reviewAreas = imported ? getReviewAreas(imported.foundations, fillGaps, imported.colourModes) : []
+  const existingColours = jsonImportWorkspace?.project.foundations.colours
+  const unmappedAliases = step === 3 && imported ? reviewImportedColourMappings(imported, included, jsonImportWorkspace?.semanticColourBindings,
+    existingColours, { ...existingColours, ...Object.fromEntries(reviewAreas.find(area => area.id === 'colours')?.items
+      .filter(item => included.has(item.id)).map(item => [item.token, item.value]) ?? []) }).unmapped : []
   const sourceLabel = files.length === 1 ? files[0]?.file.name : `${files.length} JSON files`
   const importCount = included.size
   const activeSteps = importingJson
@@ -247,6 +251,13 @@ export function Onboarding({ navigator, onComplete, onSignOut, jsonImportWorkspa
         {imported.unsupported.length > 0 && <details className="onboarding-panel">
           <summary>Unmapped tokens</summary>
           <ul>{imported.unsupported.map(({ token, reason }, index) => <li key={index}><strong>{token}</strong> · {reason}</li>)}</ul>
+        </details>}
+        {unmappedAliases.length > 0 && <details className="onboarding-panel">
+          <summary>Unmapped colour aliases ({unmappedAliases.length})</summary>
+          <p>These semantic colours can be imported, but the listed modes need a matching primitive from the same Figma collection.</p>
+          <ul>{unmappedAliases.map(({ token, mode, reason }) => <li key={`${token}:${mode}`}>
+            <strong>{token} · {mode === 'light' ? 'Light' : 'Dark'}</strong> · {reason}
+          </li>)}</ul>
         </details>}
         <section className="onboarding-panel">
           <h2>What happens when you import</h2>

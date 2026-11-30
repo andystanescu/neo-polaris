@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { lockedShadeTokens, resolveSemanticColours } from '../src/domain/colours.ts'
-import { emptyWorkspaceProject, mergeImportedColourBindings, readJsonTokenFiles, rebaseColourDraftAfterImport, reconcileJsonTokenFiles } from '../src/domain/workspace-import.ts'
+import { emptyWorkspaceProject, mergeImportedColourBindings, readJsonTokenFiles, rebaseColourDraftAfterImport, reconcileJsonTokenFiles, reviewImportedColourMappings } from '../src/domain/workspace-import.ts'
 import { getImportJobs, getReviewAreas } from '../src/app/onboarding-import.ts'
 import { scanWorkspace } from '../src/domain/health.ts'
 
@@ -114,6 +114,34 @@ test('resolves external JSON aliases with namespace wrappers and keeps conflicti
   assert.deepEqual(mergeImportedColourBindings(review, new Set(['colour.text.primary', 'colour.text.conflict']), {}, existing), {
     'colour.text.primary': { light: 'colour.beacon.500', dark: 'colour.duplicate.500' },
   })
+})
+
+test('uses Figma aliases to bind both modes to the exact selected primitives, including shade zero', async () => {
+  function figmaColour(hex, alpha, targetVariableName) {
+    return { ...colour({ hex, colorSpace: 'srgb', alpha }),
+      $extensions: { 'com.figma.aliasData': { targetVariableName, targetVariableSetName: 'Primitives' } } }
+  }
+  const { reviewed, errors } = await read([
+    json('Light.tokens.json', { bg: { surface: figmaColour('#FFFFFF', 1, 'sand/0'),
+      scrim: figmaColour('#14213A', .5, 'navy/900'), missing: figmaColour('#FFFFFF', 1, 'paper/50') } }),
+    json('Dark.tokens.json', { bg: { surface: figmaColour('#14213A', 1, 'navy/900') } }),
+    json('Value.tokens.json', { color: { sand: { 0: colour('#FFFFFF') }, duplicate: { 50: colour('#FFFFFF') }, navy: { 900: colour('#14213A') } } }),
+  ])
+  assert.deepEqual(errors, [])
+  const review = reconcileJsonTokenFiles(reviewed)
+  const selected = new Set(Object.keys(review.foundations.colours))
+  const final = review.foundations.colours
+  const { bindings, unmapped } = reviewImportedColourMappings(review, selected, {}, {}, final)
+  assert.deepEqual(bindings['colour.bg.surface'], { light: 'colour.color.sand.0', dark: 'colour.color.navy.900' })
+  assert.equal(final['colour.bg.scrim'], '#14213A80')
+  assert.deepEqual(unmapped, [
+    { token: 'colour.bg.scrim', mode: 'light', reason: 'colour.color.navy.900 does not match the exported colour (#14213A80).' },
+    { token: 'colour.bg.missing', mode: 'light', reason: 'No unique primitive matches colour.paper/50.' },
+  ])
+  const withoutShade = { ...final }
+  delete withoutShade['colour.color.sand.0']
+  assert.deepEqual(mergeImportedColourBindings(review, selected, {}, {}, withoutShade)['colour.bg.surface'], { dark: 'colour.color.navy.900' })
+  assert.deepEqual(mergeImportedColourBindings(review, selected, {}, final, final)['colour.bg.surface'], bindings['colour.bg.surface'])
 })
 
 test('shows imports in an open colour draft while preserving unrelated edits', () => {

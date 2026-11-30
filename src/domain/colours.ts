@@ -3,9 +3,13 @@ import type { SemanticGroupNames } from './semantic-colour-groups.ts'
 import type { Documentation } from './documentation.ts'
 
 export const shadeSteps = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const
-export type Shade = typeof shadeSteps[number]
+export const primitiveShadeSteps = [0, ...shadeSteps] as const
+export type Shade = typeof primitiveShadeSteps[number]
 export type Colours = Foundations['colours']
 export type Palette = { id: string; shades: Partial<Record<Shade, string>> }
+export function paletteShadeSteps(palette: Palette): readonly Shade[] {
+  return palette.shades[0] === undefined ? shadeSteps : primitiveShadeSteps
+}
 export type RampMethod = 'oklch' | 'srgb'
 export type ColourSettings = {
   locks: readonly ColourToken[]
@@ -34,7 +38,7 @@ export function isShadeLocked(palette: Palette, shade: Shade, locks: ReadonlySet
 }
 
 export function paletteTokens(id: string): ReadonlySet<ColourToken> {
-  return new Set(shadeSteps.map(shade => `colour.${id}.${shade}` as const))
+  return new Set(primitiveShadeSteps.map(shade => `colour.${id}.${shade}` as const))
 }
 
 export function normaliseHex(value: string) {
@@ -49,8 +53,8 @@ export function splitColours(colours: Colours) {
   for (const [token, value] of Object.entries(colours)) {
     if (value === undefined) continue
     const match = /^colour\.(.+)\.(\d+)$/.exec(token)
-    const shade = shadeSteps.find(step => step === Number(match?.[2]))
-    if (!match?.[1] || !shade) {
+    const shade = primitiveShadeSteps.find(step => step === Number(match?.[2]))
+    if (!match?.[1] || shade === undefined) {
       semantic.push([token as ColourToken, value])
       continue
     }
@@ -65,7 +69,7 @@ export function splitColours(colours: Colours) {
 export function lockedShadeTokens(colours: Colours, locks: readonly ColourToken[] = []): ColourToken[] {
   const locksByToken = new Set(locks)
   return splitColours(colours).palettes.flatMap(palette =>
-    shadeSteps.filter(shade => isShadeLocked(palette, shade, locksByToken))
+    paletteShadeSteps(palette).filter(shade => isShadeLocked(palette, shade, locksByToken))
       .map(shade => `colour.${palette.id}.${shade}` as const))
 }
 

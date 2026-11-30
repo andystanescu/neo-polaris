@@ -1,4 +1,4 @@
-import { displayPalette, shadeSteps, splitColours, type ColourWorkingDraft } from './colours.ts'
+import { displayPalette, primitiveShadeSteps, splitColours, type ColourWorkingDraft } from './colours.ts'
 import { changedDocSections } from './documentation.ts'
 import type { ColourToken } from './foundations.ts'
 
@@ -12,7 +12,7 @@ export function summariseColourDraftChanges(saved: ColourWorkingDraft, draft: Co
   const palettes = [...new Set([...savedPalettes.keys(), ...draftPalettes.keys()])].flatMap(id => {
     const oldName = saved.names[id] ?? displayPalette(id)
     const newName = draft.names[id] ?? displayPalette(id)
-    const changed = oldName !== newName || (saved.methods[id] ?? 'oklch') !== (draft.methods[id] ?? 'oklch') || shadeSteps.some(shade => {
+    const changed = oldName !== newName || (saved.methods[id] ?? 'oklch') !== (draft.methods[id] ?? 'oklch') || primitiveShadeSteps.some(shade => {
       const token: ColourToken = `colour.${id}.${shade}`
       return savedPalettes.get(id)?.shades[shade] !== draftPalettes.get(id)?.shades[shade] || savedLocks.has(token) !== draftLocks.has(token)
     })

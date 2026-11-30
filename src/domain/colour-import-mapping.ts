@@ -30,10 +30,12 @@ export function comparableColour(value: string) {
 
 export type ColourSource = { value: string; reference: ColourToken | undefined; ambiguous?: true }
 export type ColourSources = Readonly<Partial<Record<ColourToken, { light?: ColourSource; dark?: ColourSource }>>>
+export type UnmappedColourAlias = { token: ColourToken; mode: 'light' | 'dark'; reason: string }
 
-export function matchImportedColourBindings(sources: ColourSources, bindings: SemanticBindings, existing: Colours, finalColours: Colours): SemanticBindings {
+export function matchImportedColourBindings(sources: ColourSources, bindings: SemanticBindings, existing: Colours, finalColours: Colours,
+  jsonReport?: UnmappedColourAlias[]): SemanticBindings {
   const merged = { ...bindings }
-  const primitives = primitiveColours(existing, bindings)
+  const primitives = primitiveColours(jsonReport ? finalColours : existing, bindings)
   const reference = primitiveReferenceLookup(primitives)
   const byValue = new Map<string, ColourToken[]>()
   for (const [token, value] of primitives) {
@@ -55,8 +57,14 @@ export function matchImportedColourBindings(sources: ColourSources, bindings: Se
       const candidates = byValue.get(comparableColour(source.value)) ?? []
       const previous = next[mode]
       const named = source.reference && reference(source.reference)
-      const match = source.ambiguous ? undefined : named ? candidates.find(candidate => candidate === named)
+      const match = source.ambiguous ? undefined : source.reference && (named || jsonReport) ? candidates.find(candidate => candidate === named)
         : previous && candidates.includes(previous) ? previous : candidates.length === 1 ? candidates[0] : undefined
+      if (!match && jsonReport && (source.reference || source.ambiguous)) {
+        const reason = source.ambiguous ? 'The files give this token different primitive aliases.'
+          : named ? `${named} does not match the exported colour (${source.value}).`
+          : `No unique primitive matches ${source.reference}.`
+        jsonReport.push({ token: key, mode, reason })
+      }
       delete next[mode]
       delete next[direct]
       if (match) next[mode] = match

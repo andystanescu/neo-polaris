@@ -3,11 +3,12 @@
   grid-template-columns: repeat(11, minmax(0, 1fr));
   inline-size: 100%;
 }
+.palette-swatches[data-extra-shade='true'] { grid-template-columns: repeat(12, minmax(0, 1fr)); }
 @container (width < 462px) {
-  .palette-swatches { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .palette-swatches, .palette-swatches[data-extra-shade='true'] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 @container (width < 252px) {
-  .palette-swatches { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .palette-swatches, .palette-swatches[data-extra-shade='true'] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 .colour-swatch {
   position: relative;
