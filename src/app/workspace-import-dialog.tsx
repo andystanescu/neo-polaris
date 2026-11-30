@@ -2,8 +2,8 @@ import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { lockedShadeTokens } from '../domain/colours.ts'
 import { prepareFigmaImport } from '../domain/figma-import.ts'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
-import type { SaveWorkspace } from './preview-session.ts'
-import { reconcileJsonTokenFiles, type ReviewedJsonFile, type ReviewedJsonImport } from '../domain/workspace-import.ts'
+import { readColourDraft, type SaveWorkspace } from './preview-session.ts'
+import { rebaseColourDraftAfterImport, reconcileJsonTokenFiles, type ReviewedJsonFile, type ReviewedJsonImport } from '../domain/workspace-import.ts'
 import { JsonFileUpload } from './json-file-upload.tsx'
 import { RadioButton, RadioButtonGroup } from './radio-button.tsx'
 import { TextInput } from './form-fields.tsx'
@@ -27,7 +27,7 @@ export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUp
   const [snapshot, setSnapshot] = useState<Parameters<typeof prepareFigmaImport>[1]>()
   const [busy, setBusy] = useState(false)
   const request = useRef<AbortController>(null)
-  const prepared = snapshot ? prepareFigmaImport(workspace.project, snapshot) : undefined
+  const prepared = snapshot ? prepareFigmaImport(workspace.project, snapshot, workspace.semanticColourBindings) : undefined
 
   function reset() {
     request.current?.abort()
@@ -54,7 +54,7 @@ export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUp
       }
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? 'Figma import failed.')
-      prepareFigmaImport(workspace.project, result)
+      prepareFigmaImport(workspace.project, result, workspace.semanticColourBindings)
       if (!controller.signal.aborted) setSnapshot(result)
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Figma import failed.')
@@ -77,7 +77,7 @@ export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUp
           onChange={() => { setReading(false); setPath('link') }} />
       </RadioButtonGroup>
       {path === 'file' ? <JsonFileUpload key={uploadSession} files={files} onChange={setFiles} onReadingChange={setReading}
-        existingColours={workspace.project.foundations.colours} /> : <>
+        existingColours={workspace.project.foundations.colours} existingBindings={workspace.semanticColourBindings} /> : <>
         <TextInput type="url" label="Figma file or component link" name="figma-link" required value={link}
           onChange={event => { reset(); setLink(event.currentTarget.value) }} error={error}
           helper="Paste a link to a Figma design file or a specific node." />
@@ -93,11 +93,13 @@ export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUp
             onUpload({ files, result })
           }}>Review files</button> : prepared ?
           <button className="onboarding-button" data-primary="true" type="button" onClick={event => {
-            onImport({ ...workspace, project: prepared.project,
+            const next = { ...workspace, project: prepared.project, semanticColourBindings: prepared.semanticColourBindings,
               colourLocks: lockedShadeTokens(workspace.project.foundations.colours, workspace.colourLocks),
-              figmaImports: [prepared.report, ...(workspace.figmaImports ?? [])] },
-              prepared.report.tokens || prepared.report.components ? 'Figma drafts imported' : 'Import findings saved')
-            event.currentTarget.closest('dialog')?.close()
+              figmaImports: [prepared.report, ...(workspace.figmaImports ?? [])] }
+            const draft = rebaseColourDraftAfterImport(workspace, next, readColourDraft(workspace))
+            if (onImport(next, prepared.report.tokens || prepared.report.components ? 'Figma drafts imported' : 'Import findings saved', draft)) {
+              event.currentTarget.closest('dialog')?.close()
+            }
           }}>{prepared.report.tokens || prepared.report.components ? 'Import drafts' : 'Save import findings'}</button>
           : <button className="onboarding-button" data-primary="true" type="submit" disabled={busy}>Read Figma link</button>}
       </div>

@@ -1,7 +1,9 @@
 import { categories } from './catalogue.ts'
 import type { Category } from './catalogue.ts'
 import type { ColourToken, Foundations, FoundationValue } from './foundations.ts'
-import { lockedShadeTokens, shadeSteps, splitColours, type Colours, type SemanticBindings } from './colours.ts'
+import { lockedShadeTokens, type Colours, type ColourWorkingDraft, type SemanticBindings } from './colours.ts'
+import type { WorkspaceDraft } from './first-time-setup.ts'
+import { comparableColour, matchImportedColourBindings, primitiveColours, type ColourSource } from './colour-import-mapping.ts'
 import type { Project } from './project.ts'
 import { emptyFoundationGroups, parseJsonFoundations, type JsonTokenFinding } from './json-foundations.ts'
 
@@ -22,8 +24,6 @@ export type ReviewedJsonFile = {
   mode: TokenFileMode
   result: FoundationImport
 }
-
-type ColourSource = { value: string; reference: ColourToken | undefined }
 
 export type JsonImportReview = FoundationImport & {
   colourModes: Partial<Record<ColourToken, { light?: string; dark: string }>>
@@ -53,21 +53,10 @@ function tokenFileMode(name: string): TokenFileMode {
   return words.includes('light') ? 'light' : 'dark'
 }
 
-function primitiveColours(colours: Colours) {
-  const primitives = new Map<ColourToken, string>()
-  for (const { id, shades } of splitColours(colours).palettes) {
-    for (const shade of shadeSteps) {
-      const value = shades[shade]
-      if (value) primitives.set(`colour.${id}.${shade}`, value)
-    }
-  }
-  return primitives
-}
-
-export async function readJsonTokenFiles(files: readonly File[], signal: AbortSignal, existing: Colours = {}) {
+export async function readJsonTokenFiles(files: readonly File[], signal: AbortSignal, existing: Colours = {}, bindings: SemanticBindings = {}) {
   const reviewed: ReviewedJsonFile[] = []
   const errors: string[] = []
-  const primitives = primitiveColours(existing)
+  const primitives = primitiveColours(existing, bindings)
   for (const file of files) {
     if (signal.aborted) break
     try {
@@ -83,12 +72,6 @@ function comparableValue(kind: Category, value: FoundationValue) {
   if (typeof value === 'number') return value
   if (typeof value === 'object') return JSON.stringify(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)))
   return kind === 'colours' ? comparableColour(value) : value
-}
-
-function comparableColour(value: string) {
-  const hex = value.slice(1).toLowerCase()
-  const full = hex.length <= 4 ? [...hex].map(digit => digit.repeat(2)).join('') : hex
-  return full.length === 6 ? full + 'ff' : full
 }
 
 export function reconcileJsonTokenFiles(files: ReviewedJsonFile[], existing: Foundations['colours'] = {},
@@ -140,7 +123,8 @@ export function reconcileJsonTokenFiles(files: ReviewedJsonFile[], existing: Fou
           const value = candidates?.[0]?.value
           if (typeof value !== 'string') return
           const references = new Set(candidates?.flatMap(candidate => candidate.reference ? [candidate.reference] : []))
-          return { value, reference: references.size === 1 ? references.values().next().value : undefined }
+          return { value, reference: references.size === 1 ? references.values().next().value : undefined,
+            ...(references.size > 1 ? { ambiguous: true } : {}) }
         }
         const lightSource = source('light'), darkSource = source('dark')
         colourSources[key] = { ...(lightSource && { light: lightSource }), ...(darkSource && { dark: darkSource }) }
@@ -156,45 +140,36 @@ export function reconcileJsonTokenFiles(files: ReviewedJsonFile[], existing: Fou
 
 export function mergeImportedColourBindings(review: JsonImportReview, selected: ReadonlySet<string>,
   bindings: SemanticBindings = {}, existing: Colours = {}, finalColours: Colours = existing): SemanticBindings {
-  const merged = { ...bindings }
-  const primitives = primitiveColours(existing)
   const importedPrimitives = primitiveColours(review.foundations.colours)
-  const byValue = new Map<string, ColourToken[]>()
-  for (const [token, value] of primitives) {
-    const binding = bindings[token]
-    if (binding?.light || binding?.dark || binding?.darkDirect) continue
-    const finalValue = finalColours[token]
-    const hex = comparableColour(value)
-    if (!finalValue || comparableColour(finalValue) !== hex) continue
-    const matches = byValue.get(hex) ?? []
-    matches.push(token)
-    byValue.set(hex, matches)
-  }
+  const sources = Object.fromEntries(Object.entries(review.colourSources).filter(([token]) =>
+    selected.has(token) && (!importedPrimitives.has(token as ColourToken) || bindings[token as ColourToken])))
+  return matchImportedColourBindings(sources, bindings, existing, finalColours)
+}
 
-  for (const [token, inputs] of Object.entries(review.colourSources)) {
-    if (!selected.has(token) || !inputs) continue
-    const key = token as ColourToken
-    if (importedPrimitives.has(key)) continue
-    const next = { ...merged[key] }
-    for (const mode of ['light', 'dark'] as const) {
-      const source = inputs[mode]
-      if (!source) continue
-      const direct = mode === 'light' ? 'direct' : 'darkDirect'
-      const candidates = byValue.get(comparableColour(source.value)) ?? []
-      const previous = next[mode]
-      const named = source.reference
-      const match = named && primitives.has(named) ? candidates.find(candidate => candidate === named)
-        : previous && candidates.includes(previous) ? previous : candidates.length === 1 ? candidates[0] : undefined
-      delete next[mode]
-      delete next[direct]
-      if (match) next[mode] = match
-      else if (mode === 'dark' && (!inputs.light ||
-        comparableColour(inputs.light.value) !== comparableColour(source.value))) next.darkDirect = source.value
+export function rebaseColourDraftAfterImport(before: WorkspaceDraft, after: WorkspaceDraft, draft: ColourWorkingDraft | undefined) {
+  if (!draft) return
+  const { colours: oldColours } = before.project.foundations
+  const { colours: importedColours } = after.project.foundations
+  const oldBindings = before.semanticColourBindings ?? {}, importedBindings = after.semanticColourBindings ?? {}
+  const colours = { ...draft.colours }, bindings = { ...draft.bindings }
+  const keys = new Set([...Object.keys(importedColours), ...Object.keys(oldColours),
+    ...Object.keys(importedBindings), ...Object.keys(oldBindings)] as ColourToken[])
+  const matchKeys = ['light', 'dark', 'direct', 'darkDirect', 'background'] as const
+  for (const token of keys) {
+    const previous = oldColours[token], value = importedColours[token]
+    if (previous !== value && colours[token] === previous && !draft.locks.includes(token)) {
+      if (value === undefined) delete colours[token]
+      else colours[token] = value
     }
-    if (Object.keys(next).length) merged[key] = next
-    else delete merged[key]
+    // A removed token is an intentional edit in the working draft.
+    if (colours[token] === undefined) continue
+    const previousMapping = oldBindings[token], importedMapping = importedBindings[token], draftMapping = bindings[token]
+    if (matchKeys.every(key => previousMapping?.[key] === draftMapping?.[key])) {
+      if (importedMapping) bindings[token] = importedMapping
+      else delete bindings[token]
+    }
   }
-  return merged
+  return { ...draft, colours, bindings }
 }
 
 export const emptyWorkspaceProject: Project = {

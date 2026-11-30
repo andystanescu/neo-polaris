@@ -31,12 +31,43 @@ test('Figma node import preserves imported data and existing workspace values', 
   const imported = prepareFigmaImport(project, data)
   assert.equal(imported.project.foundations.colours['colour.brand'], '#ffffff')
   assert.equal(imported.project.foundations.colours['colour.action.fill'], '#000000')
-  assert.equal(imported.project.foundations.colours['colour.action.fill.mode.dark'], '#ff0000')
+  assert.equal(imported.project.foundations.colours['colour.action.fill.mode.dark'], undefined)
+  assert.equal(imported.semanticColourBindings['colour.action.fill']?.darkDirect, '#ff0000')
   assert.equal(imported.project.foundations.typography['button-label'].fontFamily, 'Inter')
   assert.deepEqual(imported.project.entities['figma-example1-4-2'].figmaDraft.variants, ['State=Default'])
   assert.equal(imported.report.components, 1)
   assert.ok(imported.report.findings.some(finding => finding.severity === 'Error' && finding.message.includes('colour.brand')))
-  const repeated = prepareFigmaImport(imported.project, data)
+  const repeated = prepareFigmaImport(imported.project, data, imported.semanticColourBindings)
   assert.equal(repeated.report.tokens, 0)
   assert.equal(repeated.report.components, 0)
+})
+
+test('maps both Figma modes to existing primitives by alias and keeps ambiguous literals unmapped', () => {
+  const project = {
+    schemaVersion: 1, entities: {}, versions: {}, foundations: { colours: {
+      'colour.brand.50': '#fff', 'colour.paper.50': '#FFFFFF', 'colour.brand.900': '#000000',
+    }, radii: {}, spacing: {}, breakpoints: {} },
+  }
+  const alias = id => ({ type: 'VARIABLE_ALIAS', id })
+  const variable = (name, valuesByMode) => ({ name, variableCollectionId: 'theme', resolvedType: 'COLOR', valuesByMode })
+  const white = { r: 1, g: 1, b: 1 }, black = { r: 0, g: 0, b: 0 }
+  const data = {
+    source: { key: 'example1' }, file: { name: 'Example', document: { id: '0:0', name: 'Example', type: 'DOCUMENT' } },
+    variables: { variableCollections: { theme: { defaultModeId: 'dark', modes: [
+      { modeId: 'dark', name: 'Dark' }, { modeId: 'light', name: 'Light' },
+    ] } }, variables: {
+      p1: variable('Primitives/Brand/50', { light: white, dark: white }),
+      p2: variable('Primitives/Brand/900', { light: black, dark: black }),
+      s1: variable('Text/Primary', { light: alias('p1'), dark: alias('p2') }),
+      s2: variable('Text/Literal', { light: white, dark: black }),
+    } },
+  }
+  const imported = prepareFigmaImport(project, data)
+  assert.deepEqual(imported.semanticColourBindings, {
+    'colour.text.primary': { light: 'colour.brand.50', dark: 'colour.brand.900' },
+    'colour.text.literal': { dark: 'colour.brand.900' },
+  })
+  assert.equal(imported.project.foundations.colours['colour.text.primary'], '#ffffff')
+  assert.equal(imported.project.foundations.colours['colour.primitives.brand.50'], undefined)
+  assert.equal(imported.project.foundations.colours['colour.text.primary.mode.light'], undefined)
 })

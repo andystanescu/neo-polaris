@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { lockedShadeTokens, resolveSemanticColours } from '../src/domain/colours.ts'
-import { emptyWorkspaceProject, mergeImportedColourBindings, readJsonTokenFiles, reconcileJsonTokenFiles } from '../src/domain/workspace-import.ts'
+import { emptyWorkspaceProject, mergeImportedColourBindings, readJsonTokenFiles, rebaseColourDraftAfterImport, reconcileJsonTokenFiles } from '../src/domain/workspace-import.ts'
 import { getImportJobs, getReviewAreas } from '../src/app/onboarding-import.ts'
 import { scanWorkspace } from '../src/domain/health.ts'
 
@@ -99,6 +99,34 @@ test('keeps a matching prior mapping and excludes a primitive replaced in the sa
   assert.deepEqual(mergeImportedColourBindings(review, selected, bindings, existing, {
     ...existing, 'colour.brand.500': '#123456',
   }), bindings)
+})
+
+test('resolves external JSON aliases with namespace wrappers and keeps conflicting aliases unmapped', async () => {
+  const existing = { 'colour.beacon.500': '#aabbcc', 'colour.duplicate.500': '#AABBCC' }
+  const { reviewed, errors } = await read([
+    json('theme-light.json', { text: { primary: colour('{Primitives/Colours/Beacon/500}'), conflict: colour('{beacon.500}') } }),
+    json('other-light.json', { text: { conflict: colour('{duplicate.500}') } }),
+    json('theme-dark.json', { text: { primary: colour('{colour.duplicate.500}') } }),
+  ], existing)
+  assert.deepEqual(errors, [])
+  const review = reconcileJsonTokenFiles(reviewed, existing)
+  assert.deepEqual(review.unsupported, [])
+  assert.deepEqual(mergeImportedColourBindings(review, new Set(['colour.text.primary', 'colour.text.conflict']), {}, existing), {
+    'colour.text.primary': { light: 'colour.beacon.500', dark: 'colour.duplicate.500' },
+  })
+})
+
+test('shows imports in an open colour draft while preserving unrelated edits', () => {
+  const before = { name: 'Test', madeBy: 'Polaris', project: { ...emptyWorkspaceProject,
+    foundations: { ...emptyWorkspaceProject.foundations, colours: { 'colour.brand.500': '#112233' } } } }
+  const after = { ...before, project: { ...before.project, foundations: { ...before.project.foundations,
+    colours: { ...before.project.foundations.colours, 'colour.text.primary': '#112233' } } },
+    semanticColourBindings: { 'colour.text.primary': { light: 'colour.brand.500', dark: 'colour.brand.500' } } }
+  const draft = { colours: { 'colour.brand.500': '#334455' }, bindings: {}, locks: [], groups: {}, names: {}, methods: {} }
+  const rebased = rebaseColourDraftAfterImport(before, after, draft)
+  assert.deepEqual(rebased.bindings, after.semanticColourBindings)
+  assert.equal(rebased.colours['colour.brand.500'], '#334455')
+  assert.equal(resolveSemanticColours(rebased.colours, rebased.bindings)['colour.text.primary'], '#334455')
 })
 
 test('keeps locked shades through imports, including when an import adds a missing base', async () => {

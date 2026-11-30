@@ -29,9 +29,10 @@ export function mappedShade(mapping: SemanticBindings[ColourToken], mode: 'light
 
 export function semanticPrimitiveUsage(shades: ReadonlySet<ColourToken>, tokens: Iterable<ColourToken>, bindings: SemanticBindings) {
   return [...tokens].flatMap(token => {
-    const light = mappedShade(bindings[token], 'light')
-    const dark = mappedShade(bindings[token], 'dark')
-    return (light && shades.has(light)) || (dark && shades.has(dark)) ? [{ token, light, dark }] : []
+    const lightShade = mappedShade(bindings[token], 'light'), darkShade = mappedShade(bindings[token], 'dark')
+    const light = lightShade && shades.has(lightShade) ? lightShade : undefined
+    const dark = darkShade && shades.has(darkShade) ? darkShade : undefined
+    return light || dark ? [{ token, light, dark }] : []
   })
 }
 

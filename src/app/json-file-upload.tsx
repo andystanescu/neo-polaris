@@ -1,18 +1,19 @@
 import { jsonTokenAccept, jsonTokenFileHint, readJsonTokenFiles, type ReviewedJsonFile, type TokenFileMode } from '../domain/workspace-import.ts'
-import type { Colours } from '../domain/colours.ts'
+import type { Colours, SemanticBindings } from '../domain/colours.ts'
 import { FileUpload } from './file-upload.tsx'
 import { SelectInput } from './form-fields.tsx'
 
-export function JsonFileUpload({ files, onChange, onReadingChange, existingColours }: {
+export function JsonFileUpload({ files, onChange, onReadingChange, existingColours, existingBindings }: {
   files: ReviewedJsonFile[]
   onChange: (update: (current: ReviewedJsonFile[]) => ReviewedJsonFile[]) => void
   onReadingChange: (reading: boolean) => void
   existingColours?: Colours
+  existingBindings?: SemanticBindings | undefined
 }) {
   return <>
     <FileUpload accept={jsonTokenAccept} helper={jsonTokenFileHint} onReadingChange={onReadingChange}
       onFiles={async (selection, signal) => {
-        const { reviewed, errors } = await readJsonTokenFiles(selection, signal, existingColours)
+        const { reviewed, errors } = await readJsonTokenFiles(selection, signal, existingColours, existingBindings)
         if (signal.aborted) return
         if (reviewed.length) onChange(current => [...current, ...reviewed])
         if (errors.length) throw new Error(errors.join('\n'))

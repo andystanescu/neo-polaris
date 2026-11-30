@@ -3,6 +3,7 @@ import test from 'node:test'
 import { readColourDraft, readWorkspace, saveWorkspace, writeColourDraft } from '../src/app/preview-session.ts'
 import { recordColourRevision, restoreColourRevision } from '../src/domain/colours.ts'
 import { compareColourHistory, compareHistoryPair } from '../src/domain/colour-history.ts'
+import { summariseColourDraftChanges } from '../src/domain/colour-draft-changes.ts'
 import { publishColourVersion, publishedColourVersions, reviewColourPublication } from '../src/domain/colour-publication.ts'
 import { changedDocSections, docSectionReview } from '../src/domain/documentation.ts'
 import { emptyWorkspaceProject } from '../src/domain/workspace-import.ts'
@@ -19,6 +20,29 @@ const workspace = {
   project: { ...emptyWorkspaceProject, foundations: { ...emptyWorkspaceProject.foundations, colours: originalColours } },
   colourHistory: [first],
 }
+
+test('lists the renamed, added, removed and lock-only palettes a discard would affect', () => {
+  const saved = { ...settings, colours: { ...originalColours, 'colour.cool.600': '#445566', 'colour.warm.50': '#FDF2ED' },
+    names: { brand: 'Brand', cool: 'Cool', warm: 'Warm neutrals' } }
+  const { 'colour.warm.50': _removed, ...remaining } = saved.colours
+  const draft = { ...saved, colours: { ...remaining, 'colour.forest.500': '#336644' }, names: { brand: 'Beacon', cool: 'Cool' },
+    locks: ['colour.cool.600'], groups: { ...saved.groups, chart: 'Chart' },
+    documentation: { reviewed: { overview: 'review signature' } }, excludedPairs: ['excluded-pair'] }
+  assert.deepEqual(summariseColourDraftChanges(saved, draft), {
+    palettes: [{ id: 'brand', name: 'Beacon' }, { id: 'cool', name: 'Cool' }, { id: 'warm', name: 'Warm neutrals' },
+      { id: 'forest', name: 'Forest' }], semantic: true, docs: true, contrast: true,
+  })
+})
+
+test('counts a generation-method edit without treating resolved colour values as semantic edits', () => {
+  const saved = { ...settings, colours: originalColours }
+  const draft = { ...saved, colours: { 'colour.brand.500': '#567890', 'colour.text.primary': '#567890' },
+    bindings: { 'colour.text.primary': { dark: 'colour.brand.500', light: 'colour.brand.500' } } }
+  const summary = { palettes: [{ id: 'brand', name: 'Brand' }], semantic: false, docs: false, contrast: false }
+  assert.deepEqual(summariseColourDraftChanges(saved, draft), summary)
+  assert.deepEqual(summariseColourDraftChanges(saved, { ...saved, methods: { brand: 'oklch' } }), summary)
+  assert.equal(summariseColourDraftChanges(saved, { ...saved, bindings: { 'colour.text.primary': { light: 'colour.brand.500' } } }).semantic, true)
+})
 
 test('recovers a draft separately and saves the old draft and restored version together', t => {
   const storage = new Map()

@@ -1,5 +1,7 @@
 import type { ColourToken, SpacingToken, RadiusToken, BreakpointToken, Foundations } from './foundations.ts'
 import type { Entity, Project } from './project.ts'
+import type { SemanticBindings } from './colours.ts'
+import { comparableColour, matchImportedColourBindings, primitiveColours, primitiveReferenceLookup, type ColourSource } from './colour-import-mapping.ts'
 
 type RGB = { r: number; g: number; b: number; a?: number }
 type Alias = { type: 'VARIABLE_ALIAS'; id: string }
@@ -34,7 +36,7 @@ function rgbHex(colour: RGB) {
   return '#' + channels.map(value => Math.round(255 * Math.min(1, Math.max(0,value))).toString(16).padStart(2,'0')).join('')
 }
 
-export function prepareFigmaImport(project: Project, data: FigmaSnapshot) {
+export function prepareFigmaImport(project: Project, data: FigmaSnapshot, bindings: SemanticBindings = {}) {
   const { key, nodeId } = data.source
   const tree = nodeId ? data.file.nodes?.[nodeId] : data.file.document && { document: data.file.document, styles: data.file.styles }
   if (!tree?.document) throw new Error('This Figma source returned no design nodes.')
@@ -51,6 +53,8 @@ export function prepareFigmaImport(project: Project, data: FigmaSnapshot) {
     elevation: { ...project.foundations.elevation }, icons: { ...project.foundations.icons },
   } satisfies Foundations
   type FoundationGroup = keyof typeof foundations
+  const lookupPrimitive = primitiveReferenceLookup(primitiveColours(project.foundations.colours, bindings))
+  const colourSources: Partial<Record<ColourToken, { light?: ColourSource; dark?: ColourSource }>> = {}
   function addToken<V>(group: FoundationGroup, target: Partial<Record<string, V>>, name: string, value: V) {
     if (Object.hasOwn(target, name)) {
       if (JSON.stringify(target[name]) !== JSON.stringify(value)) reportFinding(name + ' conflicts with an existing ' + group + ' token. Existing ' + JSON.stringify(target[name]) + ', Figma ' + JSON.stringify(value) + '. Kept the existing token.', 'Error')
@@ -61,7 +65,7 @@ export function prepareFigmaImport(project: Project, data: FigmaSnapshot) {
   }
   const variables = data.variables?.variables ?? {}
   const collections = data.variables?.variableCollections ?? {}
-  function resolveVariable(id: string, mode: string, visited = new Set<string>()): RGB | string | number | boolean | undefined {
+  function resolveVariable(id: string, mode: string, visited = new Set<string>(), onAlias?: (name: string) => void): RGB | string | number | boolean | undefined {
     const variable = variables[id]
     if (!variable || visited.has(id)) return
     visited.add(id)
@@ -69,22 +73,60 @@ export function prepareFigmaImport(project: Project, data: FigmaSnapshot) {
     const value = variable.valuesByMode[mode] ?? variable.valuesByMode[fallback]
     if (typeof value === 'object' && value && 'type' in value) {
       const referenced = variables[value.id]
+      if (referenced) onAlias?.(referenced.name)
       const sameCollection = referenced?.variableCollectionId === variable.variableCollectionId
       const modeName = collections[variable.variableCollectionId]?.modes.find(entry => entry.modeId === mode)?.name
-      const matchingMode = collections[referenced?.variableCollectionId ?? '']?.modes.find(entry => entry.name === modeName)?.modeId
-      return resolveVariable(value.id, sameCollection ? mode : matchingMode ?? '', visited)
+      const matchingMode = collections[referenced?.variableCollectionId ?? '']?.modes.find(entry =>
+        entry.name.trim().toLowerCase() === modeName?.trim().toLowerCase())?.modeId
+      return resolveVariable(value.id, sameCollection ? mode : matchingMode ?? '', visited, onAlias)
     }
     return value
+  }
+  function addSemanticColour(token: ColourToken, light: ColourSource | undefined, dark: ColourSource | undefined) {
+    const source = light ?? dark
+    if (!source) return
+    const existing = foundations.colours[token]
+    if (existing && light && comparableColour(existing) !== comparableColour(light.value)) {
+      addToken('colours', foundations.colours, token, light.value)
+      return
+    }
+    if (!existing) addToken('colours', foundations.colours, token, source.value)
+    colourSources[token] = { ...(light && { light }), ...(dark && { dark }) }
   }
   for (const [id, variable] of Object.entries(variables)) {
     const collection = collections[variable.variableCollectionId]
     const modes = collection?.modes ?? Object.keys(variable.valuesByMode).map(modeId => ({ modeId, name: modeId }))
+    const token: ColourToken = `colour.${tokenName(variable.name)}`
+    const semantic = variable.resolvedType === 'COLOR' && !primitiveColours({ [token]: '#000' }, bindings).has(token)
+    const handledModes = new Set<string>()
+    if (semantic) {
+      const defaultMode = collection?.defaultModeId ?? modes[0]?.modeId
+      const lightMode = modes.find(mode => /^light$/i.test(mode.name.trim()))?.modeId
+        ?? modes.find(mode => mode.modeId === defaultMode && !/^dark$/i.test(mode.name.trim()))?.modeId
+      const darkMode = modes.find(mode => /^dark$/i.test(mode.name.trim()))?.modeId
+      if (lightMode) handledModes.add(lightMode)
+      if (darkMode) handledModes.add(darkMode)
+      function readColour(mode: string | undefined): ColourSource | undefined {
+        if (!mode) return
+        let reference: ColourToken | undefined
+        const value = resolveVariable(id, mode, new Set(), name => { reference = `colour.${tokenName(name)}` })
+        if (value && typeof value === 'object' && 'r' in value) return { value: rgbHex(value), reference }
+        reportFinding(variable.name + ' (' + (modes.find(entry => entry.modeId === mode)?.name ?? mode) + ') needs mapping.', value === undefined ? 'Error' : 'Warning')
+      }
+      const light = readColour(lightMode)
+      addSemanticColour(token, light, modes.length === 1 && !darkMode ? light : readColour(darkMode))
+    }
     for (const mode of modes) {
+      if (handledModes.has(mode.modeId)) continue
       const name = tokenName(variable.name) + (mode.modeId === (collection?.defaultModeId ?? modes[0]?.modeId) ? '' : '.mode.' + tokenName(mode.name))
       const value = resolveVariable(id, mode.modeId)
       const scopes = variable.scopes ?? []
       if (variable.resolvedType === 'COLOR' && typeof value === 'object' && 'r' in value) {
-        addToken('colours', foundations.colours, ('colour.' + name) as ColourToken, rgbHex(value))
+        const nameInPolaris: ColourToken = `colour.${name}`
+        const key = lookupPrimitive(nameInPolaris) ?? nameInPolaris
+        const hex = rgbHex(value)
+        const existing = foundations.colours[key]
+        if (!existing || comparableColour(existing) !== comparableColour(hex)) addToken('colours', foundations.colours, key, hex)
       } else if (typeof value === 'number' && value >= 0 && Number.isFinite(value)) {
         if (/radius|radii/.test(name) || scopes.includes('CORNER_RADIUS')) addToken('radii', foundations.radii, ('radius.' + name) as RadiusToken, value)
         else if (/breakpoint/.test(name)) addToken('breakpoints', foundations.breakpoints, ('breakpoint.' + name) as BreakpointToken, value)
@@ -140,8 +182,14 @@ export function prepareFigmaImport(project: Project, data: FigmaSnapshot) {
       const visible = paints?.filter(paint => paint.visible !== false)
       if (style.styleType === 'FILL' && visible?.length === 1 && visible[0]?.type === 'SOLID' && visible[0].color) {
         const colour = visible[0].color
-        addToken('colours', foundations.colours, ('colour.' + name) as ColourToken,
-          rgbHex({ ...colour, a: (colour.a ?? 1) * (visible[0].opacity ?? 1) }))
+        const token: ColourToken = `colour.${name}`
+        const value = rgbHex({ ...colour, a: (colour.a ?? 1) * (visible[0].opacity ?? 1) })
+        if (primitiveColours({ [token]: value }, bindings).has(token)) addToken('colours', foundations.colours, token, value)
+        else if (colourSources[token]) addToken('colours', foundations.colours, token, value)
+        else {
+          const source = { value, reference: undefined }
+          addSemanticColour(token, source, source)
+        }
       } else if (style.styleType === 'TEXT' && node.style?.fontFamily) {
         addToken('typography', foundations.typography, name, { fontFamily: node.style.fontFamily })
       } else if (style.styleType === 'EFFECT' && node.effects?.length && node.effects.every(effect =>
@@ -163,5 +211,9 @@ export function prepareFigmaImport(project: Project, data: FigmaSnapshot) {
   for (const [id, style] of Object.entries(tree.styles ?? {})) {
     if (!styleIDs.has(id)) reportFinding(style.name + ' was listed without a usable style value.')
   }
-  return { project: { ...project, foundations, entities }, report }
+  const semanticColourBindings = matchImportedColourBindings(colourSources, bindings, project.foundations.colours, foundations.colours)
+  for (const token of Object.keys(colourSources) as ColourToken[]) {
+    if (project.foundations.colours[token] !== undefined && JSON.stringify(bindings[token]) !== JSON.stringify(semanticColourBindings[token])) report.tokens++
+  }
+  return { project: { ...project, foundations, entities }, semanticColourBindings, report }
 }

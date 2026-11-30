@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { SaveWorkspace } from './preview-session.ts'
+import { readColourDraft, type SaveWorkspace } from './preview-session.ts'
 import { colourDocIssues, coloursLibraryDoc, PublishedColoursDocs } from './colours-docs.tsx'
 import type { ReactNode } from 'react'
 import { TextInput } from './form-fields.tsx'
@@ -29,7 +29,7 @@ import { ImportProgress } from './import-progress.tsx'
 import { getDefaultJobs, getImportJobs, getReviewAreas } from './onboarding-import.ts'
 import type { ImportJob } from './onboarding-import.ts'
 import { phaseOneProject } from '../fixtures/phase-one.ts'
-import { emptyWorkspaceProject, mergeImportedColourBindings, reconcileJsonTokenFiles } from '../domain/workspace-import.ts'
+import { emptyWorkspaceProject, mergeImportedColourBindings, rebaseColourDraftAfterImport, reconcileJsonTokenFiles } from '../domain/workspace-import.ts'
 import { lockedShadeTokens } from '../domain/colours.ts'
 import type { JsonImportReview, ReviewedJsonFile, ReviewedJsonImport } from '../domain/workspace-import.ts'
 import type { Project } from '../domain/project.ts'
@@ -265,14 +265,17 @@ export function Onboarding({ navigator, onComplete, onSignOut, jsonImportWorkspa
         <div className="onboarding-actions">
           {!project && <Action primary={false} direction="back" onClick={() => setStep(start === 'json' ? 3 : 2)}>Cancel import</Action>}
           <Action disabled={!project} onClick={() => {
-            if (project) onComplete({ ...jsonImportWorkspace, name, madeBy, project,
+            if (!project) return
+            const next = { ...jsonImportWorkspace, name, madeBy, project,
               ...(imported && start === 'json' ? {
                 semanticColourBindings: mergeImportedColourBindings(imported, included, jsonImportWorkspace?.semanticColourBindings,
                   jsonImportWorkspace?.project.foundations.colours, project.foundations.colours),
                 ...(jsonImportWorkspace ? { colourLocks: lockedShadeTokens(
                   jsonImportWorkspace.project.foundations.colours, jsonImportWorkspace.colourLocks,
                 ) } : {}),
-              } : {}) }, start === 'json' ? 'JSON tokens imported' : 'Workspace created')
+              } : {}) }
+            const draft = jsonImportWorkspace && rebaseColourDraftAfterImport(jsonImportWorkspace, next, readColourDraft(jsonImportWorkspace))
+            onComplete(next, start === 'json' ? 'JSON tokens imported' : 'Workspace created', draft)
           }}>Go to Home</Action>
         </div>
       </>}

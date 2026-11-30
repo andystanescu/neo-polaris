@@ -1,5 +1,6 @@
 import type { Category } from './catalogue.ts'
 import type { ColourToken, Foundations, FoundationValue, TypographyToken } from './foundations.ts'
+import { primitiveReferenceLookup } from './colour-import-mapping.ts'
 
 export type JsonTokenFinding = { token: string; reason: string }
 
@@ -217,8 +218,9 @@ export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<Col
   const unsupported: JsonTokenFinding[] = []
   const colourReferences: Partial<Record<ColourToken, ColourToken>> = {}
   const colourId = (name: string): ColourToken => name.startsWith('colour.') ? name as ColourToken : `colour.${name}`
+  const lookupPrimitive = primitiveReferenceLookup(primitives ?? new Map())
   function referenceTo(value: unknown) {
-    return typeof value === 'string' ? /^\{([^{}]+)\}$/.exec(value.trim())?.[1] : undefined
+    return typeof value === 'string' ? /^\{([^{}]+)\}$/.exec(value.trim())?.[1]?.trim() : undefined
   }
   function sourceType(token: SourceToken) {
     const visited = new Set<SourceToken>()
@@ -227,19 +229,21 @@ export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<Col
       if (current.type) return normalizeType(current.type)
       visited.add(current)
       const reference = referenceTo(current.value)
-      current = reference ? tokens.get(reference) : undefined
+      current = reference ? tokens.get(reference) ?? tokens.get(reference.replaceAll('/', '.')) : undefined
     }
     return ''
   }
   function resolve(value: unknown, trail: ReadonlySet<string>, onReference?: (id: ColourToken) => void): unknown {
     const reference = referenceTo(value)
     if (reference) {
-      const token = tokens.get(reference)
+      const key = tokens.has(reference) ? reference : reference.replaceAll('/', '.')
+      const token = tokens.get(key)
       const id = colourId(reference)
-      onReference?.(id)
-      if (!token && onReference && primitives?.has(id)) return primitives.get(id)
-      if (!token || trail.has(reference)) throw new Error(`Cannot resolve the reference {${reference}} in this file.`)
-      return resolve(token.value, new Set([...trail, reference]), onReference)
+      const primitive = lookupPrimitive(id)
+      onReference?.(primitive ?? id)
+      if (!token && primitive) return primitives?.get(primitive)
+      if (!token || trail.has(key)) throw new Error(`Cannot resolve the reference {${reference}} in this file.`)
+      return resolve(token.value, new Set([...trail, key]), onReference)
     }
     if (Array.isArray(value)) return value.map(item => resolve(item, trail))
     if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, resolve(child, trail)]))

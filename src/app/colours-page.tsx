@@ -17,6 +17,7 @@ import { ContrastMatrix } from './contrast-matrix.tsx'
 import { colourDocStarter, ColoursDocs } from './colours-docs.tsx'
 import { docWrittenBlocks, type Documentation } from '../domain/documentation.ts'
 import { restoreColourHistorySetting, type HistoryChange } from '../domain/colour-history.ts'
+import { summariseColourDraftChanges } from '../domain/colour-draft-changes.ts'
 import { publishColourVersion, publishedColourVersions, reviewColourPublication } from '../domain/colour-publication.ts'
 import saveIcon from './assets/icon-save.svg'
 import { ColourVersionHistory } from './colour-version-history.tsx'
@@ -298,9 +299,11 @@ export function ColoursPage({ workspace, view, docSection, titleRef, onSave, per
 }) {
   const toast = useToast()
   const undo = useRef<number>(null)
+  const discardDialog = useRef<HTMLDialogElement>(null)
   const restoreDialog = useRef<HTMLDialogElement>(null)
   const publishDialog = useRef<HTMLDialogElement>(null)
   const restoreId = useId()
+  const discardId = useId()
   const saved = workspace.project.foundations.colours
   const [draft, setDraft] = useState(() => persistDraft ? readColourDraft(workspace) : undefined)
   const [draftStored, setDraftStored] = useState(true)
@@ -320,6 +323,12 @@ export function ColoursPage({ workspace, view, docSection, titleRef, onSave, per
   const groups = draft?.groups ?? workspace.semanticGroupNames ?? {}
   const excludedPairs = draft?.excludedPairs ?? workspace.excludedContrastPairs ?? []
   const documentation = draft?.documentation ?? workspace.colourDocumentation ?? emptyDocumentation
+  const discardChanges = draft && summariseColourDraftChanges({ colours: saved, locks: workspace.colourLocks ?? [],
+    methods: workspace.colourRampMethods ?? {}, names: savedNames, bindings: savedBindings, groups: workspace.semanticGroupNames ?? {},
+    excludedPairs: workspace.excludedContrastPairs ?? [], documentation: workspace.colourDocumentation ?? emptyDocumentation }, {
+    ...draft, excludedPairs, documentation,
+  })
+  const confirmDiscard = Boolean(discardChanges && discardChanges.palettes.length >= 2)
   const { semantic, palettes } = splitColours(colours)
   const semanticEntries = semanticColourEntries(semantic, colours, bindings)
   const active = tabs.find(tab => tab.id === view)?.id ?? ([...semanticEntries.keys()].some(key => encodeURIComponent(key) === view) ? 'semantic' : 'primitives')
@@ -362,6 +371,7 @@ export function ColoursPage({ workspace, view, docSection, titleRef, onSave, per
 
   function discardDraft() {
     if (!draft || !replaceDraft(undefined)) return
+    discardDialog.current?.close()
     undo.current = toast.show({ tone: 'neutral', title: 'Colour changes discarded', showTimer: true,
       action: { label: 'Undo', accessibleLabel: 'Undo discard of colour changes', onClick: () => {
         undo.current = null
@@ -480,7 +490,8 @@ export function ColoursPage({ workspace, view, docSection, titleRef, onSave, per
         onClick: () => save(), disabled: !draft, disabledReason: 'No unsaved changes to save.' }}
       tertiaryActions={[
         { label: 'Discard', icon: discard, iconOnly: true, disabled: !draft,
-          disabledReason: 'No unsaved changes to discard.', onClick: discardDraft },
+          disabledReason: 'No unsaved changes to discard.', opensDialog: confirmDiscard,
+          onClick: () => { if (confirmDiscard) discardDialog.current?.showModal(); else discardDraft() } },
         { label: 'Export React', icon: exportIcon, iconOnly: true, disabled: !published, disabledReason: 'Publish a colour version before exporting.', onClick: downloadColours },
       ]}
       tabs={{ items: tabs, active, panelId, label: 'Colour views' }} />
@@ -521,6 +532,20 @@ export function ColoursPage({ workspace, view, docSection, titleRef, onSave, per
           }
         }} />}
     </div>
+    <dialog className="palette-delete-dialog colour-discard-dialog" ref={discardDialog} aria-labelledby={discardId + '-title'}
+      aria-describedby={discardId + '-description'}>
+      <h2 id={discardId + '-title'}>Discard colour changes?</h2>
+      <p id={discardId + '-description'}>This will discard unsaved changes to {discardChanges?.palettes.length} palettes.</p>
+      <ul>{discardChanges?.palettes.map(({ id, name }) => <li key={id}>{name}</li>)}</ul>
+      {(discardChanges?.semantic || discardChanges?.docs || discardChanges?.contrast) && <p>
+        Unsaved edits in {[discardChanges.semantic && 'Semantic', discardChanges.contrast && 'Contrast Matrix', discardChanges.docs && 'Docs']
+          .filter(Boolean).join(', ').replace(/, ([^,]+)$/, ' and $1')} will also be discarded.
+      </p>}
+      <div className="palette-delete-actions">
+        <button className="onboarding-button" type="button" autoFocus onClick={() => discardDialog.current?.close()}>Cancel</button>
+        <button className="onboarding-button palette-confirm-delete" type="button" onClick={discardDraft}>Discard changes</button>
+      </div>
+    </dialog>
     <dialog className="colour-restore-dialog" ref={restoreDialog} aria-labelledby={restoreId + '-title'}
       aria-describedby={restoreId + '-description'} onClose={() => setRestoreTarget(undefined)}>
       <h2 id={restoreId + '-title'}>Restore colour version?</h2>

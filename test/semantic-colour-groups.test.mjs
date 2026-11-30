@@ -8,7 +8,7 @@ import { phaseOneEntries, phaseOneProject } from '../src/fixtures/phase-one.ts'
 const swatches = { 'colour.neutral.50': '#FFFFFF', 'colour.neutral.100': '#EEEEEE', 'colour.neutral.900': '#000000' }
 const shades = (light, dark = light) => ({ light: `colour.neutral.${light}`, dark: `colour.neutral.${dark}` })
 
-test('palette usage lists each semantic token once and keeps both mappings', () => {
+test('palette usage lists each semantic token once and keeps only mappings to the requested shades', () => {
   const bindings = {
     'colour.text.primary': shades(900, 50),
     'colour.text.secondary': shades(100, 900),
@@ -23,7 +23,10 @@ test('palette usage lists each semantic token once and keeps both mappings', () 
     { token: 'colour.text.primary', ...shades(900, 50) },
     { token: 'colour.text.secondary', ...shades(100, 900) },
     { token: 'colour.icon.default', ...shades(900) },
-    { token: 'colour.icon.other-palette', ...bindings['colour.icon.other-palette'] },
+    { token: 'colour.icon.other-palette', light: undefined, dark: 'colour.neutral.50' },
+  ])
+  assert.deepEqual(semanticPrimitiveUsage(paletteTokens('navy'), tokens, bindings), [
+    { token: 'colour.icon.other-palette', light: 'colour.navy.900', dark: undefined },
   ])
   assert.deepEqual(semanticPrimitiveUsage(new Set(['colour.neutral.950']), tokens, bindings), [])
 })
