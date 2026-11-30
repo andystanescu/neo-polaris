@@ -50,11 +50,18 @@ export function PasswordInput({ revealed, onReveal, ...input }: Omit<FieldProps,
 
 type SupplementalField = { label: string; helper?: string; error?: string }
 
+export function NativeSelect(props: ComponentPropsWithRef<'select'>) {
+  return <span className="select-control">
+    <select {...props} />
+    <span className="select-chevron" aria-hidden="true" />
+  </span>
+}
+
 export function SelectInput({ label, helper, error, ...props }: ComponentPropsWithRef<'select'> & SupplementalField) {
   const id = useId()
   return <div className="field editor-field">
     <label htmlFor={id}>{label}</label>
-    <select {...props} id={id} aria-invalid={Boolean(error)} aria-describedby={error || helper ? id + '-detail' : undefined} />
+    <NativeSelect {...props} id={id} aria-invalid={Boolean(error)} aria-describedby={error || helper ? id + '-detail' : undefined} />
     {(error || helper) && <small id={id + '-detail'}>{error ?? helper}</small>}
   </div>
 }

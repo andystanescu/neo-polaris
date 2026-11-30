@@ -25,12 +25,14 @@ function readSelection() {
   }
 }
 
-export function VersionHistory({ versions, groups, getChanges, publishedIds = [], onPublish, onRestore, onRestoreVersion }: {
+export function VersionHistory({ versions, groups, getChanges, publishedIds = [], onPublish, onRestore, onRestoreVersion,
+  preferDraft = false, versionsDescription }: {
   versions: readonly HistoryVersion[]; groups: readonly string[]
   getChanges: (from: string | undefined, to: string) => readonly HistoryChange[]
   onRestore?: (change: HistoryChange, source: string) => void
   onRestoreVersion?: (version: string) => void
   publishedIds?: readonly string[]; onPublish?: (id: string, label: string) => void
+  preferDraft?: boolean; versionsDescription?: string
 }) {
   const [selection, setSelection] = useState(readSelection)
   const [filter, setFilter] = useState<typeof filters[number]>('all')
@@ -41,10 +43,11 @@ export function VersionHistory({ versions, groups, getChanges, publishedIds = []
   const ids = useMemo(() => versions.map(version => version.id), [versions])
   const linkedReleases = selection.release && selection.from && selection.to && selection.from !== selection.to
     && publishedIds.includes(selection.from) && publishedIds.includes(selection.to)
-  const defaultReleases = !selection.to && publishedIds.length > 1
+  const draftId = preferDraft && versions[0]?.status === 'Unsaved' ? versions[0].id : undefined
+  const defaultReleases = !selection.to && !draftId && publishedIds.length > 1
   const releaseComparison = Boolean(linkedReleases || defaultReleases)
   const range = releaseComparison ? { from: linkedReleases ? selection.from : publishedIds[1], to: linkedReleases ? selection.to : publishedIds[0] }
-    : compareHistoryPair(ids, selection.from, selection.to ?? publishedIds[0], selection.custom)
+    : compareHistoryPair(ids, selection.from, selection.to ?? draftId ?? publishedIds[0], selection.custom)
   const from = versions.find(version => version.id === range.from)
   const to = versions.find(version => version.id === range.to)
   const custom = selection.custom && Boolean(from)
@@ -168,7 +171,7 @@ export function VersionHistory({ versions, groups, getChanges, publishedIds = []
       <header><h2>Versions</h2><HistoryBadge>{versions.filter(version => version.status !== 'Unsaved').length} saved</HistoryBadge></header>
       <ul>{versions.map(version => <HistoryTimelineItem key={version.id} version={version} onSelect={() => onTo(version.id)}
         compare={version.id === to.id ? 'to' : version.id === from?.id ? 'from' : undefined} />)}</ul>
-      <p>Working changes compare with the latest saved version. Incomplete versions keep the same number until their mappings are complete.</p>
+      <p>{versionsDescription ?? 'Working changes compare with the latest saved version. Incomplete versions keep the same number until their mappings are complete.'}</p>
     </section>
     <section className="onboarding-panel history-changes">
       <header><h2>Changes</h2><HistoryBadge>{from ? `${from.label} → ${to.label}` : to.label}</HistoryBadge></header>
@@ -184,7 +187,7 @@ export function VersionHistory({ versions, groups, getChanges, publishedIds = []
         <button className="onboarding-button" type="button" aria-haspopup="dialog" onClick={() => onPublish(to.id, to.label)}>Publish {to.label}</button>
       </div>}
       {onPublish && to.status === 'Incomplete' && <p>Complete the semantic mappings before publishing this version.</p>}
-      {to.status === 'Published' && Boolean(to.acknowledgedFailures) && <p>{to.acknowledgedFailures} failed WCAG AA mode checks acknowledged at publication.</p>}
+      {to.status === 'Published' && Boolean(to.acknowledgedFailures) && <p>{to.acknowledgedFailures} WCAG AA contrast warnings recorded at publication.</p>}
       <dl className="history-counts">
         {(['added', 'changed', 'removed', 'affected'] as const).map(kind => <HistoryChangeCount key={kind} kind={kind} count={counts[kind]} />)}
       </dl>

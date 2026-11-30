@@ -1,20 +1,27 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent, type Ref } from 'react'
 import { saveFirstSystemVersion, type WorkspaceDraft } from '../domain/first-time-setup.ts'
 import { emptyWorkspaceProject } from '../domain/workspace-import.ts'
+import { workspaceReactDownload } from '../domain/react-export.ts'
 import type { SetupItem } from './first-time-setup-panel.tsx'
 import { TextInput } from './form-fields.tsx'
 import type { SaveWorkspace } from './preview-session.ts'
+import { PageHeader } from './page-header.tsx'
+import { downloadReact } from './download-file.ts'
 
-export function SetupDestination({ item, workspace, onSave }: {
-  item: SetupItem; workspace?: WorkspaceDraft | undefined; onSave: SaveWorkspace
+export function SetupDestination({ item, workspace, onSave, titleRef }: {
+  item: SetupItem; workspace?: WorkspaceDraft | undefined; onSave: SaveWorkspace; titleRef: Ref<HTMLHeadingElement>
 }) {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const form = useRef<HTMLFormElement>(null)
   const needsIdentity = !workspace || item.id === 'workspace'
   const version = workspace?.firstSystemVersion
+  const complete = item.id === 'firstVersion' && Boolean(version)
   const foundations = workspace?.project.foundations ?? emptyWorkspaceProject.foundations
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (saving || complete) return
     const data = new FormData(event.currentTarget)
     const field = (name: string) => String(data.get(name) ?? '').trim()
     const key = field('key')
@@ -41,14 +48,25 @@ export function SetupDestination({ item, workspace, onSave }: {
         }
         case 'firstVersion': draft = saveFirstSystemVersion(draft); break
       }
-      onSave({ ...draft, project: { ...draft.project, foundations: next } },
-        item.id === 'firstVersion' ? 'First system version saved' : item.id === 'workspace' ? 'Workspace details saved' : 'Foundation tokens saved')
-      window.location.hash = 'home'
+      if (onSave({ ...draft, project: { ...draft.project, foundations: next } },
+        item.id === 'firstVersion' ? 'First system version saved' : item.id === 'workspace' ? 'Workspace details saved' : 'Foundation tokens saved')) {
+        window.location.hash = 'home'
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The step could not be saved.')
     } finally { setSaving(false) }
   }
-  return <form className="onboarding-panel" onSubmit={submit}>
+  return <>
+  <PageHeader title={item.title} id="workspace-home" titleRef={titleRef} ancestors={[{ label: 'Home', href: '#home' }]}
+    {...(!complete ? { editable: {
+      discard: { onClick: () => { form.current?.reset(); setError(''); setDirty(false) }, disabled: !dirty || saving,
+        disabledReason: saving ? 'The setup step is being saved.' : 'No unsaved changes to discard.' },
+      download: { label: 'Download React', onClick: () =>
+        downloadReact(workspaceReactDownload(item.id, foundations, workspace?.semanticColourBindings, workspace?.typographySettings)),
+        disabled: !workspace, disabledReason: 'Save the workspace before downloading.' },
+      save: { onClick: () => form.current?.requestSubmit(), disabled: saving, disabledReason: 'The setup step is being saved.' },
+    } } : {})} />
+  <form ref={form} className="onboarding-panel" onChange={() => setDirty(true)} onSubmit={submit}>
     {needsIdentity && <><TextInput name="name" label="Workspace name" required pattern={'.*\\S.*'} defaultValue={workspace?.name} error={undefined} />
       <TextInput name="author" label="Author" required pattern={'.*\\S.*'} defaultValue={workspace?.madeBy} error={undefined} /></>}
     {['colours', 'typography', 'dimensions'].includes(item.id) &&
@@ -62,6 +80,6 @@ export function SetupDestination({ item, workspace, onSave }: {
       : 'Save a snapshot of the system as it stands today.'}</p>}
     {error && <p role="alert">{error}</p>}
     <div className="onboarding-actions"><a href="#home">Back to Home</a>
-      {!(item.id === 'firstVersion' && version) && <button type="submit" disabled={saving} className="onboarding-button" data-primary="true">Save</button>}</div>
-  </form>
+      {!complete && <button type="submit" hidden disabled={saving}>Save</button>}</div>
+  </form></>
 }

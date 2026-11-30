@@ -1,6 +1,7 @@
-import type { Category } from './catalogue.ts'
+import { foundationTokenNamespace, foundationTokenPrefixes, type Category } from './catalogue.ts'
 import type { ColourToken, Foundations, FoundationValue, TypographyToken } from './foundations.ts'
 import { primitiveReferenceLookup } from './colour-import-mapping.ts'
+import { primitiveShadeParts } from './colours.ts'
 
 export type JsonTokenFinding = { token: string; reason: string }
 
@@ -134,7 +135,6 @@ function svgValue(value: unknown) {
 }
 
 type DimensionCategory = 'spacing' | 'sizes' | 'radii' | 'breakpoints'
-const dimensionPrefix = { spacing: 'spacing.', sizes: 'size.', radii: 'radius.', breakpoints: 'breakpoint.' }
 const dimensionTypes = new Map<string, DimensionCategory>([
   ['spacing', 'spacing'], ['space', 'spacing'], ['spaces', 'spacing'], ['gap', 'spacing'], ['padding', 'spacing'], ['margin', 'spacing'],
   ['size', 'sizes'], ['sizes', 'sizes'], ['sizing', 'sizes'], ['width', 'sizes'], ['height', 'sizes'],
@@ -143,43 +143,46 @@ const dimensionTypes = new Map<string, DimensionCategory>([
 ])
 
 function interpret(name: string, type: string, value: unknown): [Category, string, FoundationValue] | undefined {
+  const namespace = foundationTokenNamespace(name)
+  const named = namespace.kind
+  const qualified = (kind: Category) => foundationTokenPrefixes[kind] + '.' +
+    (named === kind ? namespace.segments.join('.') : name.replaceAll('/', '.'))
   const segments = name.split(/[./]/).map(normalizeType)
   const words = name.toLowerCase().split(/[^a-z0-9]+/)
   const hints = [...segments, ...words]
   const textHints = [...hints, ...segments.slice(1).map((segment, index) => segments[index] + segment)]
   const textField = textTypes.get(type) ?? (['', 'string', 'float', 'number', 'dimension'].includes(type)
     ? textHints.map(hint => textTypes.get(hint)).find(Boolean) : undefined)
-  if (type === 'typography' || textField || !type && isRecord(value) && Object.hasOwn(value, 'fontFamily')) {
+  if (named === 'typography' || !named && (type === 'typography' || textField || !type && isRecord(value) && Object.hasOwn(value, 'fontFamily'))) {
     const text = typographyValue(textField ? { [textField]: value } : isRecord(value) ? value : {})
-    if (text) return ['typography', name, text]
+    if (text) return ['typography', named ? qualified('typography') : name, text]
     return
   }
-  if (['color', 'colour', 'rgb', 'rgba'].includes(type) || !type && colourValue(value) !== undefined ||
-    ['', 'string'].includes(type) && hints.some(hint => /^(?:colors?|colours?|palette)$/.test(hint))) {
+  if (named === 'colours' || !named && (['color', 'colour', 'rgb', 'rgba'].includes(type) || !type && colourValue(value) !== undefined ||
+    ['', 'string'].includes(type) && hints.some(hint => /^(?:colors?|colours?|palette)$/.test(hint)))) {
     const colour = colourValue(value)
-    if (colour) return ['colours', name.startsWith('colour.') ? name : 'colour.' + name, colour]
+    if (colour) return ['colours', qualified('colours'), colour]
     return
   }
-  if (['shadow', 'boxshadow', 'dropshadow', 'elevation'].includes(type) ||
-    ['', 'string'].includes(type) && hints.some(hint => /^(?:shadows?|boxshadow|elevation)$/.test(hint))) {
+  if (named === 'elevation' || !named && (['shadow', 'boxshadow', 'dropshadow', 'elevation'].includes(type) ||
+    ['', 'string'].includes(type) && hints.some(hint => /^(?:shadows?|boxshadow|elevation)$/.test(hint)))) {
     const shadow = shadowValue(value)
-    if (shadow) return ['elevation', name, shadow]
+    if (shadow) return ['elevation', named ? qualified('elevation') : name, shadow]
     return
   }
-  if (['icon', 'svg'].includes(type) || ['', 'string'].includes(type) && hints.some(hint => /^(?:icons?|svg)$/.test(hint))) {
+  if (named === 'icons' || !named && (['icon', 'svg'].includes(type) || ['', 'string'].includes(type) && hints.some(hint => /^(?:icons?|svg)$/.test(hint)))) {
     const svg = svgValue(value)
-    if (svg) return ['icons', name, svg]
+    if (svg) return ['icons', named ? qualified('icons') : name, svg]
     return
   }
   const specific = dimensionTypes.get(type)
   const generic = ['dimension', 'number', 'float'].includes(type)
-  if (specific || generic || !type) {
-    const category = specific ?? hints.map(hint => dimensionTypes.get(hint)).find(Boolean)
+  if (named || specific || generic || !type) {
+    const category = named ?? specific ?? hints.map(hint => dimensionTypes.get(hint)).find(Boolean)
       ?? (type === 'dimension' ? 'spacing' : undefined)
     const size = pixels(value)
     if (category && size !== undefined && size >= 0) {
-      const prefix = dimensionPrefix[category]
-      return [category, name.startsWith(prefix) ? name : prefix + name, size]
+      return [category, qualified(category), size]
     }
   }
 }
@@ -233,6 +236,14 @@ export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<Col
   const colourReferences: Partial<Record<ColourToken, ColourToken>> = {}
   const colourId = (name: string): ColourToken => name.startsWith('colour.') ? name as ColourToken : `colour.${name}`
   const lookupPrimitive = primitiveReferenceLookup(primitives ?? new Map())
+  const sourcePaths = new Map<string, string | undefined>()
+  for (const name of tokens.keys()) {
+    const path = name.replaceAll('/', '.')
+    sourcePaths.set(path, sourcePaths.has(path) ? undefined : name)
+  }
+  function sourceKey(reference: string) {
+    return tokens.has(reference) ? reference : sourcePaths.get(reference.replaceAll('/', '.'))
+  }
   function referenceTo(value: unknown) {
     return typeof value === 'string' ? /^\{([^{}]+)\}$/.exec(value.trim())?.[1]?.trim() : undefined
   }
@@ -243,20 +254,21 @@ export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<Col
       if (current.type) return normalizeType(current.type)
       visited.add(current)
       const reference = referenceTo(current.value)
-      current = reference ? tokens.get(reference) ?? tokens.get(reference.replaceAll('/', '.')) : undefined
+      const key = reference && sourceKey(reference)
+      current = key ? tokens.get(key) : undefined
     }
     return ''
   }
   function resolve(value: unknown, trail: ReadonlySet<string>, onReference?: (id: ColourToken) => void): unknown {
     const reference = referenceTo(value)
     if (reference) {
-      const key = tokens.has(reference) ? reference : reference.replaceAll('/', '.')
-      const token = tokens.get(key)
+      const key = sourceKey(reference)
+      const token = key === undefined ? undefined : tokens.get(key)
       const id = colourId(reference)
       const primitive = lookupPrimitive(id)
       onReference?.(primitive ?? id)
       if (!token && primitive) return primitives?.get(primitive)
-      if (!token || trail.has(key)) throw new Error(`Cannot resolve the reference {${reference}} in this file.`)
+      if (key === undefined || !token || trail.has(key)) throw new Error(`Cannot resolve the reference {${reference}} in this file.`)
       return resolve(token.value, new Set([...trail, key]), onReference)
     }
     if (Array.isArray(value)) return value.map(item => resolve(item, trail))
@@ -270,7 +282,10 @@ export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<Col
       const value = resolve(token.value, new Set([name]), id => { reference = id })
       const entry = interpret(name, type, value)
       if (entry) {
-        const [category, id, value] = entry
+        const [category, canonicalId, value] = entry
+        // Keep existing primitive IDs when an older import stored the namespace twice.
+        const id = category === 'colours' && primitiveShadeParts(canonicalId)
+          ? lookupPrimitive(canonicalId as ColourToken) ?? canonicalId : canonicalId
         Object.defineProperty(foundations[category], id, { value, enumerable: true, writable: true, configurable: true })
         const target = token.figmaAlias ? colourId(token.figmaAlias) : reference
         if (category === 'colours' && target) colourReferences[id as ColourToken] = target

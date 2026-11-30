@@ -1,4 +1,5 @@
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
+import { docSectionRequirement } from '../domain/documentation.ts'
 import type { Entity, Project } from '../domain/project.ts'
 import { currentVersion } from './catalogue.tsx'
 import { AttentionRow } from './attention-row.tsx'
@@ -6,7 +7,8 @@ import { AttentionRow } from './attention-row.tsx'
 const openCalls = '#foundations/colours/docs/decisions'
 
 export function WorkspaceProposals({ workspace }: { workspace: WorkspaceDraft }) {
-  const decisions = workspace.colourDocumentation?.written?.decisions?.filter(block => block.body.trim()) ?? []
+  const docs = workspace.colourDocumentation
+  const decisions = docSectionRequirement('decisions', docs) === 'not-applicable' ? [] : docs?.written?.decisions?.filter(block => block.body.trim()) ?? []
   return <section className="onboarding-panel workspace-proposals" aria-labelledby="open-colour-decisions">
     <h2 id="open-colour-decisions">Open colour decisions</h2>
     {decisions.length > 0 ? <ul className="attention-list">{decisions.map(block =>

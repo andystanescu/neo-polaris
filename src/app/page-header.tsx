@@ -8,6 +8,8 @@ import checkCircle from './assets/icon-check-circle.svg'
 import warning from './assets/icon-alert-triangle.svg'
 import restore from './assets/icon-rotate-ccw.svg'
 import lock from './assets/icon-lock.svg'
+import discardIcon from './assets/icon-trash.svg'
+import downloadIcon from './assets/icon-export.svg'
 import { Tooltip } from './tooltip.tsx'
 import './page-header.css'
 
@@ -17,6 +19,8 @@ export type HeaderAction = { label: string; icon?: string; iconOnly?: boolean; o
 )
 
 type HeaderTab = { id: string; label: string; href: string }
+type EditAction = { onClick: () => void; disabled?: boolean; disabledReason?: string; opensDialog?: boolean; label?: string }
+type EditableActions = { discard: EditAction; download: EditAction; save: EditAction }
 
 function HeaderIcon({ src }: { src: string }) {
   return <span className="page-header-icon" aria-hidden="true"
@@ -193,12 +197,17 @@ export function SaveStatus({ state, elapsed, draftStored }: {
   </span>
 }
 
-export function PageHeader({ title, id, titleRef, description, meta, ancestors, version, status, primary, secondary, secondaryActions, tertiary, tertiaryActions, overflow, tabs }: {
+export type PageHeaderProps = {
   title: string; id: string; titleRef?: Ref<HTMLHeadingElement>; description?: string; meta?: string
   ancestors?: BreadcrumbLink[]; version?: string; status?: ReactNode
   primary?: HeaderAction; secondary?: HeaderAction; secondaryActions?: HeaderAction[]; tertiary?: HeaderAction; tertiaryActions?: HeaderAction[]; overflow?: HeaderAction[]
+  editable?: EditableActions
   tabs?: { items: HeaderTab[]; active: string; panelId: string; label: string }
-}) {
+}
+
+export function PageHeader({ title, id, titleRef, description, meta, ancestors, version, status, primary: customPrimary,
+  secondary, secondaryActions, tertiary, tertiaryActions, overflow, tabs, editable }: PageHeaderProps) {
+  const primary = editable ? { ...editable.save, label: editable.save.label ?? 'Save' } : customPrimary
   const hasOverflow = Boolean(overflow?.length)
   return <header className="page-header">
     {ancestors?.length ? <Breadcrumb ancestors={ancestors} current={title} /> : null}
@@ -217,6 +226,10 @@ export function PageHeader({ title, id, titleRef, description, meta, ancestors, 
           {...(primary && secondary ? { narrowAction: secondary } : {})} />}
         {tertiary && <HeaderButton action={tertiary} tertiary />}
         {tertiaryActions?.map(action => <HeaderButton key={action.label} action={action} tertiary />)}
+        {editable && <>
+          <HeaderButton tertiary action={{ ...editable.discard, label: editable.discard.label ?? 'Discard', icon: discardIcon, iconOnly: true }} />
+          <HeaderButton tertiary action={{ ...editable.download, label: editable.download.label ?? 'Download', icon: downloadIcon, iconOnly: true }} />
+        </>}
         {secondary && <HeaderButton action={secondary} mobileOverflow={Boolean(primary)} />}
         {secondaryActions?.map(action => <HeaderButton key={action.label} action={action} />)}
         {primary && <HeaderButton action={primary} primary />}

@@ -2,6 +2,7 @@ import { resolveProperty, resolveToken } from './foundations.ts'
 import type { Foundations } from './foundations.ts'
 import { resolveVersion } from './project.ts'
 import type { Arrangement, ComponentVersion, LayoutVersion, PatternVersion, Project, Reference, Region, Version } from './project.ts'
+import type { DarkElevationStyles } from './elevation.ts'
 
 type ResolvedArrangement = Omit<Arrangement, 'gap'> & { readonly gapPx: number }
 
@@ -34,8 +35,8 @@ function resolveArrangement(foundations: Foundations, arrangement: Arrangement):
   }
 }
 
-export function resolveComposition(project: Project, root: Reference): ResolvedComposition {
-  return resolveTree(project, resolveVersion(project, root))
+export function resolveComposition(project: Project, root: Reference, darkElevation?: DarkElevationStyles): ResolvedComposition {
+  return resolveTree(project, resolveVersion(project, root), darkElevation)
 }
 
 function regionAccepts(
@@ -62,13 +63,18 @@ export function listRegionOptions(project: Project, owner: Reference<'pattern' |
   })
 }
 
-function resolveElement(version: ComponentVersion, properties: ResolvedProperties): ResolvedElement {
+function resolveElement(version: ComponentVersion, properties: ResolvedProperties, darkElevation?: DarkElevationStyles): ResolvedElement {
   const { element, content, styles } = version.structure
   const resolvedStyles = Object.fromEntries(Object.entries(styles).map(([style, property]) => {
     const value = Object.hasOwn(properties, property) ? properties[property] : undefined
     if (value === undefined) throw new Error(`Unknown style property "${version.entityId}/${property}"`)
     return [style, value]
   }))
+  const shadow = version.properties[styles.boxShadow ?? '']
+  if (shadow?.kind === 'elevation' && darkElevation && Object.hasOwn(darkElevation, shadow.token)) {
+    const surface = darkElevation[shadow.token]?.backgroundColor
+    if (surface) resolvedStyles.backgroundColor = surface
+  }
   if (content === undefined) return { element, styles: resolvedStyles }
 
   const text = Object.hasOwn(properties, content) ? properties[content] : undefined
@@ -78,14 +84,15 @@ function resolveElement(version: ComponentVersion, properties: ResolvedPropertie
   return { element, content: text, styles: resolvedStyles }
 }
 
-function resolveTree(project: Project, version: Version): ResolvedComposition {
+function resolveTree(project: Project, version: Version, darkElevation?: DarkElevationStyles): ResolvedComposition {
   const { foundations } = project
   const properties = Object.fromEntries(Object.entries(version.properties).map(([name, value]) =>
-    [name, resolveProperty(foundations, value)],
+    [name, value.kind === 'elevation' && darkElevation && Object.hasOwn(darkElevation, value.token)
+      ? darkElevation[value.token]!.boxShadow : resolveProperty(foundations, value)],
   ))
 
   if (version.kind === 'component') {
-    return { kind: 'component', version, properties, element: resolveElement(version, properties) }
+    return { kind: 'component', version, properties, element: resolveElement(version, properties, darkElevation) }
   }
 
   const regions = version.regions.flatMap((region): ResolvedRegion[] => {
@@ -101,7 +108,7 @@ function resolveTree(project: Project, version: Version): ResolvedComposition {
       if (!regionAccepts(version, region, child)) {
         throw new Error(`Region "${location}" cannot contain ${child.contract.purpose} ${child.kind} "${child.entityId}"`)
       }
-      return resolveTree(project, child)
+      return resolveTree(project, child, darkElevation)
     })
 
     return [{

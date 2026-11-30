@@ -1,5 +1,6 @@
 import { describeTypography, type ColourToken, type Foundations, type FoundationValue } from '../domain/foundations.ts'
-import { categories, categoryNames, type Category } from '../domain/catalogue.ts'
+import { categories, categoryNames, foundationTokenLabel, type Category } from '../domain/catalogue.ts'
+import { colourTokenPath } from '../domain/colours.ts'
 import type { Project } from '../domain/project.ts'
 import { resolveComposition } from '../domain/composition.ts'
 import { emptyWorkspaceProject, type JsonImportReview } from '../domain/workspace-import.ts'
@@ -22,7 +23,8 @@ export function getReviewAreas(foundations: Foundations, fillGaps: boolean, colo
         : typeof value === 'object' ? describeTypography(value)
         : kind === 'icons' ? 'SVG' : value
       const selectionId = kind === 'typography' || kind === 'icons' || kind === 'elevation' ? `${kind}:${token}` : token
-      return [{ id: selectionId, token, label: `${token} · ${detail}`, kind, value }]
+      const name = kind === 'colours' ? colourTokenPath(token as ColourToken) : foundationTokenLabel(kind, token)
+      return [{ id: selectionId, token, label: `${name} · ${detail}`, kind, value }]
     })
     const found = read(foundations)
     const defaults = fillGaps && !found.length ? read(phaseOneProject.foundations) : []

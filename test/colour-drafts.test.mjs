@@ -5,7 +5,8 @@ import { recordColourRevision, restoreColourRevision } from '../src/domain/colou
 import { compareColourHistory, compareHistoryPair } from '../src/domain/colour-history.ts'
 import { summariseColourDraftChanges } from '../src/domain/colour-draft-changes.ts'
 import { publishColourVersion, publishedColourVersions, reviewColourPublication } from '../src/domain/colour-publication.ts'
-import { changedDocSections, docSectionReview } from '../src/domain/documentation.ts'
+import { changedDocSections, docSectionRequirement, docSectionReview, restoreDocSection } from '../src/domain/documentation.ts'
+import { documentationMarkdown, markdownTable } from '../src/domain/doc-markdown.ts'
 import { recentWorkspaceVersions } from '../src/domain/recent-versions.ts'
 import { emptyWorkspaceProject } from '../src/domain/workspace-import.ts'
 
@@ -108,7 +109,7 @@ test('recovers a draft separately and saves the old draft and restored version t
   assert.equal(readColourDraft(workspace), undefined)
 })
 
-test('publishes a saved snapshot with acknowledged failures and preserves it across later saves', () => {
+test('publishes a saved snapshot with non-blocking WCAG AA warnings and preserves it across later saves', () => {
   const snapshot = { ...first, colours: { ...originalColours, 'colour.bg.surface': '#123456' }, settings: {
     ...settings, bindings: { ...settings.bindings, 'colour.bg.surface': { light: 'colour.brand.500', dark: 'colour.brand.500' } },
   } }
@@ -122,23 +123,25 @@ test('publishes a saved snapshot with acknowledged failures and preserves it acr
     ['colour.text.primary', 'colour.bg.surface', 'dark', 1, 4.5],
   ])
   assert.deepEqual(publishedColourVersions(entries), [])
-  assert.equal(publishColourVersion(entries, snapshot.savedAt, workspace.project, releaseDate, false), undefined)
-  const released = publishColourVersion(entries, snapshot.savedAt, workspace.project, releaseDate, true)
+  const released = publishColourVersion(entries, snapshot.savedAt, workspace.project, releaseDate)
   assert.deepEqual(released[1], { ...snapshot, publication: { at: releaseDate, acknowledgedFailures: 2 } })
   assert.equal(released[0], newer)
-  assert.equal(publishColourVersion(released, snapshot.savedAt, workspace.project, releaseDate, true), undefined)
-  const nextRelease = publishColourVersion(released, newer.savedAt, workspace.project, '2026-02-03T00:00:00Z', false)
+  assert.equal(publishColourVersion(released, snapshot.savedAt, workspace.project, releaseDate), undefined)
+  const nextRelease = publishColourVersion(released, newer.savedAt, workspace.project, '2026-02-03T00:00:00Z')
   const history = recordColourRevision(nextRelease, { ...first, savedAt: '2026-02-04T00:00:00Z', incomplete: true })
   assert.deepEqual(publishedColourVersions(history).map(entry => entry.savedAt), [newer.savedAt, snapshot.savedAt])
-  const outOfOrder = publishColourVersion(publishColourVersion(entries, newer.savedAt, workspace.project, releaseDate, false),
-    snapshot.savedAt, workspace.project, '2026-02-03T00:00:00Z', true)
+  const outOfOrder = publishColourVersion(publishColourVersion(entries, newer.savedAt, workspace.project, releaseDate),
+    snapshot.savedAt, workspace.project, '2026-02-03T00:00:00Z')
   assert.deepEqual(publishedColourVersions(outOfOrder).map(entry => entry.savedAt), [snapshot.savedAt, newer.savedAt])
+
+  const excluded = { ...snapshot, settings: { ...snapshot.settings, excludedPairs: [JSON.stringify(['colour.text.primary', 'colour.bg.surface'])] } }
+  assert.deepEqual(reviewColourPublication(excluded, workspace.project), { ready: true, failures: [] })
 })
 
-test('rejects incomplete and older unmapped snapshots even after acknowledging contrast warnings', () => {
+test('still requires complete semantic mappings to publish', () => {
   for (const version of [{ ...first, incomplete: true }, { savedAt: first.savedAt, colours: first.colours },
     { ...first, settings: { ...settings, bindings: { 'colour.text.primary': { light: 'colour.brand.500', dark: 'colour.brand.900' } } } }]) {
-    assert.equal(publishColourVersion([version], version.savedAt, workspace.project, '2026-02-02T00:00:00Z', true), undefined)
+    assert.equal(publishColourVersion([version], version.savedAt, workspace.project, '2026-02-02T00:00:00Z'), undefined)
   }
 })
 
@@ -163,6 +166,42 @@ test('marks written sections for review when their generated figures change', ()
   assert.deepEqual(changedDocSections({}, docs).map(section => section.id), ['accessibility'])
   const revision = { ...first, settings: { ...settings, documentation: docs } }
   assert.deepEqual(restoreColourRevision(revision, settings).documentation, docs)
+})
+
+test('only required documentation reports missing or stale sections', () => {
+  const starter = { accessibility: [{ id: 'intro', label: 'Intro', body: 'Check both modes.' }] }
+  assert.equal(docSectionReview('building', {}, starter, false).status, 'optional')
+  assert.equal(docSectionReview('building', { requirements: { building: 'required' } }, starter, false).status, 'missing')
+  const optional = { requirements: { content: 'optional', accessibility: 'optional' } }
+  assert.equal(docSectionReview('content', optional, starter, false).status, 'optional')
+  assert.equal(docSectionReview('accessibility', optional, starter, true, 'changed source').status, 'optional')
+  const excluded = { requirements: { accessibility: 'not-applicable' } }
+  const review = docSectionReview('accessibility', excluded, starter, true, 'changed source')
+  assert.equal(review.status, 'not-applicable')
+  assert.equal(review.blocks[0].body, 'Check both modes.')
+})
+
+test('includes requirement-only changes in draft and history and restores the previous requirement', () => {
+  const base = { ...settings, colours: originalColours }
+  const draft = { ...base, documentation: { requirements: { content: 'optional' } } }
+  assert.equal(summariseColourDraftChanges(base, draft).docs, true)
+  assert.deepEqual(changedDocSections({}, draft.documentation).map(section => section.id), ['content'])
+  const diff = compareColourHistory({ ...first, settings: base }, { ...first, settings: draft }, workspace.project, {})
+  const change = diff.find(item => item.doc === 'content')
+  assert.equal(change.before.detail, 'Required')
+  assert.equal(change.after.detail, 'Optional')
+  const restored = restoreDocSection('content', draft.documentation, {})
+  assert.equal(docSectionRequirement('content', restored), 'required')
+  assert.deepEqual(changedDocSections({}, restored), [])
+})
+
+test('exports generated Markdown with headings and table cells escaped', () => {
+  const table = markdownTable(['Palette', 'Base'], [['Brand | UI\n[*]', '#121212']])
+  const markdown = documentationMarkdown('Colours', [
+    { title: 'Scale', blocks: [{ label: 'Primitive palettes', markdown: table }] },
+    { title: 'Empty', blocks: [{ label: 'Empty', markdown: '' }] },
+  ])
+  assert.equal(markdown, '# Colours\n\n## Scale\n\n### Primitive palettes\n\n| Palette | Base |\n| --- | --- |\n| Brand \\| UI \\[\\*\\] | \\#121212 |\n')
 })
 
 test('updates the incomplete colour version until it is complete', () => {

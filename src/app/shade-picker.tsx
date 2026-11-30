@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { contrastRatio, displayPalette, paletteShadeSteps, primitiveShadeSteps, type Palette, type Shade } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
-import { tokenPath } from './token-mapping-row.tsx'
+import { primitiveShadeLabel } from './token-mapping-row.tsx'
 import './shade-picker.css'
 
 const nearestToBase = [...primitiveShadeSteps].sort((a, b) => Math.abs(a - 500) - Math.abs(b - 500))
@@ -19,12 +19,14 @@ type ShadePickerProps = {
   pair: { label: string; colour: string | undefined; threshold: number; exempt: boolean } | undefined
   size?: 'default' | 'wide'
   readOnly?: boolean
+  popoverId?: string
   onChoose: (token: ColourToken) => void
 }
 
 export function ShadePicker({ label, title, fieldValue, fieldColour, palettes, names, current, fallback, previous,
-  pair, size = 'default', readOnly = false, onChoose }: ShadePickerProps) {
-  const id = useId()
+  pair, size = 'default', readOnly = false, popoverId, onChoose }: ShadePickerProps) {
+  const internalId = useId()
+  const id = popoverId ?? internalId
   const button = useRef<HTMLButtonElement>(null)
   const popup = useRef<HTMLDivElement>(null)
   const close = useRef<HTMLButtonElement>(null)
@@ -49,7 +51,7 @@ export function ShadePicker({ label, title, fieldValue, fieldColour, palettes, n
   const missingCurrent = Boolean(current && !fieldColour)
   const defined = rows.filter(row => row.colour).length
   const partial = rows.length > defined
-  const currentLabel = current ? tokenPath(current) : fieldValue
+  const currentLabel = current ? primitiveShadeLabel(current, names) : fieldValue
 
   useLayoutEffect(() => {
     const panel = popup.current, trigger = button.current
@@ -112,7 +114,7 @@ export function ShadePicker({ label, title, fieldValue, fieldColour, palettes, n
       aria-haspopup="dialog" aria-expanded={open} aria-controls={id} aria-labelledby={`${id}-label ${id}-value`}>
       <span className="shade-picker-field-swatch" data-missing={!fieldColour} style={{ backgroundColor: fieldColour }} aria-hidden="true" />
       <code id={id + '-value'} title={fieldValue}>{fieldValue}</code>
-      <span className="shade-picker-icon shade-picker-chevron" aria-hidden="true" />
+      <span className="select-chevron" aria-hidden="true" />
     </button>
     <div ref={popup} id={id} popover="auto" role="dialog" aria-labelledby={id + '-title'} className="shade-picker-popup" data-size={size} data-ready={open}
       onToggle={event => {
@@ -153,7 +155,7 @@ export function ShadePicker({ label, title, fieldValue, fieldColour, palettes, n
         {rows.length ? <div ref={list} className="shade-picker-list" role="listbox" aria-label="Shades" onKeyDown={moveShade}
           tabIndex={activeRow ? undefined : 0}>
           {rows.map(row => {
-            const name = tokenPath(row.token)
+            const name = primitiveShadeLabel(row.token, names)
             const ratio = row.ratio === undefined ? '—' : `${row.ratio.toFixed(2)}:1`
             const description = row.colour ? `${name}, ${row.ratio === undefined ? 'contrast unavailable' : `${row.ratio.toFixed(2)} to 1 on ${pair?.label}, ${row.rating}`}`
               : `${name}, not set, unavailable`
@@ -177,7 +179,7 @@ export function ShadePicker({ label, title, fieldValue, fieldColour, palettes, n
             : failing || missingCurrent || partial ? 'shade-picker-alert' : 'shade-picker-info'}`} aria-hidden="true" />}
           <p>{readOnly ? 'View only. Ask an editor to change this mapping.' : <>
             {missingCurrent ? `${currentLabel} is missing. Choose an available shade to save.`
-              : failing ? `${currentLabel} is below ${pair?.threshold}:1. Saved contrast failures appear on Home.`
+              : failing ? `${currentLabel} is below ${pair?.threshold}:1. Saved contrast warnings appear on Home.`
               : previous ? `Changed from ${previous} to ${currentLabel}. Save to keep the change.`
               : `Picking a shade is an unsaved change. Current ${currentLabel}.`}
             {partial && <> {defined} of {rows.length} shades are set. Add missing shades in Primitives.</>}

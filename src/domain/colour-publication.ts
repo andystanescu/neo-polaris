@@ -11,15 +11,16 @@ export function reviewColourPublication(revision: ColourHistory, project: Projec
   const { colours, settings } = revision
   const bindings = settings?.bindings ?? {}
   const { semantic, palettes } = splitColours(colours)
-  const data = semanticColourGroups(semanticColourEntries(semantic, colours, bindings), colours, bindings, settings?.groups ?? {}, project, palettes)
+  const data = semanticColourGroups(semanticColourEntries(semantic, colours, bindings), colours, bindings,
+    settings?.groups ?? {}, project, palettes, settings?.excludedPairs)
   const { failures } = summariseBackgroundContrast(data.backgroundChecks)
   return { ready: !revision.incomplete && data.blockers.size === 0, failures }
 }
 
-export function publishColourVersion(history: readonly ColourHistory[], id: string, project: Project, at: string, acknowledged: boolean) {
+export function publishColourVersion(history: readonly ColourHistory[], id: string, project: Project, at: string) {
   const revision = history.find(entry => entry.savedAt === id)
   if (!revision || revision.publication) return
   const { ready, failures } = reviewColourPublication(revision, project)
-  if (!ready || (failures.length > 0 && !acknowledged)) return
+  if (!ready) return
   return history.map(entry => entry === revision ? { ...entry, publication: { at, acknowledgedFailures: failures.length } } : entry)
 }

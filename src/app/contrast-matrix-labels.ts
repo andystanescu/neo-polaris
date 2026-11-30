@@ -1,4 +1,4 @@
-import { displayPalette } from '../domain/colours.ts'
+import { colourTokenPath, displayPalette } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 
 const labels: Partial<Record<ColourToken, string>> = {
@@ -51,6 +51,6 @@ const labels: Partial<Record<ColourToken, string>> = {
 }
 
 export function matrixTokenLabel(token: ColourToken) {
-  const path = token.replaceAll('/', '.')
+  const path = 'colour.' + colourTokenPath(token).replaceAll('/', '.')
   return labels[path as ColourToken] ?? displayPalette(path.split('.').slice(2).join('.') || path.slice('colour.'.length))
 }

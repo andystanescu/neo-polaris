@@ -23,6 +23,11 @@ import { BackgroundContrastSummary } from './background-contrast-summary.tsx'
 import { NeedsAttentionPanel } from './needs-attention-panel.tsx'
 import { ComponentWorkbench } from './component-workbench.tsx'
 import { FoundationEditor } from './foundation-editor.tsx'
+import { TypographyPage } from './typography-page.tsx'
+import { DimensionsPage } from './dimensions-page.tsx'
+import { ElevationPage } from './elevation-page.tsx'
+import { dimensionLabels } from '../domain/dimensions.ts'
+import { PublishedTypographyDocs, typographyLibraryDoc } from './typography-docs.tsx'
 import { ColoursPage } from './colours-page.tsx'
 import { HomeUsageStats } from './home-usage-stats.tsx'
 import { HomeJumpIn } from './home-jump-in.tsx'
@@ -315,6 +320,10 @@ const workspaceRoutes = [...workspaceAreas, ...reviewAreas]
 
 function workspaceLocation() {
   const [id, item, view, section] = window.location.hash.slice(1).split('?')[0]?.split('/') ?? []
+  if (id === 'foundations' && (item === 'spacing' || item === 'sizes' || item === 'radii')) {
+    return { area: workspaceAreas.find(area => area.id === 'foundations')!, item: 'dimensions',
+      view: dimensionLabels[item].toLowerCase(), section: view }
+  }
   return { area: workspaceRoutes.find(area => area.id === id) ?? homeArea, item, view, section }
 }
 
@@ -351,11 +360,12 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const setupItem = location.item === 'setup' ? setupItems.find(step => step.area === location.area.id && step.id === location.view) : undefined
   const { area, item, view, section } = workspace || setupItem ? location
     : { area: homeArea, item: undefined, view: undefined, section: undefined }
-  const libraryDocument = area.id === 'library' && item === 'colours-doc'
+  const typographyLibrary = area.id === 'library' && item === 'typography-doc'
+  const libraryDocument = typographyLibrary || area.id === 'library' && item === 'colours-doc'
   const isHome = area.id === 'home' && !setupItem
   const docIssues = useMemo(() => isHome && workspace ? colourDocIssues(workspace) : [], [isHome, workspace])
   const scan = useWorkspaceScan(isHome ? workspace?.project : undefined, isHome ? workspace?.semanticColourBindings : undefined,
-    isHome ? workspace?.colourDocumentation : undefined, docIssues)
+    isHome ? workspace?.colourDocumentation : undefined, docIssues, isHome ? workspace?.excludedContrastPairs : undefined)
   const [healthArea, setHealthArea] = useState<string>()
   const findings = scan.result?.findings.filter(finding => !healthArea || finding.area === healthArea)
   const backgroundContrast = scan.result?.backgroundContrast
@@ -369,7 +379,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const project = workspace?.project ?? emptyWorkspaceProject
   const content = useRef<HTMLElement>(null)
   useEffect(() => {
-    title.current?.focus()
+    if (!document.activeElement?.closest('.matrix-inspector')) title.current?.focus()
     function followHash() { setLocation(workspaceLocation()) }
     window.addEventListener('hashchange', followHash)
     return () => window.removeEventListener('hashchange', followHash)
@@ -380,12 +390,15 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
     onImportDialogOpened()
   }, [returnToImport, onImportDialogOpened])
   useEffect(() => {
-    const targetId = area.id === 'foundations' && !setupItem ? view ?? item : item
+    const targetId = area.id === 'foundations' && !setupItem ? item === 'dimensions' || item === 'elevation' ? section : view ?? item : item
     const target = targetId && content.current?.querySelector<HTMLElement>(`[data-search-target="${CSS.escape(targetId)}"]`)
     if (target) target.focus()
-  }, [area.id, item, view, setupItem])
+  }, [area.id, item, view, section, setupItem])
   function navigate(id: string, entry?: SearchEntry) {
-    window.location.hash = entry ? `${id}/${entry.category ? entry.category + '/' : ''}${encodeURIComponent(entry.id)}` : id
+    const category = entry?.category
+    const subpage = category === 'spacing' || category === 'sizes' || category === 'radii'
+      ? `dimensions/${dimensionLabels[category].toLowerCase()}/` : category === 'elevation' ? 'elevation/levels/' : category ? category + '/' : ''
+    window.location.hash = entry ? `${id}/${subpage}${encodeURIComponent(entry.id)}` : id
     setLocation(workspaceLocation())
     if (entry && area.id === id && item === encodeURIComponent(entry.id)) {
       content.current?.querySelector<HTMLElement>(`[data-search-target="${CSS.escape(item)}"]`)?.focus()
@@ -398,13 +411,17 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const category = area.id === 'foundations' && item && !setupItem ? categories.find(key => key === item)
     ?? categories.find(key => Object.keys(project.foundations[key] ?? {}).some(token => encodeURIComponent(token) === item)) : undefined
   const coloursPage = workspace && category === 'colours'
+  const typographyPage = workspace && category === 'typography'
+  const dimensionsPage = workspace && area.id === 'foundations' && !setupItem && item === 'dimensions'
+  const elevationPage = workspace && category === 'elevation'
   const previousRoute = useRef(location)
   useEffect(() => {
     const previous = previousRoute.current
     previousRoute.current = location
     if (previous.area === area && previous.item === item && (libraryDocument || (view === 'docs' && previous.view === 'docs'))) return
     if (item) {
-      if (!content.current?.querySelector('[data-search-target="' + CSS.escape(area.id === 'foundations' ? view ?? item : item) + '"]')) title.current?.focus()
+      if (!document.activeElement?.closest('.matrix-inspector') &&
+        !content.current?.querySelector('[data-search-target="' + CSS.escape(area.id === 'foundations' ? view ?? item : item) + '"]')) title.current?.focus()
     } else if (previous.item) {
       const href = '#' + previous.area.id + '/' + previous.item
       const card = content.current?.querySelector<HTMLAnchorElement>('a.component-card[href="' + CSS.escape(href) + '"]')
@@ -423,6 +440,21 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
     try { sessionStorage.setItem(`polaris.component-view.${selectedEntity.id}`, activeView) } catch { /* Keep the view in the URL. */ }
   }, [selectedEntity, activeView, view])
   const panelId = 'workspace-component-panel'
+  const entityHeader = selectedEntity ? {
+    title: selectedEntity.name, id: 'workspace-home', titleRef: title,
+    ancestors: [{ label: area.label, href: '#' + area.id }],
+    ...(version ? {
+      description: version.contract.intendedUse,
+      version: version.number,
+      tabs: {
+        active: activeView, panelId, label: `${selectedEntity.name} views`,
+        items: componentViews.map(tab => ({ ...tab, href: `#${area.id}/${item}/${tab.id}` })),
+      },
+    } : {}),
+  } : undefined
+  const workbench = activeView === 'configure' && workspace && selectedEntity && version && entityHeader
+    ? <ComponentWorkbench key={selectedEntity.id} workspace={workspace} entity={selectedEntity} initial={version}
+        onSave={onSaveWorkspace} header={entityHeader} panelId={panelId} searchTarget={item} /> : null
   return <div className="onboarding workspace-shell">
     <header className="onboarding-header">
       <FloatingNavigation items={workspace ? workspaceAreas : [homeArea]} current={area.id} profile={navigator.name}
@@ -437,24 +469,26 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       {workspace && !workspaceSaved && <p role="status">{replayOnboarding
         ? 'This workspace is for the onboarding replay. It is available until you refresh or sign out.'
         : 'This browser could not save the workspace. It remains available in this tab.'}</p>}
-      {setupItem ? <PageHeader title={setupItem.title} id="workspace-home" titleRef={title} ancestors={[{ label: 'Home', href: '#home' }]} />
+      {setupItem ? <SetupDestination key={setupItem.id} item={setupItem} workspace={workspace} onSave={onSaveWorkspace} titleRef={title} />
         : coloursPage ? <ColoursPage workspace={workspace} view={view ?? (item !== 'colours' ? item : undefined)}
-          docSection={section} titleRef={title} onSave={onSaveWorkspace} persistDraft={!replayOnboarding} />
-        : libraryDocument ? <PageHeader title="Colours documentation" id="workspace-home" titleRef={title}
-          description="Read the Colours documentation for the current published version."
+          section={section} titleRef={title} onSave={onSaveWorkspace} persistDraft={!replayOnboarding} />
+        : typographyPage ? <TypographyPage workspace={workspace} view={view ?? (item !== 'typography' ? item : undefined)}
+          section={section} titleRef={title} onSave={onSaveWorkspace} persistDraft={!replayOnboarding} />
+        : dimensionsPage ? <DimensionsPage workspace={workspace} view={view} section={section}
+          titleRef={title} onSave={onSaveWorkspace} persistDraft={!replayOnboarding} />
+        : elevationPage ? <ElevationPage workspace={workspace} view={view}
+          section={section ?? (item !== 'elevation' ? item : view && !['levels', 'preview', 'docs', 'history'].includes(view) ? view : undefined)}
+          titleRef={title} onSave={onSaveWorkspace} persistDraft={!replayOnboarding} />
+        : libraryDocument ? <PageHeader title={typographyLibrary ? 'Typography documentation' : 'Colours documentation'} id="workspace-home" titleRef={title}
+          description={typographyLibrary ? 'Read the Typography documentation for the current published version.'
+            : 'Read the Colours documentation for the current published version.'}
           ancestors={[{ label: 'Library', href: '#library' }]} />
-        : category ? <PageHeader title={categoryNames[category]} id="workspace-home" titleRef={title}
-          ancestors={[{ label: 'Foundations', href: '#foundations' }]} />
-        : selectedEntity ? <PageHeader title={selectedEntity.name} id="workspace-home" titleRef={title}
-        ancestors={[{ label: area.label, href: '#' + area.id }]}
-        {...(version ? {
-          description: version.contract.intendedUse,
-          version: version.number,
-          tabs: {
-            active: activeView, panelId, label: `${selectedEntity.name} views`,
-            items: componentViews.map(tab => ({ ...tab, href: `#${area.id}/${item}/${tab.id}` })),
-          },
-        } : {})} />
+        : category ? workspace && category !== 'colours'
+          ? <FoundationEditor key={category} workspace={workspace} category={category} onSave={onSaveWorkspace} titleRef={title} />
+          : <><PageHeader title={categoryNames[category]} id="workspace-home" titleRef={title}
+              ancestors={[{ label: 'Foundations', href: '#foundations' }]} />
+            <FoundationDetails foundations={project.foundations} category={category} /></>
+        : entityHeader ? workbench ?? <PageHeader {...entityHeader} />
         : area.id === 'home' ? <PageHeader title="Home" id="workspace-home" titleRef={title}
           {...(workspace ? {
             description: 'Review your workspace foundations and browse the components, patterns, and layouts in your draft.',
@@ -468,7 +502,6 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
           : <PageHeader title={area.label} id="workspace-home" titleRef={title}
             description={areaDescriptions[area.id as keyof typeof areaDescriptions]}
             {...(reviewAreas.includes(area) ? { ancestors: [{ label: 'Home', href: '#home' }] } : {})} />}
-      {setupItem && <SetupDestination key={setupItem.id} item={setupItem} workspace={workspace} onSave={onSaveWorkspace} />}
       {!setupItem && area.id === 'home' && workspace && <HomeUsageStats project={project} totals={scan.result?.totals} scanState={scan.state} />}
       {isHome && <div className="home-content" data-setup-complete={setupComplete}>
         <FirstTimeSetupPanel workspace={workspace} />
@@ -487,12 +520,11 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       {isHome && workspace && <HomeJumpIn />}
       {workspace && area.id === 'proposals' && <WorkspaceProposals workspace={workspace} />}
       {workspace && area.id === 'completeness' && <WorkspaceCompleteness project={project} />}
-      {!setupItem && !coloursPage && area.id === 'foundations' && (category ? (workspace && category !== 'colours' ? <FoundationEditor key={category} workspace={workspace} category={category} onSave={onSaveWorkspace} />
-          : <FoundationDetails foundations={project.foundations} category={category} />)
-        : <FoundationCards foundations={project.foundations} />)}
-      {selectedEntity && (version ? <section className="onboarding-panel workspace-search-target" id={panelId} role="tabpanel"
+      {!setupItem && !category && !dimensionsPage && area.id === 'foundations' && <FoundationCards foundations={project.foundations} bindings={workspace?.semanticColourBindings}
+        dimensions={workspace?.dimensionsSettings}
+        colourDraft={workspace && !replayOnboarding ? readColourDraft(workspace) : undefined} />}
+      {selectedEntity && !workbench && (version ? <section className="onboarding-panel workspace-search-target" id={panelId} role="tabpanel"
         aria-labelledby={`${panelId}-${activeView}`} data-search-target={item} tabIndex={0}>
-        {activeView === 'configure' && workspace && <ComponentWorkbench key={selectedEntity.id} workspace={workspace} entity={selectedEntity} initial={version} onSave={onSaveWorkspace} />}
         {activeView === 'overview' && <><h2>Overview</h2><p>Purpose: {version.contract.purpose}</p></>}
         {activeView === 'docs' && <><h2>Behaviour</h2>{version.contract.behaviour.length
           ? <ul>{version.contract.behaviour.map(note => <li key={note}>{note}</li>)}</ul> : <p>No behaviour guidance yet.</p>}</>}
@@ -513,9 +545,11 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
           </div>)}
         </dl></div>}
       </> : <p>No version details yet.</p>}</section>)}
-      {libraryDocument && workspace && <PublishedColoursDocs workspace={workspace} section={view} />}
+      {libraryDocument && workspace && (typographyLibrary ? <PublishedTypographyDocs workspace={workspace} section={view} />
+        : <PublishedColoursDocs workspace={workspace} section={view} />)}
       {area.id === 'library' && !item && workspace && <section className="onboarding-panel">
         <h2>Foundation documentation</h2><p><a href={coloursLibraryDoc}>Colours documentation</a></p>
+        <p><a href={typographyLibraryDoc}>Typography documentation</a></p>
       </section>}
       {!setupItem && !selectedEntity && !libraryDocument && ['components','patterns','layouts','library'].includes(area.id) && (visibleEntities.length
         ? <ul className="catalogue-grid" aria-label={area.label}>{visibleEntities.map(entity =>

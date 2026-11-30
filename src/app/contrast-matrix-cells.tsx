@@ -35,7 +35,7 @@ export function MatrixCell({ pair, mode, foreground, background, selected, filte
   const name = `${matrixTokenLabel(pair.foreground)} on ${matrixTokenLabel(pair.background)}`
   const measurement = ratio ? `, ${ratio} to 1` : ''
   const label = `${name}, ${tokenPath(pair.foreground)} on ${tokenPath(pair.background)}, ${counts ? `${matrixResults[result]}${measurement}${pair.exempt ? '' : `, needs ${pair.threshold} to 1`}`
-    : `not used together${blank ? '' : measurement}`}`
+    : pair.excluded ? 'not allowed' : `not used together${blank ? '' : measurement}`}`
   return <td role="gridcell" aria-selected={selected} data-selected={selected} data-result={counts ? result : undefined} className="matrix-grid-cell">
     <button type="button" data-pair={pair.key} className="matrix-cell" ref={buttonRef} tabIndex={selected ? 0 : -1}
       aria-label={label} title={label} onClick={onSelect} onKeyDown={event => {
@@ -49,7 +49,7 @@ export function MatrixCell({ pair, mode, foreground, background, selected, filte
       </MatrixSample>
       <span className="matrix-cell-ratio" data-result={counts ? result : undefined}>
         {counts && (result === 'fails' || result === 'close' || result === 'pass') && <MatrixResultIcon result={result} />}
-        {showRatios || !counts ? ratio ?? '—' : result === 'exempt' ? '—' : matrixResults[result]}
+        {pair.excluded ? 'Not allowed' : showRatios || !counts ? ratio ?? '—' : result === 'exempt' ? '—' : matrixResults[result]}
       </span></>}
     </button>
   </td>

@@ -3,7 +3,7 @@ import { splitColours, type SemanticBindings } from './colours.ts'
 import { resolveComposition } from './composition.ts'
 import { MissingFoundationToken, type ColourToken } from './foundations.ts'
 import type { Project } from './project.ts'
-import type { Documentation } from './documentation.ts'
+import { docSectionRequirement, type Documentation } from './documentation.ts'
 import { semanticColourEntries, semanticColourGroups, summariseBackgroundContrast } from './semantic-colour-groups.ts'
 
 export type HealthCounts = { fails: number; warnings: number; decisions: number }
@@ -46,7 +46,7 @@ function validFoundationValue(category: Category, value: unknown) {
 }
 
 export function scanWorkspace(project: Project, bindings: SemanticBindings = {}, colourDocumentation?: Documentation,
-  documentationIssues: readonly DocumentationIssue[] = []) {
+  documentationIssues: readonly DocumentationIssue[] = [], excludedPairs: readonly string[] = []) {
   const findings: HealthFinding[] = []
   for (const area of Object.keys(foundationAreas) as (keyof typeof foundationAreas)[]) {
     for (const category of foundationAreas[area]) {
@@ -90,17 +90,18 @@ export function scanWorkspace(project: Project, bindings: SemanticBindings = {},
   const colours = project.foundations.colours
   const { semantic, palettes } = splitColours(colours)
   const entries = semanticColourEntries(semantic, colours, bindings)
-  const { backgroundChecks } = semanticColourGroups(entries, colours, bindings, {}, project, palettes)
+  const { backgroundChecks } = semanticColourGroups(entries, colours, bindings, {}, project, palettes, excludedPairs)
   const backgroundContrast = summariseBackgroundContrast(backgroundChecks)
   for (const { foreground, background, mode, ratio, threshold } of backgroundContrast.failures) {
     const modeName = mode === 'light' ? 'Light' : 'Dark'
     const path = (token: ColourToken) => token.slice('colour.'.length).replaceAll('.', '/')
-    findings.push({ id: JSON.stringify([foreground, background, mode]), area: 'colours', category: 'foundations', group: 'colour', location: 'Colours › Semantic', severity: 'fails',
+    findings.push({ id: JSON.stringify([foreground, background, mode]), area: 'colours', category: 'foundations', group: 'colour', location: 'Colours › Semantic', severity: 'warnings',
       title: `${path(foreground)} is ${ratio.toFixed(2)}:1 on ${path(background)}`, detail: `${modeName} mode. WCAG AA requires ${threshold}:1.`,
       href: `#foundations/colours/${encodeURIComponent(foreground)}` })
   }
 
-  for (const block of colourDocumentation?.written?.decisions ?? []) {
+  const decisions = docSectionRequirement('decisions', colourDocumentation) === 'not-applicable' ? [] : colourDocumentation?.written?.decisions
+  for (const block of decisions ?? []) {
     const detail = block.body.trim()
     if (!detail) continue
     const title = block.label.trim() || 'Open colour decision'

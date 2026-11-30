@@ -1,6 +1,6 @@
 import { buildContrastMatrix, isMatrixPair, matrixResult, matrixResults } from './contrast-matrix.ts'
 import { splitColours, type ColourHistory } from './colours.ts'
-import { changedDocSections, docWrittenBlocks, type DocSectionId, type DocStarter } from './documentation.ts'
+import { changedDocSections, docRequirements, docSectionRequirement, docWrittenBlocks, type DocSectionId, type DocStarter } from './documentation.ts'
 import type { ColourToken } from './foundations.ts'
 import { semanticColourEntries, semanticColourGroups } from './semantic-colour-groups.ts'
 import type { Project } from './project.ts'
@@ -131,11 +131,14 @@ export function compareColourHistory(before: ColourHistory | undefined, after: C
   }
   const oldDocs = before?.settings?.documentation, newDocs = after.settings?.documentation
   for (const section of changedDocSections(oldDocs, newDocs)) {
+    const requirementChanged = docSectionRequirement(section.id, oldDocs) !== docSectionRequirement(section.id, newDocs)
     const text = (revision: ColourHistory | undefined) => {
       if (!revision) return
       const docs = revision.settings?.documentation ?? {}
       const written = docWrittenBlocks(section.id, docs, starter).map(block => `${block.label}\n${block.body}`).join('\n\n')
-      return written || docs.reviewed?.[section.id] ? { label: written || 'No written blocks', detail: docs.reviewed?.[section.id] ? 'Review recorded' : undefined } : undefined
+      const detail = [requirementChanged && docRequirements[docSectionRequirement(section.id, docs)],
+        docs.reviewed?.[section.id] && 'Review recorded'].filter(Boolean).join(' · ')
+      return written || detail ? { label: written || 'No written blocks', detail: detail || undefined } : undefined
     }
     const old = text(before), next = text(after)
     changes.push({ id: `docs:${section.id}`, doc: section.id, title: section.id === 'anatomy' ? 'Scale' : section.id === 'variants' ? 'Tokens & modes' : section.title,

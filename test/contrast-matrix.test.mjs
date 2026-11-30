@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { contrastRatio, splitColours } from '../src/domain/colours.ts'
-import { buildContrastMatrix, isMatrixPair, matrixBackgroundGroups, matrixPair, matrixResult, matrixVisibleRows, previewMatrixFix, suggestMatrixShade } from '../src/domain/contrast-matrix.ts'
+import { buildContrastMatrix, isMatrixPair, matrixBackgroundGroups, matrixPair, matrixPairKey, matrixResult, matrixVisibleRows, previewMatrixFix, suggestMatrixShade } from '../src/domain/contrast-matrix.ts'
 import { semanticColourGroups } from '../src/domain/semantic-colour-groups.ts'
 import { emptyWorkspaceProject } from '../src/domain/workspace-import.ts'
+import { contrastPairHref, readContrastPairLocation, semanticTokenHref } from '../src/app/contrast-matrix-location.ts'
 
 const colours = {
   'colour.neutral.50': '#fff', 'colour.neutral.100': '#eee', 'colour.neutral.500': '#777',
@@ -36,6 +37,33 @@ const project = {
 }
 const data = semanticColourGroups(new Map(splitColours(colours).semantic), colours, bindings, {}, project)
 
+test('Semantic fix links preserve the exact pair and mode through the Colours route', () => {
+  const foreground = 'colour.text/link', background = 'colour.bg/surface'
+  const [area, item, tab, section] = contrastPairHref(foreground, background, 'dark').slice(1).split('/')
+  assert.deepEqual([area, item, tab], ['foundations', 'colours', 'contrast'])
+  const location = readContrastPairLocation(section)
+  assert.deepEqual(location, { mode: 'dark', key: matrixPairKey(foreground, background), foreground })
+  assert.equal(semanticTokenHref(location.foreground), '#foundations/colours/colour.text%2Flink')
+  assert.equal(readContrastPairLocation('light:%'), undefined)
+  assert.equal(readContrastPairLocation('dark:%5B%22wrong%22%2C%22colour.bg.surface%22%5D'), undefined)
+  assert.equal(readContrastPairLocation('invalid:pair'), undefined)
+})
+
+test('Semantic and Matrix check the same declared and used pairs and always skip exclusions', () => {
+  const foreground = 'colour.text.link'
+  const { semantic, palettes } = splitColours(colours)
+  for (const exclusions of [[], [matrixPairKey(foreground, 'colour.bg.subtle'), matrixPairKey(foreground, 'colour.bg.brand')]]) {
+    const sameRules = semanticColourGroups(new Map(semantic), colours, bindings, {}, project, palettes, exclusions)
+    const { pairs } = buildContrastMatrix(sameRules, bindings, project, exclusions)
+    const semanticKeys = new Set(sameRules.backgroundChecks.filter(check => check.foreground === foreground)
+      .map(check => matrixPairKey(check.foreground, check.background)))
+    const matrixKeys = new Set([...pairs.values()].filter(pair => pair.foreground === foreground && isMatrixPair(pair)).map(pair => pair.key))
+    assert.deepEqual(semanticKeys, matrixKeys)
+    assert.equal(semanticKeys.has(matrixPairKey(foreground, 'colour.bg.brand')), exclusions.length === 0)
+    assert.equal(sameRules.backgroundChecks.some(check => check.foreground === 'colour.icon.default' && check.background === 'colour.bg.brand'), false)
+  }
+})
+
 test('calculates both modes, categorises results and counts layout placements', () => {
   const { pairs, backgrounds } = buildContrastMatrix(data, bindings, project, [])
   assert.deepEqual(backgrounds, ['colour.bg.canvas', 'colour.bg.subtle', 'colour.bg.brand'])
@@ -51,7 +79,10 @@ test('calculates both modes, categorises results and counts layout placements', 
   assert.deepEqual(used.usage, [{ name: 'Screen', href: '#layouts/screen', count: 2 }])
   const excluded = buildContrastMatrix(data, bindings, project, [link.key, used.key]).pairs
   assert.equal(isMatrixPair(excluded.get(link.key)), false)
-  assert.equal(isMatrixPair(excluded.get(used.key)), true)
+  assert.equal(isMatrixPair(excluded.get(used.key)), false)
+  assert.deepEqual(excluded.get(link.key).ratios, { light: undefined, dark: undefined })
+  assert.deepEqual(excluded.get(used.key).ratios, { light: undefined, dark: undefined })
+  assert.deepEqual(excluded.get(used.key).usage, used.usage)
   assert.equal(suggestMatrixShade(link, 'light', data, bindings, pairs.values()).shade, 'colour.neutral.700')
   assert.equal(suggestMatrixShade(link, 'dark', data, bindings, pairs.values()), undefined)
 })

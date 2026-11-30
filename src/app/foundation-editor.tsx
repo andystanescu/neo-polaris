@@ -1,11 +1,15 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent, type Ref } from 'react'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import type { SaveWorkspace } from './preview-session.ts'
 import { describeTypography, type FoundationValue } from '../domain/foundations.ts'
-import { categoryNames, type Category } from '../domain/catalogue.ts'
+import { categoryNames, foundationTokenLabel, type Category } from '../domain/catalogue.ts'
+import { foundationReactDownload, workspaceReactDownload } from '../domain/react-export.ts'
 import { TextInput, NumberInput } from './form-fields.tsx'
 import { OptionChip } from './option-chip.tsx'
 import { IconButton } from './icon-button.tsx'
+import { FoundationTokenGroups } from './foundation-token-groups.tsx'
+import { PageHeader } from './page-header.tsx'
+import { downloadReact } from './download-file.ts'
 import search from './assets/icon-search.svg'
 
 type EditableCategory = Exclude<Category, 'colours'>
@@ -34,16 +38,19 @@ function Preview({ category, value }: { category: EditableCategory; value: Found
   return <code>{value}</code>
 }
 
-export function FoundationEditor({ workspace, category, onSave }: {
-  workspace: WorkspaceDraft; category: EditableCategory; onSave: SaveWorkspace
+export function FoundationEditor({ workspace, category, onSave, titleRef }: {
+  workspace: WorkspaceDraft; category: EditableCategory; onSave: SaveWorkspace; titleRef: Ref<HTMLHeadingElement>
 }) {
   const [editing, setEditing] = useState<string>()
   const [query, setQuery] = useState('')
   const [showUsage, setShowUsage] = useState(false)
   const [error, setError] = useState('')
   const [reading, setReading] = useState(false)
+  const editorForm = useRef<HTMLFormElement>(null)
   const values: Readonly<Partial<Record<string, FoundationValue>>> = workspace.project.foundations[category] ?? {}
-  const entries = Object.keys(values).filter(name => name.toLowerCase().includes(query.trim().toLowerCase()))
+  const searchTerm = query.trim().toLowerCase()
+  const entries = Object.keys(values).filter(name => name.toLowerCase().includes(searchTerm) ||
+    foundationTokenLabel(category, name).toLowerCase().includes(searchTerm))
   const previous = editing ? values[editing] : undefined
   const numeric = category === 'spacing' || category === 'sizes' || category === 'radii' || category === 'breakpoints'
 
@@ -60,7 +67,7 @@ export function FoundationEditor({ workspace, category, onSave }: {
     if (reading) return
     const form = new FormData(event.currentTarget)
     const name = String(form.get('name') ?? '').trim()
-    const token = editing || (name.startsWith(prefixes[category]) ? name : prefixes[category] + name)
+    const token = editing || prefixes[category] + foundationTokenLabel(category, name).replaceAll('/', '.')
     if (!editing && (!name || Object.hasOwn(values, token))) {
       setError('Enter a unique token name.')
       return
@@ -98,14 +105,26 @@ export function FoundationEditor({ workspace, category, onSave }: {
         return
       } finally { setReading(false) }
     }
-    onSave({ ...workspace, project: { ...workspace.project, foundations: {
+    if (!onSave({ ...workspace, project: { ...workspace.project, foundations: {
       ...workspace.project.foundations, [category]: { ...values, [token]: next },
-    } } }, 'Foundation token saved')
+    } } }, 'Foundation token saved')) return
     setEditing(undefined)
     setError('')
   }
 
-  return <section className="onboarding-panel reuse-editor">
+  return <>
+  <PageHeader title={categoryNames[category]} id="workspace-home" titleRef={titleRef}
+    ancestors={[{ label: 'Foundations', href: '#foundations' }]} editable={{
+      discard: { onClick: () => { setEditing(undefined); setError('') }, disabled: editing === undefined || reading,
+        disabledReason: reading ? 'The token is being saved.' : 'There is no open token edit.' },
+      download: { label: 'Download React', onClick: () => downloadReact(category === 'typography'
+        ? workspaceReactDownload(category, workspace.project.foundations, workspace.semanticColourBindings, workspace.typographySettings)
+        : foundationReactDownload(category, values)),
+        disabled: !Object.keys(values).length, disabledReason: 'Save a token before downloading.' },
+      save: { onClick: () => editorForm.current?.requestSubmit(), disabled: editing === undefined || reading,
+        disabledReason: reading ? 'The token is being saved.' : 'Open a token to edit or add one to save.' },
+    }} />
+  <section className="onboarding-panel reuse-editor">
     <div className="reuse-filter">
       <TextInput label={`Search ${categoryNames[category].toLowerCase()}`} type="search" value={query}
         onChange={event => setQuery(event.currentTarget.value)} error={undefined} />
@@ -114,19 +133,17 @@ export function FoundationEditor({ workspace, category, onSave }: {
       </IconButton>
       <OptionChip label="Show usage" selected={showUsage} onSelect={() => setShowUsage(!showUsage)} />
     </div>
-    {entries.length ? <dl className="workspace-tokens">{entries.map(name => {
+    {entries.length ? <FoundationTokenGroups category={category} tokens={entries} renderValue={name => {
       const value = values[name]
       if (value === undefined) return null
-      return <div key={name} data-search-target={encodeURIComponent(name)} tabIndex={-1}>
-        <dt>{name}</dt><dd className="foundation-value"><Preview category={category} value={value} />
-          {showUsage && <small>{usageCount(name)} version references</small>}
-          <button className="onboarding-button" type="button" onClick={() => { setEditing(name); setError('') }}>Edit</button>
-        </dd>
-      </div>
-    })}</dl> : <p>{query ? 'No matching entries.' : 'No entries yet.'}</p>}
+      return <><Preview category={category} value={value} />
+        {showUsage && <small>{usageCount(name)} version references</small>}
+        <button className="onboarding-button" type="button" onClick={() => { setEditing(name); setError('') }}>Edit</button>
+      </>
+    }} /> : <p>{query ? 'No matching entries.' : 'No entries yet.'}</p>}
     {editing === undefined ? <button className="onboarding-button" type="button"
-      onClick={() => { setEditing(''); setError('') }}>Add token</button> : <form className="reuse-form" key={editing} onSubmit={save}>
-      <TextInput label="Token name" name="name" defaultValue={editing} readOnly={Boolean(editing)} required error={undefined} autoFocus />
+      onClick={() => { setEditing(''); setError('') }}>Add token</button> : <form className="reuse-form" key={editing} ref={editorForm} onSubmit={save}>
+      <TextInput label="Token name" name="name" defaultValue={foundationTokenLabel(category, editing)} readOnly={Boolean(editing)} required error={undefined} autoFocus />
       {numeric ? <NumberInput name="value" label="Value" unit="px" min={0} step="any"
         defaultValue={typeof previous === 'number' ? previous : ''} required error={undefined} />
         : category === 'typography' ? <>
@@ -141,8 +158,7 @@ export function FoundationEditor({ workspace, category, onSave }: {
           <TextInput label="Shadow layers" name="value" defaultValue={typeof previous === 'string' ? previous : ''}
             helper="Separate multiple CSS shadows with commas." required error={undefined} />}
       {error && <p role="alert">{error}</p>}
-      <button className="onboarding-button" type="button" onClick={() => setEditing(undefined)}>Cancel</button>
-      <button className="onboarding-button" data-primary="true" type="submit" disabled={reading}>Save token</button>
+      <button type="submit" hidden disabled={reading}>Save token</button>
     </form>}
-  </section>
+  </section></>
 }

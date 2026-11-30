@@ -116,17 +116,16 @@
 }
 .colour-picker-entry { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--polaris-spacing-sm); }
 .colour-picker-entry :is(select, input) {
-  min-block-size: 36px;
+  min-block-size: 44px;
   border-radius: var(--polaris-radius-sm);
   padding-inline: 10px;
   color: inherit;
 }
 .colour-picker-entry select {
-  appearance: none; padding-inline-end: 24px;
-  background: var(--polaris-color-bg-canvas) url('./assets/icon-chevron-down.svg') right 6px center / 14px no-repeat;
+  padding-inline-end: 44px;
+  background: var(--polaris-color-bg-canvas);
   border: 0; font: inherit; font-size: 12px;
 }
-[data-theme='dark'] .colour-picker-entry select { appearance: auto; background-image: none; padding-inline-end: 3px; }
 .colour-picker-entry input { border: 1px solid var(--polaris-color-border-control); background: var(--polaris-color-bg-surface); }
 .colour-picker-entry input:focus { outline: 2px solid var(--polaris-color-border-focus); outline-offset: -2px; }
 .colour-picker-entry input[aria-invalid='true'] { outline: 2px solid var(--polaris-color-border-danger); outline-offset: -2px; }

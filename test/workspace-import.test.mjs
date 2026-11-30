@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { lockedShadeTokens, resolveSemanticColours } from '../src/domain/colours.ts'
+import { colourReactSource, lockedShadeTokens, resolveSemanticColours } from '../src/domain/colours.ts'
 import { emptyWorkspaceProject, mergeImportedColourBindings, readJsonTokenFiles, rebaseColourDraftAfterImport, reconcileJsonTokenFiles, reviewImportedColourMappings } from '../src/domain/workspace-import.ts'
 import { getImportJobs, getReviewAreas } from '../src/app/onboarding-import.ts'
 import { scanWorkspace } from '../src/domain/health.ts'
+import { semanticColourGroups } from '../src/domain/semantic-colour-groups.ts'
+import { groupFoundationTokens } from '../src/domain/catalogue.ts'
 
 const colour = value => ({ $type: 'color', $value: value })
 const dimension = value => ({ $type: 'dimension', $value: { value, unit: 'px' } })
@@ -116,6 +118,94 @@ test('resolves external JSON aliases with namespace wrappers and keeps conflicti
   })
 })
 
+test('drops the leading color namespace from semantic colour paths while preserving primitive aliases', async () => {
+  const { reviewed, errors } = await read([
+    json('primitives.json', { 'color/brand/500': colour('#112233'), color: { neutral: { 50: colour('#ffffff') } } }),
+    json('theme-light.json', { 'color/text/primary': colour('{color.neutral.50}'), 'text/color/accent': colour('#112233') }),
+    json('theme-dark.json', { color: { text: { primary: colour('#112233') } } }),
+  ], { 'colour.color.neutral.50': '#ffffff' })
+  assert.deepEqual(errors, [])
+  const review = reconcileJsonTokenFiles(reviewed)
+  assert.deepEqual(review.unsupported, [])
+  const final = review.foundations.colours
+  assert.deepEqual(final, {
+    'colour.brand.500': '#112233', 'colour.color.neutral.50': '#ffffff',
+    'colour.text.primary': '#ffffff', 'colour.text.color.accent': '#112233',
+  })
+  assert.deepEqual(reviewImportedColourMappings(review, new Set(Object.keys(final)), {}, {}, final).bindings['colour.text.primary'],
+    { light: 'colour.color.neutral.50', dark: 'colour.brand.500' })
+})
+
+test('resolves dot aliases to flat slash paths in the same JSON file', async () => {
+  const { reviewed } = await read([json('theme.json', {
+    'color/brand/500': colour('#112233'), 'color/text/link': colour('{color.brand.500}'),
+  })])
+  const review = reconcileJsonTokenFiles(reviewed)
+  assert.deepEqual(review.unsupported, [])
+  const final = review.foundations.colours
+  assert.deepEqual(reviewImportedColourMappings(review, new Set(Object.keys(final)), {}, {}, final).bindings['colour.text.link'],
+    { light: 'colour.brand.500', dark: 'colour.brand.500' })
+})
+
+test('routes exported path namespaces to Foundations and shows only the remaining name in review', async () => {
+  const { reviewed } = await read([json('foundations.json', {
+    'colour/text/primary': colour('#123456'),
+    'radius/control/small': 4,
+    'spacing/layout/large': 24,
+    'sizes/control/medium': dimension(40),
+    'breakpoint/tablet': '680px',
+    'typography/body/large': { $value: { fontSize: 18 } },
+    'shadow/card/floating': '0 2px 6px #0003',
+    'icon/navigation/back': '<svg />',
+  })])
+  const review = reconcileJsonTokenFiles(reviewed)
+  assert.deepEqual(review.unsupported, [])
+  const areas = Object.fromEntries(getReviewAreas(review.foundations, false).map(area => [area.id, area.items.map(item => item.label)]))
+  assert.match(areas.colours[0], /^text\/primary · /)
+  assert.match(areas.radii[0], /^control\/small · /)
+  assert.match(areas.spacing[0], /^layout\/large · /)
+  assert.match(areas.sizes[0], /^control\/medium · /)
+  assert.match(areas.breakpoints[0], /^tablet · /)
+  assert.match(areas.typography[0], /^body\/large · /)
+  assert.match(areas.elevation[0], /^card\/floating · /)
+  assert.match(areas.icons[0], /^navigation\/back · /)
+})
+
+test('regroups older semantic imports and exports one colour namespace without changing their references', async () => {
+  const token = 'colour.color.text.primary'
+  const colours = { [token]: '#123456', 'colour.color.blue.500': '#123456', 'colour.navy.900': '#112233' }
+  const bindings = { [token]: { light: 'colour.color.blue.500', dark: 'colour.navy.900' } }
+  const data = semanticColourGroups(new Map([[token, colours[token]]]), colours, bindings, {}, emptyWorkspaceProject)
+  assert.deepEqual(data.groups.map(group => [group.prefix, group.tokens]), [['text', [token]]])
+  assert.equal(data.light[token], '#123456')
+  const source = colourReactSource(colours, bindings)
+  assert.match(source, /"colour\/text\/primary": "#123456"/)
+  assert.match(source, /"colour\/text\/primary": "#112233"/)
+  assert.match(source, /"colour\/blue\/500": "#123456"/)
+  const { reviewed } = await read([json('theme.json', { 'colour/text/primary': colour('#112233') })], colours)
+  const review = reconcileJsonTokenFiles(reviewed, colours)
+  assert.deepEqual(review.foundations.colours, { [token]: '#112233' })
+})
+
+test('groups imported and existing Foundations tokens by the segment after their namespace', async () => {
+  const { reviewed } = await read([json('foundations.json', {
+    'radius/control/small': 4, 'radius/card/large': 16, 'radii/control/large': 12,
+    'radius/round': 99, 'spacing/layout/large': 24, 'icon/navigation/back': '<svg />',
+  })])
+  const { foundations } = reconcileJsonTokenFiles(reviewed)
+  assert.deepEqual(groupFoundationTokens('radii', [...Object.keys(foundations.radii), 'radius/Control/medium', 'radius.radii.control.base']), [
+    { id: 'control', label: 'Control', tokens: ['radius.control.large', 'radius.control.small', 'radius/Control/medium', 'radius.radii.control.base'] },
+    { id: 'card', label: 'Card', tokens: ['radius.card.large'] },
+    { id: '', label: 'Other', tokens: ['radius.round'] },
+  ])
+  assert.deepEqual(groupFoundationTokens('spacing', Object.keys(foundations.spacing)), [
+    { id: 'layout', label: 'Layout', tokens: ['spacing.layout.large'] },
+  ])
+  assert.deepEqual(groupFoundationTokens('icons', Object.keys(foundations.icons)), [
+    { id: 'navigation', label: 'Navigation', tokens: ['icons.navigation.back'] },
+  ])
+})
+
 test('uses Figma aliases to bind both modes to the exact selected primitives, including shade zero', async () => {
   function figmaColour(hex, alpha, targetVariableName) {
     return { ...colour({ hex, colorSpace: 'srgb', alpha }),
@@ -132,15 +222,15 @@ test('uses Figma aliases to bind both modes to the exact selected primitives, in
   const selected = new Set(Object.keys(review.foundations.colours))
   const final = review.foundations.colours
   const { bindings, unmapped } = reviewImportedColourMappings(review, selected, {}, {}, final)
-  assert.deepEqual(bindings['colour.bg.surface'], { light: 'colour.color.sand.0', dark: 'colour.color.navy.900' })
+  assert.deepEqual(bindings['colour.bg.surface'], { light: 'colour.sand.0', dark: 'colour.navy.900' })
   assert.equal(final['colour.bg.scrim'], '#14213A80')
   assert.deepEqual(unmapped, [
-    { token: 'colour.bg.scrim', mode: 'light', reason: 'colour.color.navy.900 does not match the exported colour (#14213A80).' },
+    { token: 'colour.bg.scrim', mode: 'light', reason: 'colour.navy.900 does not match the exported colour (#14213A80).' },
     { token: 'colour.bg.missing', mode: 'light', reason: 'No unique primitive matches colour.paper/50.' },
   ])
   const withoutShade = { ...final }
-  delete withoutShade['colour.color.sand.0']
-  assert.deepEqual(mergeImportedColourBindings(review, selected, {}, {}, withoutShade)['colour.bg.surface'], { dark: 'colour.color.navy.900' })
+  delete withoutShade['colour.sand.0']
+  assert.deepEqual(mergeImportedColourBindings(review, selected, {}, {}, withoutShade)['colour.bg.surface'], { dark: 'colour.navy.900' })
   assert.deepEqual(mergeImportedColourBindings(review, selected, {}, final, final)['colour.bg.surface'], bindings['colour.bg.surface'])
 })
 
@@ -216,7 +306,7 @@ test('routes every supported foundation category through review and saves option
   assert.deepEqual(draft.foundations.typography['typography.fontSize.body'], { fontSize: 16 })
   assert.deepEqual(draft.foundations.typography['typography.emphasis'], { fontWeight: 700 })
   assert.deepEqual(draft.foundations.spacing, { 'spacing.small': 4 })
-  assert.deepEqual(draft.foundations.sizes, { 'size.sizes.control': 40 })
+  assert.deepEqual(draft.foundations.sizes, { 'size.control': 40 })
   assert.deepEqual(draft.foundations.radii, { 'radius.card': 8 })
   assert.deepEqual(draft.foundations.breakpoints, { 'breakpoint.compact': 480 })
   assert.deepEqual(draft.foundations.elevation, { shared: '0px 4px 8px 0px #0003' })

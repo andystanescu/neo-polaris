@@ -27,7 +27,7 @@ export function ContrastBackgrounds({ groups, views, view, columns, selected, co
             aria-disabled={selectedTokens.length === columns.length && columns.length > 0} onClick={() => onToggle(group)}>
             <span className="palette-title"><strong>{group.label}</strong>
               {totals.fails > 0 || totals.close > 0 ? <span className="setup-badge matrix-background-badge"
-                data-result={totals.fails ? 'fails' : 'close'}>{totals.fails ? `${totals.fails} fail` : `${totals.close} just`}</span> : null}</span>
+                data-result={totals.fails ? 'fails' : 'close'}>{totals.fails ? `${totals.fails} below AA` : `${totals.close} just`}</span> : null}</span>
             <span className="palette-detail">{group.tokens.length} {group.tokens.length === 1 ? 'background' : 'backgrounds'} · {groupPairs.length} {groupPairs.length === 1 ? 'pair' : 'pairs'}</span>
           </button>
           {selectedTokens.length > 0 && <ul className="matrix-background-tokens">{selectedTokens.map(token => {
@@ -37,7 +37,7 @@ export function ContrastBackgrounds({ groups, views, view, columns, selected, co
               onClick={() => onSelect(token)}>
               <span className="matrix-background-swatch" style={{ backgroundColor: data[mode][token] }} />
               <span>{matrixTokenLabel(token)}<code>{tokenPath(token)}</code></span>
-              {worst && <><MatrixResultIcon result={worst} /><span className="sr-only">{worst === 'fails' ? 'Has failures' : 'Has close passes'}</span></>}
+              {worst && <><MatrixResultIcon result={worst} /><span className="sr-only">{worst === 'fails' ? 'Has WCAG AA warnings' : 'Has close passes'}</span></>}
             </button></li>
           })}</ul>}
         </li>

@@ -1,5 +1,8 @@
 import { recordSetupCompletion, type WorkspaceDraft } from '../domain/first-time-setup.ts'
 import type { ColourHistory, ColourWorkingDraft } from '../domain/colours.ts'
+import type { TypographyDesign } from '../domain/typography.ts'
+import type { DimensionsDraft } from '../domain/dimensions.ts'
+import type { ElevationDraft } from '../domain/elevation.ts'
 import type { NavigatorProfile } from './user-menu.tsx'
 
 export const previewNavigator: NavigatorProfile = {
@@ -12,7 +15,9 @@ export const sessionKey = 'polaris.preview.session'
 const workspaceKey = 'polaris.preview.workspace'
 export type SaveWorkspace = (draft: WorkspaceDraft, notice?: string, colourDraft?: ColourWorkingDraft | null,
   expectedColourHistory?: readonly ColourHistory[]) => boolean
-type StoredWorkspace = WorkspaceDraft & { colourDraft?: ColourWorkingDraft }
+type StoredWorkspace = WorkspaceDraft & {
+  colourDraft?: ColourWorkingDraft; typographyDraft?: TypographyDesign; dimensionsDraft?: DimensionsDraft; elevationDraft?: ElevationDraft
+}
 
 export function readSession() {
   try { return localStorage.getItem(sessionKey) === previewNavigator.email } catch { return false }
@@ -38,7 +43,8 @@ function readStoredWorkspace(): StoredWorkspace | undefined {
 export function readWorkspace(): WorkspaceDraft | undefined {
   const saved = readStoredWorkspace()
   if (!saved) return
-  const { colourDraft: _colourDraft, ...workspace } = saved
+  const { colourDraft: _colourDraft, typographyDraft: _typographyDraft, dimensionsDraft: _dimensionsDraft,
+    elevationDraft: _elevationDraft, ...workspace } = saved
   const completed = recordSetupCompletion(workspace)
   if (completed !== workspace) saveWorkspace(completed)
   return completed
@@ -62,6 +68,19 @@ export function writeColourDraft(workspace: WorkspaceDraft, colourDraft: ColourW
   } catch { return false }
 }
 
+export function readTypographyDraft(workspace: WorkspaceDraft) {
+  return currentWorkspace(workspace)?.typographyDraft
+}
+
+export function writeTypographyDraft(workspace: WorkspaceDraft, typographyDraft: TypographyDesign | undefined) {
+  const saved = currentWorkspace(workspace)
+  if (!saved) return false
+  try {
+    localStorage.setItem(workspaceKey, JSON.stringify({ ...saved, typographyDraft }))
+    return true
+  } catch { return false }
+}
+
 export function isWorkspaceDefined(workspace: WorkspaceDraft | undefined): workspace is WorkspaceDraft {
   if (!workspace) return false
   if (workspace.onboardingCompleted === true) return true
@@ -71,11 +90,38 @@ export function isWorkspaceDefined(workspace: WorkspaceDraft | undefined): works
     || Object.keys(entities).length > 0 || Object.keys(versions).length > 0
 }
 
+export function readDimensionsDraft(workspace: WorkspaceDraft) {
+  return currentWorkspace(workspace)?.dimensionsDraft
+}
+
+export function writeDimensionsDraft(workspace: WorkspaceDraft, dimensionsDraft: DimensionsDraft | undefined) {
+  const saved = currentWorkspace(workspace)
+  if (!saved) return false
+  try {
+    localStorage.setItem(workspaceKey, JSON.stringify({ ...saved, dimensionsDraft }))
+    return true
+  } catch { return false }
+}
+
+export function readElevationDraft(workspace: WorkspaceDraft) {
+  return currentWorkspace(workspace)?.elevationDraft
+}
+
+export function writeElevationDraft(workspace: WorkspaceDraft, elevationDraft: ElevationDraft | undefined) {
+  const saved = currentWorkspace(workspace)
+  if (!saved) return false
+  try {
+    localStorage.setItem(workspaceKey, JSON.stringify({ ...saved, elevationDraft }))
+    return true
+  } catch { return false }
+}
+
 export function saveWorkspace(workspace: WorkspaceDraft, draft?: ColourWorkingDraft | null, expectedColourHistory?: readonly ColourHistory[]) {
   try {
     if (expectedColourHistory && JSON.stringify(currentWorkspace(workspace)?.colourHistory ?? []) !== JSON.stringify(expectedColourHistory)) return false
     const colourDraft = draft === undefined ? readColourDraft(workspace) : draft ?? undefined
-    localStorage.setItem(workspaceKey, JSON.stringify({ ...recordSetupCompletion(workspace), colourDraft }))
+    localStorage.setItem(workspaceKey, JSON.stringify({ ...recordSetupCompletion(workspace), colourDraft,
+      typographyDraft: readTypographyDraft(workspace), dimensionsDraft: readDimensionsDraft(workspace), elevationDraft: readElevationDraft(workspace) }))
     return true
   } catch {
     return false

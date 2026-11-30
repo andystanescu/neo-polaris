@@ -11,18 +11,18 @@ export type MatrixData = ReturnType<typeof semanticColourGroups>
 type Usage = { name: string; href: string; count: number }
 export type MatrixPair = {
   key: string; foreground: ColourToken; background: ColourToken; group: MatrixGroup
-  threshold: number; exempt: boolean; declared: boolean; usage: Usage[]
+  threshold: number; exempt: boolean; declared: boolean; excluded: boolean; usage: Usage[]
   ratios: Record<MatrixMode, number | undefined>
 }
 export type MatrixResult = 'fails' | 'close' | 'pass' | 'exempt' | 'unavailable'
 export const matrixResults: Record<MatrixResult, string> = {
-  fails: 'Fails', close: 'Just', pass: 'Pass', exempt: 'No minimum', unavailable: 'Unavailable',
+  fails: 'Below AA', close: 'Just', pass: 'Pass', exempt: 'No minimum', unavailable: 'Unavailable',
 }
 
 export type MatrixFix = { foreground: ColourToken; mode: MatrixMode; shade: ColourToken }
 
 const neutral = ['canvas', 'surface', 'subtle']
-const nameOf = (token: ColourToken) => token.split(/[./]/).at(-1) ?? ''
+export const contrastTokenName = (token: ColourToken) => token.split(/[./]/).at(-1) ?? ''
 export const matrixPairKey = (foreground: ColourToken, background: ColourToken) => JSON.stringify([foreground, background])
 
 const backgroundGroups = [
@@ -38,8 +38,8 @@ const backgroundGroups = [
 export function matrixBackgroundGroups(backgrounds: readonly ColourToken[]) {
   const remaining = new Set(backgrounds)
   const grouped = backgroundGroups.map(({ id, label, order, ...rules }) => {
-    const exact = order.flatMap(name => [...remaining].filter(token => nameOf(token) === name))
-    const matching = 'match' in rules ? [...remaining].filter(token => rules.match.test(nameOf(token))) : []
+    const exact = order.flatMap(name => [...remaining].filter(token => contrastTokenName(token) === name))
+    const matching = 'match' in rules ? [...remaining].filter(token => rules.match.test(contrastTokenName(token))) : []
     const tokens = [...new Set([...exact, ...matching])]
     for (const token of tokens) remaining.delete(token)
     return { id, label, tokens }
@@ -115,9 +115,23 @@ function trackUsage(project: Project) {
   return uses
 }
 
-export function buildContrastMatrix(data: MatrixData, bindings: SemanticBindings, project: Project, exclusions: readonly string[]) {
+export function contrastPairRules(project: Project, bindings: SemanticBindings, exclusions: readonly string[]) {
   const uses = trackUsage(project)
   const excluded = new Set(exclusions)
+  return (foreground: ColourToken, background: ColourToken) => {
+    const key = matrixPairKey(foreground, background)
+    const notAllowed = excluded.has(key)
+    return {
+      key, excluded: notAllowed,
+      declared: !notAllowed && (bindings[foreground]?.background === background ||
+        declaredBackgrounds(contrastTokenName(foreground)).includes(contrastTokenName(background))),
+      usage: [...(uses.get(key)?.values() ?? [])],
+    }
+  }
+}
+
+export function buildContrastMatrix(data: MatrixData, bindings: SemanticBindings, project: Project, exclusions: readonly string[]) {
+  const pairRules = contrastPairRules(project, bindings, exclusions)
   const pairs = new Map<string, MatrixPair>()
   const mappedInBothModes = (token: ColourToken) => Boolean(data.light[token] && data.dark[token])
   const backgrounds = data.backgrounds.filter(mappedInBothModes)
@@ -125,21 +139,19 @@ export function buildContrastMatrix(data: MatrixData, bindings: SemanticBindings
   for (const group of ['text', 'icon', 'border'] as const) {
     foregrounds[group] = data.groups.find(entry => entry.prefix === group)?.tokens.filter(mappedInBothModes) ?? []
     for (const foreground of foregrounds[group]) {
-      const name = nameOf(foreground)
+      const name = contrastTokenName(foreground)
       const review = data.reviews.get(foreground)
       const threshold = group === 'text' ? 4.5 : 3
       const exempt = name === 'disabled' || (group === 'border' && !review?.threshold)
-      const declared = declaredBackgrounds(name)
       for (const background of backgrounds) {
-        const key = matrixPairKey(foreground, background)
+        const rule = pairRules(foreground, background)
         const ratio = (mode: MatrixMode) => {
           const front = data[mode][foreground], back = data[mode][background]
           return front && back ? contrastRatio(front, back) : undefined
         }
-        pairs.set(key, {
-          key, foreground, background, group, threshold, exempt,
-          declared: !excluded.has(key) && (declared.includes(nameOf(background)) || bindings[foreground]?.background === background),
-          usage: [...(uses.get(key)?.values() ?? [])], ratios: { light: ratio('light'), dark: ratio('dark') },
+        pairs.set(rule.key, {
+          ...rule, foreground, background, group, threshold, exempt,
+          ratios: rule.excluded ? { light: undefined, dark: undefined } : { light: ratio('light'), dark: ratio('dark') },
         })
       }
     }
@@ -148,8 +160,8 @@ export function buildContrastMatrix(data: MatrixData, bindings: SemanticBindings
   return { foregrounds, pairs, backgroundGroups: groups, backgrounds: groups.flatMap(group => group.tokens) }
 }
 
-export function isMatrixPair(pair: MatrixPair) {
-  return pair.declared || pair.usage.length > 0
+export function isMatrixPair(pair: Pick<MatrixPair, 'excluded' | 'declared' | 'usage'>) {
+  return !pair.excluded && (pair.declared || pair.usage.length > 0)
 }
 
 export function matrixUsageCount(pair: MatrixPair) {
@@ -198,13 +210,13 @@ export function suggestMatrixShade(selected: MatrixPair, mode: MatrixMode, data:
   const passing = [...pairs].filter(pair => pair.foreground === selected.foreground && isMatrixPair(pair) &&
     ['pass', 'close'].includes(matrixResult(pair, mode)))
   const currentPalette = current.slice(0, current.lastIndexOf('.'))
-  const currentStep = Number(nameOf(current))
+  const currentStep = Number(contrastTokenName(current))
   return [...data.primitiveColours].flatMap(([shade, hex]) => {
     const ratio = contrastRatio(hex, background)
     if (ratio === undefined || ratio < selected.threshold || passing.some(pair => {
       const backdrop = data[mode][pair.background]
       return backdrop && (contrastRatio(hex, backdrop) ?? 0) < pair.threshold
     })) return []
-    return [{ shade, ratio, samePalette: shade.startsWith(currentPalette + '.'), distance: Math.abs(Number(nameOf(shade)) - currentStep) }]
+    return [{ shade, ratio, samePalette: shade.startsWith(currentPalette + '.'), distance: Math.abs(Number(contrastTokenName(shade)) - currentStep) }]
   }).sort((a, b) => Number(b.samePalette) - Number(a.samePalette) || a.distance - b.distance || b.ratio - a.ratio)[0]
 }

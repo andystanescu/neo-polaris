@@ -4,6 +4,9 @@ import type { FigmaReport } from './figma-import.ts'
 import type { Project } from './project.ts'
 import type { SemanticGroupNames } from './semantic-colour-groups.ts'
 import type { Documentation } from './documentation.ts'
+import type { TypographySettings, TypographyVersion } from './typography.ts'
+import type { DimensionSettings, DimensionVersion } from './dimensions.ts'
+import type { ElevationVersion } from './elevation.ts'
 
 export type WorkspaceDraft = {
   name: string
@@ -17,6 +20,11 @@ export type WorkspaceDraft = {
   semanticGroupNames?: SemanticGroupNames
   colourHistory?: readonly ColourHistory[]
   colourDocumentation?: Documentation
+  typographySettings?: TypographySettings
+  typographyHistory?: readonly TypographyVersion[]
+  dimensionsSettings?: DimensionSettings
+  dimensionsHistory?: readonly DimensionVersion[]
+  elevationHistory?: readonly ElevationVersion[]
   figmaImports?: readonly FigmaReport[]
   onboardingCompleted?: true
   firstTimeSetupCompleted?: true

@@ -1,6 +1,7 @@
 export type ColourToken = `colour.${string}`
 export type SpacingToken = `spacing.${string}`
 export type RadiusToken = `radius.${string}`
+export type SizeToken = `size.${string}`
 export type BreakpointToken = `breakpoint.${string}`
 
 export type TypographyToken = {
@@ -43,9 +44,11 @@ export type PropertyValue =
   | { readonly kind: 'colours'; readonly token: ColourToken }
   | { readonly kind: 'spacing'; readonly token: SpacingToken }
   | { readonly kind: 'radii'; readonly token: RadiusToken }
+  | { readonly kind: 'sizes'; readonly token: SizeToken }
+  | { readonly kind: 'elevation'; readonly token: string }
 
-export function listFoundationOptions(foundations: Foundations, kind: FoundationKind) {
-  return Object.entries(foundations[kind]).map(([token, value]) => ({ token, value }))
+export function listFoundationOptions(foundations: Foundations, kind: FoundationKind | 'sizes' | 'elevation') {
+  return Object.entries(foundations[kind] ?? {}).map(([token, value]) => ({ token, value }))
 }
 
 export class MissingFoundationToken extends Error {
@@ -76,5 +79,9 @@ export function resolveProperty(foundations: Foundations, property: PropertyValu
       return resolveToken(foundations.spacing, property.token)
     case 'radii':
       return resolveToken(foundations.radii, property.token)
+    case 'sizes':
+      return resolveToken(foundations.sizes ?? {}, property.token)
+    case 'elevation':
+      return resolveToken(foundations.elevation ?? {}, property.token)
   }
 }

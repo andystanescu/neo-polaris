@@ -8,24 +8,26 @@ import { matrixTokenLabel } from './contrast-matrix-labels.ts'
 import { tokenPath } from './token-mapping-row.tsx'
 
 function Criterion({ name, level, threshold, pair }: {
-  name: string; level: string; threshold: number; pair: MatrixPair
+  name: string; level: 'AA' | 'AAA'; threshold: number; pair: MatrixPair
 }) {
   const modes = ['light', 'dark'] as const
   const failing = modes.filter(mode => (pair.ratios[mode] ?? Infinity) < threshold)
   const available = modes.every(mode => pair.ratios[mode] !== undefined)
-  const status = pair.exempt ? 'Exempt' : failing.length ? failing.map(mode => `${mode} ${pair.ratios[mode]?.toFixed(2)}`).join(', ')
+  const status = pair.exempt ? 'Exempt' : failing.length ? `below ${level} in ${failing.map(mode => `${mode} (${pair.ratios[mode]?.toFixed(2)}:1)`).join(', ')}`
     : available ? 'both modes pass' : 'mapping needed'
   return <ComplianceRow check={name} criterion={`${level} · ${threshold}:1 · ${status}`}
-    result={pair.exempt ? 'pending' : failing.length ? (level === 'AAA' ? 'warning' : 'fail') : available ? 'pass' : 'pending'} />
+    result={pair.exempt ? 'pending' : failing.length ? (level === 'AAA' ? 'info' : 'warning') : available ? 'pass' : 'pending'} />
 }
 
 export function ContrastPairInspector({ pair, mode, data, bindings, pairs, previewing, technicalOpen,
-  onTechnicalOpen, onPreview, excluded, onTogglePair, onClose }: {
+  onTechnicalOpen, onPreview, onTogglePair, onClose, tokenReturn }: {
   pair: MatrixPair; mode: MatrixMode; data: MatrixData; bindings: SemanticBindings; pairs: ReadonlyMap<string, MatrixPair>
   previewing: boolean; technicalOpen: boolean; onTechnicalOpen: (open: boolean) => void; onPreview: (fix: MatrixFix) => void
-  excluded: boolean; onTogglePair: (key: string) => void; onClose?: () => void
+  onTogglePair: (key: string) => void; onClose?: () => void
+  tokenReturn?: { href: string; label: string } | undefined
 }) {
   const heading = useId()
+  const { excluded } = pair
   const foreground = tokenPath(pair.foreground), background = tokenPath(pair.background)
   const foregroundLabel = matrixTokenLabel(pair.foreground), backgroundLabel = matrixTokenLabel(pair.background)
   const foregroundHex = data[mode][pair.foreground], backgroundHex = data[mode][pair.background]
@@ -44,7 +46,7 @@ export function ContrastPairInspector({ pair, mode, data, bindings, pairs, previ
   const verdict = { fails: `Too faint in ${mode} mode`, close: `Only just passes in ${mode} mode`, pass: `Easy enough to see in ${mode} mode`,
     exempt: 'This colour has no minimum', unavailable: 'This ratio is unavailable' }[result]
   const otherVerdict = { fails: 'too faint', close: 'only just passes', pass: 'fine', exempt: 'no minimum', unavailable: 'ratio unavailable' }[otherResult]
-  const replacement = used && failing ? [...pairs.values()].find(entry => entry.background === pair.background &&
+  const replacement = used && failing ? [...pairs.values()].find(entry => !entry.excluded && entry.background === pair.background &&
     entry.group === pair.group && tokenPath(entry.foreground) === `${pair.group}/on-${backgroundRole}` &&
     (entry.ratios.light ?? 0) >= entry.threshold && (entry.ratios.dark ?? 0) >= entry.threshold) : undefined
   const firstUse = pair.usage[0]
@@ -59,6 +61,7 @@ export function ContrastPairInspector({ pair, mode, data, bindings, pairs, previ
   return <section className="onboarding-panel matrix-inspector" aria-labelledby={heading}>
     <header>
       <div>
+        {tokenReturn && <a className="matrix-token-return" href={tokenReturn.href}>{tokenReturn.label}</a>}
         <h2 id={heading} data-matrix-inspector-heading tabIndex={-1}>{foregroundLabel} on {backgroundLabel}</h2>
         <p><code>{foreground} on {background}</code></p>
       </div>
@@ -66,7 +69,7 @@ export function ContrastPairInspector({ pair, mode, data, bindings, pairs, previ
     </header>
     <div className="matrix-verdict" data-result={isMatrixPair(pair) ? result : undefined}>
       <h3>{isMatrixPair(pair) && (result === 'fails' || result === 'close' || result === 'pass') && <MatrixResultIcon result={result} />}
-        {excluded && !used ? 'Pair marked as not allowed' : isMatrixPair(pair) ? verdict : 'These colours aren’t used together'}</h3>
+        {excluded ? 'Pair marked as not allowed' : isMatrixPair(pair) ? verdict : 'These colours aren’t used together'}</h3>
       <p>{isMatrixPair(pair) && result === 'fails' && (pair.group === 'text'
         ? 'People with low vision or on a bright screen may struggle to read this text. '
         : 'People with low vision or on a bright screen may struggle to see this. ')}
@@ -109,7 +112,7 @@ export function ContrastPairInspector({ pair, mode, data, bindings, pairs, previ
         <button className="onboarding-button" data-matrix-action type="button"
           onClick={() => onPreview({ foreground: pair.foreground, mode: failingMode, shade: fix.shade })}>Preview this fix</button>
       </div> : failing && !excluded && <p>No primitive shade meets the threshold here while preserving this token’s currently passing pairs.</p>}
-      {(excluded || pair.declared) && !used && <div className="matrix-fix-option">
+      {(excluded || (pair.declared && !used)) && <div className="matrix-fix-option">
         <strong>{excluded ? 'Bring this pair back' : `Keep ${foregroundLabel.toLowerCase()} off ${backgroundLabel}`}</strong>
         <p>{excluded ? 'Include this combination in contrast checks again.' : 'Keep the current colour and warn when this pair is used in a component.'}</p>
         <button className="onboarding-button matrix-exclude" data-matrix-action type="button"
@@ -124,7 +127,7 @@ export function ContrastPairInspector({ pair, mode, data, bindings, pairs, previ
         {otherUses.length > 0 && ` ${foregroundLabel} is used on ${otherUses.map(entry => matrixTokenLabel(entry.background)).join(', ')}.`}
       </p>}
     </div>
-    <details className="matrix-technical" open={technicalOpen} onToggle={event => onTechnicalOpen(event.currentTarget.open)}>
+    {!excluded && <details className="matrix-technical" open={technicalOpen} onToggle={event => onTechnicalOpen(event.currentTarget.open)}>
       <summary><strong>Technical details</strong><span>Ratios, WCAG</span></summary>
     <div className="matrix-inspector-ratios">
       {(['light', 'dark'] as const).map(currentMode => <ContrastCell key={currentMode} label={matrixModes[currentMode]}
@@ -150,6 +153,6 @@ export function ContrastPairInspector({ pair, mode, data, bindings, pairs, previ
         </div>)}
       </dl>
     </div>
-    </details>
+    </details>}
   </section>
 }

@@ -1,7 +1,7 @@
 import { categories } from './catalogue.ts'
 import type { Category } from './catalogue.ts'
 import type { ColourToken, Foundations, FoundationValue } from './foundations.ts'
-import { lockedShadeTokens, type Colours, type ColourWorkingDraft, type SemanticBindings } from './colours.ts'
+import { colourTokenPath, lockedShadeTokens, splitColours, type Colours, type ColourWorkingDraft, type SemanticBindings } from './colours.ts'
 import type { WorkspaceDraft } from './first-time-setup.ts'
 import { comparableColour, matchImportedColourBindings, primitiveColours, type ColourSource, type UnmappedColourAlias } from './colour-import-mapping.ts'
 import type { Project } from './project.ts'
@@ -83,15 +83,22 @@ export function reconcileJsonTokenFiles(files: ReviewedJsonFile[], existing: Fou
   const colourSources: JsonImportReview['colourSources'] = {}
   const lockedShades: ColourToken[] = []
   const protectedShades = new Set(lockedShadeTokens(existing, locks))
+  const existingSemanticPaths = new Map<string, ColourToken | undefined>()
+  for (const [token] of splitColours(existing).semantic) {
+    const path = colourTokenPath(token)
+    existingSemanticPaths.set(path, existingSemanticPaths.has(path) ? undefined : token)
+  }
   for (const kind of categories) {
     const tokens = new Map<string, Map<TokenFileMode, Candidate[]>>()
     for (const { file, mode, result } of files) {
-      for (const [token, value] of Object.entries(result.foundations[kind] ?? {})) {
+      for (const [sourceId, value] of Object.entries(result.foundations[kind] ?? {})) {
         if (value === undefined) continue
+        const token = kind === 'colours' && !Object.hasOwn(existing, sourceId)
+          ? existingSemanticPaths.get(colourTokenPath(sourceId as ColourToken)) ?? sourceId : sourceId
         const byMode = tokens.get(token) ?? new Map<TokenFileMode, Candidate[]>()
         const target = kind === 'colours' ? mode : 'shared'
         const group = byMode.get(target) ?? []
-        group.push({ value, file: file.name, reference: kind === 'colours' ? result.colourReferences?.[token as ColourToken] : undefined })
+        group.push({ value, file: file.name, reference: kind === 'colours' ? result.colourReferences?.[sourceId as ColourToken] : undefined })
         byMode.set(target, group)
         tokens.set(token, byMode)
       }

@@ -15,8 +15,8 @@ export function ContrastIssues({ pairs, mode, selected, group, columns, scope, o
   const closeInScope = close.filter(pair => columns.includes(pair.background)).length
   const mostUsed = close[0]
   const pairName = (pair: MatrixPair) => `${matrixTokenLabel(pair.foreground)} on ${matrixTokenLabel(pair.background)}`
-  const heading = failures.length ? `${failures.length} ${failures.length === 1 ? 'thing' : 'things'} to fix in ${mode} mode`
-    : totals.pass + totals.close + totals.exempt ? `Nothing to fix in ${mode} mode` : 'No pairs can be checked yet'
+  const heading = failures.length ? `${failures.length} WCAG AA ${failures.length === 1 ? 'warning' : 'warnings'} in ${mode} mode`
+    : totals.pass + totals.close + totals.exempt ? `No WCAG AA warnings in ${mode} mode` : 'No pairs can be checked yet'
 
   function issue(pair: MatrixPair, result: 'fails' | 'close') {
     const uses = matrixUsageCount(pair)
@@ -31,7 +31,7 @@ export function ContrastIssues({ pairs, mode, selected, group, columns, scope, o
     </div>
   }
 
-  return <section className="matrix-issues" aria-label="Needs fixing">
+  return <section className="matrix-issues" aria-label="Contrast warnings">
     <header><h3>{heading}</h3>
       <p>Across all backgrounds: {totals.pass} pass · {totals.close} only just pass · {totals.exempt} have no minimum</p>
     </header>

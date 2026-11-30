@@ -65,7 +65,7 @@ export function PaletteContext({ palette, shade, colours, project, bindings, sem
       <h2><img src={check} width="18" height="18" alt="" />Contrast checks</h2>
       {contrast.failures.length > 0 && <ul>{contrast.failures.map(({ foreground, background, mode, ratio, threshold }) =>
         <ComplianceRow key={`${foreground}/${background}/${mode}`} check={`${tokenPath(foreground)} on ${tokenPath(background)} · ${mode === 'light' ? 'Light' : 'Dark'}`}
-          criterion={`Needs ${threshold}:1`} result="fail" value={`${ratio.toFixed(2)}:1`}
+          criterion={`Needs ${threshold}:1`} result="warning" value={`${ratio.toFixed(2)}:1`}
           href={'#foundations/colours/' + encodeURIComponent(foreground)} />)}</ul>}
       {palette ? <BackgroundContrastSummary summary={contrast} />
         : <p className="shade-note">Add a palette to see its semantic contrast checks.</p>}

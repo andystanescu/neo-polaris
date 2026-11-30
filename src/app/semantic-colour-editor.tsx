@@ -48,7 +48,7 @@ export function SemanticColourEditor({ colours, bindings, saved, savedBindings, 
   const [selection, setSelection] = useState(() => targetToken ? `group:${semanticPrefix(targetToken)}` : undefined)
   const [selectedToken, setSelectedToken] = useState(targetToken)
   const [focusedToken, setFocusedToken] = useState(targetToken)
-  const [sheetOpen, setSheetOpen] = useState(false)
+  const [sheetOpen, setSheetOpen] = useState(Boolean(targetToken))
   const [deletion, setDeletion] = useState<{ name: string; tokens: readonly ColourToken[]; prefix?: string }>()
   const compactEditor = useSyncExternalStore(subscribeToTokenSheet, isTokenSheet)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -193,7 +193,7 @@ export function SemanticColourEditor({ colours, bindings, saved, savedBindings, 
             const mapping = bindings[id]
             const light = mappedShade(mapping, 'light')
             const dark = mappedShade(mapping, 'dark')
-            return <TokenMappingRow key={id} token={id} review={data.reviews.get(id)!}
+            return <TokenMappingRow key={id} token={id} review={data.reviews.get(id)!} paletteNames={paletteNames}
               light={{ shade: light, colour: data.light[id] }}
               dark={{ shade: dark, colour: data.dark[id] }}
               selected={id === token} focused={id === focused} onFocus={() => setFocusedToken(id)}

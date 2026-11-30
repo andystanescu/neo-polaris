@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from 'react'
-import { displayPalette, normaliseHex, recordColourRevision, resolveSemanticColours, restoreColourRevision, generateRamp, isShadeLocked, paletteShadeSteps, paletteTokens, primitiveShadeSteps, shadeSteps, splitColours,
+import { colourReactSource, displayPalette, normaliseHex, recordColourRevision, resolveSemanticColours, restoreColourRevision, generateRamp, isShadeLocked, paletteShadeSteps, paletteTokens, primitiveShadeSteps, shadeSteps, splitColours,
   type ColourHistory, type ColourWorkingDraft, type Colours, type RampMethod, type Shade, type SemanticBindings } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import { PaletteContext } from './palette-context.tsx'
@@ -14,8 +14,10 @@ import { PaletteListItem } from './palette-list-item.tsx'
 import { PaletteList, PalettePanel, PalettePanelAction } from './palette-panel.tsx'
 import { SemanticColourEditor } from './semantic-colour-editor.tsx'
 import { ContrastMatrix } from './contrast-matrix.tsx'
-import { colourDocStarter, ColoursDocs } from './colours-docs.tsx'
-import { docWrittenBlocks, type Documentation } from '../domain/documentation.ts'
+import { ColoursDocs } from './colours-docs.tsx'
+import type { DocsDownload } from './docs-template.tsx'
+import { downloadFile } from './download-file.ts'
+import { restoreDocSection, type Documentation } from '../domain/documentation.ts'
 import { restoreColourHistorySetting, type HistoryChange } from '../domain/colour-history.ts'
 import { summariseColourDraftChanges } from '../domain/colour-draft-changes.ts'
 import { publishColourVersion, publishedColourVersions, reviewColourPublication } from '../domain/colour-publication.ts'
@@ -24,8 +26,6 @@ import { ColourPublishDialog } from './colour-publish-dialog.tsx'
 import { ColourInput } from './colour-input.tsx'
 import { IconButton } from './icon-button.tsx'
 import { SelectInput, TextInput } from './form-fields.tsx'
-import discard from './assets/icon-trash.svg'
-import exportIcon from './assets/icon-export.svg'
 import './colours-page.css'
 
 const route = '#foundations/colours'
@@ -38,18 +38,7 @@ const tabs = [
 ].map(tab => ({ ...tab, href: route + '/' + tab.id }))
 
 function exportColours(colours: Colours, bindings: SemanticBindings) {
-  const light = resolveSemanticColours(colours, bindings)
-  const dark = resolveSemanticColours(colours, bindings, 'dark')
-  let source = 'export const colours = ' + JSON.stringify(light, null, 2) + ' as const\n'
-  if (Object.values(bindings).some(mapping => mapping?.dark || mapping?.darkDirect)) {
-    source += '\nexport const darkColours = ' + JSON.stringify(dark, null, 2) + ' as const\n'
-  }
-  const url = URL.createObjectURL(new Blob([source], { type: 'text/plain;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = 'polaris-colours.ts'
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  downloadFile('polaris-colours.ts', colourReactSource(colours, bindings), 'text/plain')
 }
 
 type RampMethods = NonNullable<WorkspaceDraft['colourRampMethods']>
@@ -292,12 +281,13 @@ function PaletteEditor({ project, colours, saved, target, locks, methods, names,
   </div>
 }
 
-export function ColoursPage({ workspace, view, docSection, titleRef, onSave, persistDraft }: {
-  workspace: WorkspaceDraft; view: string | undefined; docSection?: string | undefined
+export function ColoursPage({ workspace, view, section, titleRef, onSave, persistDraft }: {
+  workspace: WorkspaceDraft; view: string | undefined; section?: string | undefined
   titleRef: Ref<HTMLHeadingElement>; onSave: SaveWorkspace; persistDraft: boolean
 }) {
   const toast = useToast()
   const undo = useRef<number>(null)
+  const docsDownload = useRef<DocsDownload>(null)
   const discardDialog = useRef<HTMLDialogElement>(null)
   const restoreDialog = useRef<HTMLDialogElement>(null)
   const publishDialog = useRef<HTMLDialogElement>(null)
@@ -332,7 +322,7 @@ export function ColoursPage({ workspace, view, docSection, titleRef, onSave, per
   const semanticEntries = semanticColourEntries(semantic, colours, bindings)
   const active = tabs.find(tab => tab.id === view)?.id ?? ([...semanticEntries.keys()].some(key => encodeURIComponent(key) === view) ? 'semantic' : 'primitives')
   const semanticData = draft || active === 'semantic' || active === 'primitives' || active === 'contrast'
-    ? semanticColourGroups(semanticEntries, colours, bindings, groups, workspace.project, palettes) : undefined
+    ? semanticColourGroups(semanticEntries, colours, bindings, groups, workspace.project, palettes, excludedPairs) : undefined
   const hasColourChanges = draft && JSON.stringify([draft.colours, draft.locks, methods, names, bindings, groups, excludedPairs]) !==
     JSON.stringify([saved, workspace.colourLocks ?? [], workspace.colourRampMethods ?? {}, savedNames, savedBindings,
       workspace.semanticGroupNames ?? {}, workspace.excludedContrastPairs ?? []])
@@ -411,9 +401,9 @@ export function ColoursPage({ workspace, view, docSection, titleRef, onSave, per
     }
   }
 
-  function publish(acknowledged: boolean) {
+  function publish() {
     if (!publishTarget) return false
-    const history = publishColourVersion(colourHistory, publishTarget.id, workspace.project, new Date().toISOString(), acknowledged)
+    const history = publishColourVersion(colourHistory, publishTarget.id, workspace.project, new Date().toISOString())
     return Boolean(history && onSave({ ...workspace, colourHistory: history }, `${publishTarget.label} published`, undefined, colourHistory))
   }
 
@@ -469,12 +459,7 @@ export function ColoursPage({ workspace, view, docSection, titleRef, onSave, per
       updateDraft({ ...working, colours: { ...working.colours, [token]: value }, locks: nextLocks, bindings: nextBindings })
     } else if (change.doc) {
       const source = revision.settings?.documentation ?? emptyDocumentation
-      const reviewed = { ...documentation.reviewed }
-      const review = source.reviewed?.[change.doc]
-      if (review) reviewed[change.doc] = review
-      else delete reviewed[change.doc]
-      updateDraft({ ...working, documentation: { ...documentation, reviewed,
-        written: { ...documentation.written, [change.doc]: docWrittenBlocks(change.doc, source, colourDocStarter) } } })
+      updateDraft({ ...working, documentation: restoreDocSection(change.doc, documentation, source) })
     } else if (change.setting) {
       const { field, key } = change.setting
       updateDraft({ ...working, [field]: restoreColourHistorySetting(working[field], revision.settings?.[field], key) })
@@ -490,14 +475,15 @@ export function ColoursPage({ workspace, view, docSection, titleRef, onSave, per
         : 'Set the 500 of each palette. Polaris generates 50–950 and lets you review contrast before you save.'}
       status={draft ? <SaveStatus state={draft.restored ? 'restored' : 'unsaved'} draftStored={persistDraft ? draftStored : undefined} />
         : justSaved ? <SaveStatus state="saved" /> : undefined}
-      primary={{ label: 'Save',
-        onClick: () => save(), disabled: !draft, disabledReason: 'No unsaved changes to save.' }}
-      tertiaryActions={[
-        { label: 'Discard', icon: discard, iconOnly: true, disabled: !draft,
+      editable={{
+        save: { onClick: () => save(), disabled: !draft, disabledReason: 'No unsaved changes to save.' },
+        discard: { disabled: !draft,
           disabledReason: 'No unsaved changes to discard.', opensDialog: confirmDiscard,
           onClick: () => { if (confirmDiscard) discardDialog.current?.showModal(); else discardDraft() } },
-        { label: 'Export React', icon: exportIcon, iconOnly: true, disabled: !published, disabledReason: 'Publish a colour version before exporting.', onClick: downloadColours },
-      ]}
+        download: active === 'docs'
+          ? { label: 'Download Markdown', onClick: () => docsDownload.current?.download() }
+          : { label: 'Download React', disabled: !published, disabledReason: 'Publish a colour version before exporting.', onClick: downloadColours },
+      }}
       tabs={{ items: tabs, active, panelId, label: 'Colour views' }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + active} tabIndex={0}>
       {active === 'primitives' && semanticData && <PaletteEditor project={workspace.project} key={view && !tabs.some(tab => tab.id === view) ? view : 'primitives'}
@@ -510,19 +496,18 @@ export function ColoursPage({ workspace, view, docSection, titleRef, onSave, per
         project={workspace.project} target={view} onDelete={deleteSemanticTokens}
         onAddGroup={(prefix, name) => updateDraft({ colours, locks, bindings, methods, names, groups: { ...groups, [prefix]: name } })}
         onChange={(colours, bindings) => updateDraft({ colours, locks, bindings, methods, names, groups })} />}
-      {active === 'contrast' && semanticData && <ContrastMatrix project={workspace.project} data={semanticData} bindings={bindings}
+      {active === 'contrast' && semanticData && <ContrastMatrix key={section} pairLocation={section} project={workspace.project} data={semanticData} bindings={bindings}
         exclusions={excludedPairs} onMap={(foreground, mode, shade) => {
           const mapping = { ...bindings[foreground], [mode]: shade }
           if (mode === 'light') delete mapping.direct
           else delete mapping.darkDirect
           updateDraft({ colours, locks, bindings: { ...bindings, [foreground]: mapping }, methods, names, groups })
-          window.location.hash = route + '/' + encodeURIComponent(foreground)
         }} onTogglePair={key => {
           const next = excludedPairs.includes(key) ? excludedPairs.filter(pair => pair !== key) : [...excludedPairs, key]
           updateDraft({ colours, locks, bindings, methods, names, groups, excludedPairs: next })
         }} />}
       {active === 'docs' && <ColoursDocs project={workspace.project} colours={colours} bindings={bindings} names={names}
-        groups={groups} exclusions={excludedPairs} docs={documentation} section={docSection} history={colourHistory}
+        groups={groups} exclusions={excludedPairs} docs={documentation} section={section} history={colourHistory} downloadRef={docsDownload}
         onChange={next => updateDraft({ colours: draft?.colours ?? saved, locks, methods, names, bindings, groups, documentation: next })} />}
       {active === 'history' && <ColourVersionHistory entries={colourHistory} draft={draft}
         project={workspace.project} onRestoreChange={restoreChange} onPublish={(id, label) => {

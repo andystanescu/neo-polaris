@@ -1,5 +1,6 @@
 import { useState, type CSSProperties, type PointerEvent } from 'react'
 import { normaliseHex } from '../domain/colours.ts'
+import { NativeSelect } from './form-fields.tsx'
 
 type Hsv = { hue: number; saturation: number; brightness: number }
 const clamp = (value: number) => Math.max(0, Math.min(1, value))
@@ -80,10 +81,10 @@ export function ColourPicker({ id, label, context, value, onApply, onCancel }: {
     <input className="colour-picker-hue" type="range" aria-label="Hue" min={0} max={360} value={Math.round(colour.hue)}
       style={{ '--picker-hue': colour.hue } as CSSProperties} onChange={event => adjust({ hue: event.currentTarget.valueAsNumber })} />
     <div className="colour-picker-entry">
-      <select aria-label="Colour format" value={format} onChange={event => {
+      <NativeSelect aria-label="Colour format" value={format} onChange={event => {
         setFormat(event.currentTarget.value === 'RGB' ? 'RGB' : 'HEX')
         setText(undefined)
-      }}><option>HEX</option><option>RGB</option></select>
+      }}><option>HEX</option><option>RGB</option></NativeSelect>
       <input aria-label={format === 'HEX' ? 'Hex colour' : 'RGB colour'} type="text" spellCheck={false} autoFocus
         value={text ?? (format === 'HEX' ? hex : rgb(hex).join(', '))}
         aria-invalid={!valid || undefined} aria-describedby={!valid ? id + '-error' : undefined}

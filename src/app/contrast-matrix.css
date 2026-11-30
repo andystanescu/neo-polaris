@@ -41,8 +41,7 @@
 .matrix-background-group .palette-title strong { overflow: visible; white-space: normal; line-height: 20px; }
 .matrix-background-group .palette-detail { overflow: visible; white-space: normal; font-family: inherit; font-size: 12px; line-height: 16px; }
 .matrix-background-badge { flex: none; }
-.matrix-background-badge[data-result='fails'] { color: var(--polaris-color-text-danger); background: var(--polaris-color-bg-danger-subtle); }
-.matrix-background-badge[data-result='close'] { color: var(--matrix-warning-text); background: var(--matrix-close); }
+.matrix-background-badge:is([data-result='fails'], [data-result='close']) { color: var(--matrix-warning-text); background: var(--matrix-close); }
 .matrix-background-token { display: flex; align-items: center; gap: 8px; min-block-size: 44px; padding: 5px 8px;
   border-radius: 8px; font-size: 12px; line-height: 16px; }
 .matrix-background-token > span:nth-child(2) { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
@@ -62,6 +61,8 @@
 }
 .matrix-header { display: grid; gap: 10px; }
 .matrix-header h2 { margin-block-end: 4px; }
+.matrix-token-return { display: block; justify-self: start; color: var(--polaris-color-text-link); font-weight: 600; overflow-wrap: anywhere; }
+.matrix-inspector .matrix-token-return { margin-block-end: 8px; }
 .matrix-choices, .matrix-readout { display: flex; gap: 12px; flex-wrap: wrap; }
 .matrix-readout { align-items: center; margin-inline-start: auto; color: var(--polaris-color-text-secondary); font-size: 12px; }
 .contrast-matrix .radio-button-group { container-type: normal; }
@@ -73,11 +74,11 @@
   clip-path: inset(50%);
 }
 .matrix-ratio-value[data-result='fails'], .matrix-verdict[data-result='fails'] {
-  background: var(--polaris-color-bg-danger-subtle);
+  background: var(--matrix-close);
 }
 .matrix-result-icon { display: inline-block; flex: 0 0 auto; inline-size: 12px; block-size: 12px; background: currentColor; }
-.matrix-result-icon[data-result='fails'] { color: var(--polaris-color-text-danger); mask: url('./assets/icon-x.svg') center / contain no-repeat; }
-.matrix-result-icon[data-result='close'] { color: var(--matrix-warning-text); mask: url('./assets/icon-alert-triangle.svg') center / contain no-repeat; }
+.matrix-result-icon[data-result='fails'] { color: var(--matrix-warning-text); mask: url('./assets/icon-alert-triangle.svg') center / contain no-repeat; }
+.matrix-result-icon[data-result='close'] { color: var(--matrix-warning-text); mask: url('./assets/icon-info.svg') center / contain no-repeat; }
 .matrix-result-icon[data-result='pass'] { color: var(--matrix-success-text); mask: url('./assets/icon-check-circle.svg') center / contain no-repeat; }
 .matrix-issues { display: grid; gap: 10px; padding: 16px; border-radius: 14px; background: var(--matrix-subtle); }
 .matrix-issues > header { display: grid; gap: 2px; }
@@ -153,8 +154,7 @@
   outline-offset: -2px;
 }
 .matrix-cell:hover { box-shadow: inset 0 0 0 1px var(--polaris-color-border-control); }
-.matrix-grid-cell[data-result='fails'] .matrix-cell { background: var(--polaris-color-bg-danger-subtle); }
-.matrix-grid-cell[data-result='close'] .matrix-cell { background: var(--matrix-close); }
+.matrix-grid-cell:is([data-result='fails'], [data-result='close']) .matrix-cell { background: var(--matrix-close); }
 .matrix-sample {
   display: grid;
   place-items: center;
@@ -170,7 +170,7 @@
 .matrix-border-sample { display: inline-block; min-inline-size: 22px; min-block-size: 12px; border: 2px solid currentColor; border-radius: 3px; }
 .matrix-cell-ratio { display: flex; justify-content: center; align-items: center; gap: 2px; white-space: nowrap; }
 .matrix-cell-ratio:not([data-result]) { color: var(--polaris-color-text-secondary); }
-.matrix-cell-ratio[data-result='fails'] { color: var(--polaris-color-text-danger); font-weight: 700; }
+.matrix-cell-ratio[data-result='fails'] { color: var(--matrix-warning-text); font-weight: 700; }
 .matrix-cell-ratio[data-result='close'] { color: var(--matrix-warning-text); }
 .matrix-cell-ratio .matrix-result-icon { inline-size: 10px; block-size: 10px; }
 .matrix-inspector > header { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
@@ -212,7 +212,7 @@
 .matrix-ratio-value[data-result='pass'] { background: var(--matrix-pass); }
 .matrix-ratio-value[data-result='close'] { background: var(--matrix-close); }
 .matrix-ratio-value[data-result='pass'] code { color: var(--matrix-success-text); }
-.matrix-ratio-value[data-result='fails'] code { color: var(--polaris-color-text-danger); }
+.matrix-ratio-value[data-result='fails'] code { color: var(--matrix-warning-text); }
 .matrix-ratio-value[data-selected='true'] { box-shadow: inset 0 0 0 2px var(--polaris-color-border-focus); }
 .matrix-criteria, .matrix-usage, .matrix-mobile-list ul { margin: 0; padding: 0; list-style: none; }
 .matrix-criteria .compliance-row-body { min-block-size: 52px; padding: 8px; }

@@ -31,7 +31,7 @@ export function NeedsAttentionPanel({ findings, area, onClearArea, scanning, fai
   const issues = scoped.filter(finding => includesSeverity(finding.severity))
     .sort((left, right) => severities.indexOf(left.severity) - severities.indexOf(right.severity) ||
       (right.affected ?? 1) - (left.affected ?? 1))
-  const showContrast = includesCategory('foundations') && includesSeverity('fails') && contrastSummary
+  const showContrast = includesCategory('foundations') && includesSeverity('warnings') && contrastSummary
   const itemLabel = (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`
   const rows = (items: readonly HealthFinding[]) => items.map(({ id, severity, title, detail, location, href }) =>
     <AttentionRow key={id} severity={severity} title={title} detail={detail} location={location} href={href} />)

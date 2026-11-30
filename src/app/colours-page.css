@@ -39,8 +39,6 @@
   border: 1px solid var(--polaris-color-border-subtle); border-radius: var(--polaris-radius-md); background: var(--onboarding-selected); }
 .colour-publish-warning h3 { margin: 0; font-size: 15px; }
 .colour-publish-warning ul { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
-.colour-publish-acknowledgement { display: flex; align-items: flex-start; gap: 8px; padding-block: 6px; cursor: pointer; }
-.colour-publish-acknowledgement input { flex: none; margin-block-start: 4px; }
 .colour-restore-trigger { justify-self: start; }
 .palette-delete-actions .palette-confirm-delete { background: var(--polaris-color-text-danger); color: var(--polaris-color-bg-surface); border-color: transparent; }
 .palette-delete-actions .palette-confirm-delete:hover { background: var(--polaris-color-border-danger); }
@@ -133,7 +131,7 @@
 .shade-edit { gap: 4px; }
 .shade-table .setup-badge { display: inline-block; }
 .shade-table [data-rating='AA'] { background: var(--onboarding-success-bg); color: var(--onboarding-success); }
-.shade-table [data-rating='Large'] { background: var(--onboarding-selected); color: var(--onboarding-accent); }
+.shade-table :is([data-rating='Large'], [data-rating='Fail']) { background: var(--onboarding-selected); color: var(--onboarding-accent); }
 .shade-edit input {
   width: 66px; min-height: 28px; padding: 4px; border: 1px solid var(--polaris-color-border-control);
   border-radius: 4px; background: var(--polaris-color-bg-surface); font: 12px monospace;

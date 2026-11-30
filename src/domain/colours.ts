@@ -41,6 +41,17 @@ export function paletteTokens(id: string): ReadonlySet<ColourToken> {
   return new Set(primitiveShadeSteps.map(shade => `colour.${id}.${shade}` as const))
 }
 
+export function primitiveShadeParts(token: string) {
+  const match = /^colour\.(.+)\.(\d+)$/.exec(token)
+  const shade = primitiveShadeSteps.find(step => step === Number(match?.[2]))
+  if (match?.[1] && shade !== undefined) return { palette: match[1], shade }
+}
+
+export function colourTokenPath(token: ColourToken) {
+  // JSON imports previously stored the export namespace as part of the token name.
+  return token.slice('colour.'.length).replace(/^(?:colors?|colours?)[./]/i, '').replaceAll('.', '/')
+}
+
 export function normaliseHex(value: string) {
   const hex = value.trim().replace(/^#/, '')
   if (!/^(?:[\da-f]{3}|[\da-f]{6})$/i.test(hex)) return undefined
@@ -52,13 +63,12 @@ export function splitColours(colours: Colours) {
   const semantic: [ColourToken, string][] = []
   for (const [token, value] of Object.entries(colours)) {
     if (value === undefined) continue
-    const match = /^colour\.(.+)\.(\d+)$/.exec(token)
-    const shade = primitiveShadeSteps.find(step => step === Number(match?.[2]))
-    if (!match?.[1] || shade === undefined) {
+    const parts = primitiveShadeParts(token)
+    if (!parts) {
       semantic.push([token as ColourToken, value])
       continue
     }
-    const id = match[1]
+    const { palette: id, shade } = parts
     const palette = palettes.get(id) ?? { id, shades: {} }
     palette.shades[shade] = value
     palettes.set(id, palette)
@@ -196,6 +206,21 @@ export function shadeContrastRating(ratio: number) {
 export type SemanticBindings = Readonly<Partial<Record<ColourToken, {
   light?: ColourToken; dark?: ColourToken; direct?: string; darkDirect?: string; background?: ColourToken
 }>>>
+
+export function colourReactSource(colours: Colours, bindings: SemanticBindings) {
+  function tokens(mode: 'light' | 'dark') {
+    const values = resolveSemanticColours(colours, bindings, mode)
+    return Object.fromEntries(Object.entries(values).map(([token, value]) => {
+      const path = colourTokenPath(token as ColourToken)
+      return ['colour/' + path, values[`colour.${path.replaceAll('/', '.')}`] ?? value]
+    }))
+  }
+  let source = 'export const colours = ' + JSON.stringify(tokens('light'), null, 2) + ' as const\n'
+  if (Object.values(bindings).some(mapping => mapping?.dark || mapping?.darkDirect)) {
+    source += '\nexport const darkColours = ' + JSON.stringify(tokens('dark'), null, 2) + ' as const\n'
+  }
+  return source
+}
 
 export function resolveSemanticColours(colours: Colours, bindings: SemanticBindings, mode: 'light' | 'dark' = 'light'): Colours {
   const next = { ...colours }

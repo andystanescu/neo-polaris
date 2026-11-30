@@ -9,6 +9,7 @@ import { ContrastBackgrounds, type MatrixBackgroundView } from './contrast-backg
 import { MatrixCell, MatrixResultIcon, MatrixRowHeader } from './contrast-matrix-cells.tsx'
 import { ContrastIssues } from './contrast-issues.tsx'
 import { matrixTokenLabel } from './contrast-matrix-labels.ts'
+import { readContrastPairLocation, semanticTokenHref } from './contrast-matrix-location.ts'
 import { RadioButton, RadioButtonGroup } from './radio-button.tsx'
 import { tokenPath } from './token-mapping-row.tsx'
 import './contrast-matrix.css'
@@ -37,23 +38,30 @@ function matrixPreference(name: string, value?: string) {
   } catch { /* Preferences remain available in the current view. */ }
 }
 
-export function ContrastMatrix({ data: sourceData, bindings: sourceBindings, project, exclusions = noExclusions, onMap, onTogglePair }: {
+export function ContrastMatrix({ data: sourceData, bindings: sourceBindings, project, exclusions = noExclusions, pairLocation, onMap, onTogglePair }: {
   data: MatrixData; bindings: SemanticBindings; project: Project; exclusions?: readonly string[] | undefined
+  pairLocation?: string | undefined
   onMap: (foreground: ColourToken, mode: MatrixMode, shade: ColourToken) => void; onTogglePair: (key: string) => void
 }) {
   const [preview, setPreview] = useState<MatrixFix>()
   const { data, bindings } = useMemo(() => previewMatrixFix(sourceData, sourceBindings, preview), [sourceData, sourceBindings, preview])
   const matrix = useMemo(() => buildContrastMatrix(data, bindings, project, exclusions), [data, bindings, project, exclusions])
-  const [group, setGroup] = useState<MatrixGroup>(() => groups.find(key => matrix.foregrounds[key].length) ?? 'text')
-  const [mode, setMode] = useState<MatrixMode>('light')
-  const [backgroundSelection, setBackgroundSelection] = useState<readonly ColourToken[]>()
+  const requested = readContrastPairLocation(pairLocation)
+  const returnToken = requested && sourceData.reviews.has(requested.foreground) ? requested.foreground : undefined
+  const tokenReturn = returnToken && { href: semanticTokenHref(returnToken), label: `Back to ${tokenPath(returnToken)}` }
+  const requestedPair = requested && matrix.pairs.get(requested.key)
+  const initialPair = requestedPair && isMatrixPair(requestedPair) ? requestedPair : undefined
+  const [group, setGroup] = useState<MatrixGroup>(() => initialPair?.group ?? groups.find(key => matrix.foregrounds[key].length) ?? 'text')
+  const [mode, setMode] = useState<MatrixMode>(initialPair && requested ? requested.mode : 'light')
+  const [backgroundSelection, setBackgroundSelection] = useState<readonly ColourToken[]>(() => initialPair
+    ? matrix.backgroundGroups.find(group => group.tokens.includes(initialPair.background))?.tokens ?? [initialPair.background] : [])
   const [backgroundView, setBackgroundView] = useState<MatrixBackgroundView>()
   const [groupAnnouncement, setGroupAnnouncement] = useState('')
   const [filtered, setFiltered] = useState(true)
   const [showRatios, setShowRatios] = useState(() => matrixPreference('readout') === 'ratios')
   const [technicalOpen, setTechnicalOpen] = useState(() => matrixPreference('details') === 'open')
-  const [selectedKey, setSelectedKey] = useState<string>()
-  const [focusRequest, setFocusRequest] = useState(0)
+  const [selectedKey, setSelectedKey] = useState(initialPair?.key)
+  const [focusRequest, setFocusRequest] = useState(initialPair ? 1 : 0)
   const handledFocus = useRef(0)
   const heading = useId()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -97,11 +105,12 @@ export function ContrastMatrix({ data: sourceData, bindings: sourceBindings, pro
       if (!dialog.current?.open) dialog.current?.showModal()
     }
     else {
-      const target = detail.current?.querySelector<HTMLElement>('[data-matrix-action]') ??
-        detail.current?.querySelector<HTMLElement>('[data-matrix-inspector-heading]')
+      const heading = detail.current?.querySelector<HTMLElement>('[data-matrix-inspector-heading]')
+      const target = focusRequest === 1 && initialPair ? heading
+        : detail.current?.querySelector<HTMLElement>('[data-matrix-action]') ?? heading
       target?.focus()
     }
-  }, [focusRequest, compact])
+  }, [focusRequest, compact, initialPair])
 
   function inspect(pair: MatrixPair) {
     setSelectedKey(pair.key)
@@ -158,7 +167,7 @@ export function ContrastMatrix({ data: sourceData, bindings: sourceBindings, pro
       setMode(fix.mode)
       close()
     }}
-    excluded={exclusions.includes(selected.key)} onTogglePair={onTogglePair} {...(compact ? { onClose: close } : {})} />
+    onTogglePair={onTogglePair} tokenReturn={tokenReturn} {...(compact ? { onClose: close } : {})} />
 
   return <div className="contrast-matrix">
     <ContrastBackgrounds groups={matrix.backgroundGroups} views={views} view={activeView} columns={columns}
@@ -173,6 +182,7 @@ export function ContrastMatrix({ data: sourceData, bindings: sourceBindings, pro
       }} />
     <section className="onboarding-panel matrix-panel" aria-labelledby={heading}>
       <header className="matrix-header">
+        {tokenReturn && (compact || !inspector) && <a className="matrix-token-return" href={tokenReturn.href}>{tokenReturn.label}</a>}
         <div>
           <h2 id={heading}>Can people see the {groupSubjects[group]}{scope && ` on ${scope}`}?</h2>
           <p>Contrast is how much a colour stands out from what is behind it. {group === 'text' ? 'Text needs at least 4.5:1.'
@@ -197,6 +207,7 @@ export function ContrastMatrix({ data: sourceData, bindings: sourceBindings, pro
         <button className="onboarding-button" data-primary="true" type="button" onClick={() => {
           close()
           onMap(preview.foreground, preview.mode, preview.shade)
+          window.location.hash = semanticTokenHref(returnToken ?? preview.foreground)
           setPreview(undefined)
         }}>Apply to draft</button>
       </div>}
@@ -212,7 +223,7 @@ export function ContrastMatrix({ data: sourceData, bindings: sourceBindings, pro
             }} />)}
         </RadioButtonGroup></div>
       </div>
-      <div className="matrix-legend"><span><MatrixResultIcon result="fails" />Fails: too faint, fix it</span>
+      <div className="matrix-legend"><span><MatrixResultIcon result="fails" />Warning: below WCAG AA</span>
         <span><MatrixResultIcon result="close" />Just: passes by under 0.5</span><span><MatrixResultIcon result="pass" />Pass</span>
         <span>— No minimum</span><span>Blank: not used together</span></div>
       {displayed.length ? <>
@@ -248,10 +259,10 @@ export function ContrastMatrix({ data: sourceData, bindings: sourceBindings, pro
               </button></li>)}</ul>
             </section>
           })}
-          {!filtered && displayed.some(pair => !isMatrixPair(pair)) && <section><h3>Not used together</h3><ul>
+          {!filtered && displayed.some(pair => !isMatrixPair(pair)) && <section><h3>Not used together or not allowed</h3><ul>
             {displayed.filter(pair => !isMatrixPair(pair)).map(pair => <li key={pair.key}><button type="button" onClick={() => inspect(pair)}>
               <span>{matrixTokenLabel(pair.foreground)} on {matrixTokenLabel(pair.background)}</span>
-              <code>{pair.ratios[mode]?.toFixed(2) ?? '—'}</code>
+              <code>{pair.excluded ? 'Not allowed' : pair.ratios[mode]?.toFixed(2) ?? '—'}</code>
             </button></li>)}
           </ul></section>}
           {filtered && displayed.every(pair => !isMatrixPair(pair)) && <p>No declared or used pairs in this background set.</p>}

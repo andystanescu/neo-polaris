@@ -69,18 +69,13 @@
   }
 }
 .semantic-token-header h2 { overflow-wrap: anywhere; }
-.editor-field:has(.semantic-background-select) { position: relative; min-inline-size: 0; }
-.editor-field:has(.semantic-background-select)::after {
-  content: ''; position: absolute; inset-inline-end: 12px; inset-block-end: 13px; inline-size: 18px; block-size: 18px;
-  background: var(--polaris-color-text-secondary); mask: url('./assets/icon-chevron-down.svg') center / contain no-repeat; pointer-events: none;
-}
-.editor-field .semantic-background-select { appearance: none; padding-inline-end: 38px; }
 .semantic-mapping-controls { display: grid; min-inline-size: 0; gap: 6px; }
-.semantic-mapping-controls select { inline-size: 100%; min-inline-size: 0; }
 .semantic-token-usage h3, .semantic-token-checks h3 { margin: 0 0 4px; font-size: 14px; }
 .semantic-token-usage h4 { margin: 8px 0 4px; font-size: 12px; }
 .semantic-token-usage ul { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; margin: 0; list-style: none; }
 .semantic-compliance-list { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.semantic-compliance-action { flex: none; max-inline-size: 100%; padding: 4px; color: var(--polaris-color-text-link); text-decoration: underline; }
+button.semantic-compliance-action { border: 0; background: transparent; font: inherit; }
 .semantic-token-sheet {
   position: fixed;
   inset: 0 0 0 auto;
