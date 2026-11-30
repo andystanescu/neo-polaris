@@ -47,7 +47,6 @@
 .matrix-background-token > span:nth-child(2) { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
 .matrix-background-token code { display: block; color: var(--polaris-color-text-secondary); font-size: 10px; }
 .matrix-background-swatch { flex: 0 0 24px; block-size: 14px; border: 1px solid var(--polaris-color-border-subtle); border-radius: 4px; }
-.matrix-backgrounds-picker { display: none; }
 .matrix-filters {
   display: flex;
   align-items: center;
@@ -256,8 +255,6 @@
 @media (width < 1440px) { .contrast-matrix { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); } }
 @media (width < 1200px) {
   .contrast-matrix { grid-template-columns: minmax(0, 1fr); }
-  .matrix-backgrounds-picker { display: inline-flex; justify-self: start; }
-  .matrix-backgrounds-content[data-expanded='false'] { display: none; }
   .matrix-background-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); align-items: start; }
 }
 @media (width < 768px) {
