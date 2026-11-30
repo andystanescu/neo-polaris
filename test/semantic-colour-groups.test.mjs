@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { paletteTokens, splitColours } from '../src/domain/colours.ts'
 import { semanticColourGroups, semanticPrimitiveUsage, summariseBackgroundContrast } from '../src/domain/semantic-colour-groups.ts'
-import { scanWorkspace } from '../src/domain/health.ts'
+import { healthStatus, scanWorkspace } from '../src/domain/health.ts'
 import { phaseOneEntries, phaseOneProject } from '../src/fixtures/phase-one.ts'
 
 const swatches = { 'colour.neutral.50': '#FFFFFF', 'colour.neutral.100': '#EEEEEE', 'colour.neutral.900': '#000000' }
@@ -147,9 +147,40 @@ test('Home reports only failing semantic background pairings in their affected m
   const home = scanWorkspace(project, bindings)
   assert.deepEqual(home.backgroundContrast, summary)
   assert.equal(home.totals.fails, 1)
-  assert.deepEqual(home.findings, [{ area: 'colours', severity: 'fails', colourToken: 'colour.text.primary',
-    message: 'colour.text.primary on colour.bg/muted in Dark measures 1.00:1. WCAG AA requires 4.5:1.' }])
+  assert.deepEqual(home.findings.map(({ area, severity, title, detail, href }) => ({ area, severity, title, detail, href })), [{
+    area: 'colours', severity: 'fails', title: 'text/primary is 1.00:1 on bg/muted',
+    detail: 'Dark mode. WCAG AA requires 4.5:1.', href: '#foundations/colours/colour.text.primary',
+  }])
   assert.deepEqual(scanWorkspace({ ...project, foundations: { ...project.foundations, colours: swatches } }).findings, [])
+})
+
+test('lists saved Open calls as decisions without changing area health', () => {
+  const project = { ...phaseOneProject, entities: {}, versions: {}, foundations: { ...phaseOneProject.foundations, colours: swatches } }
+  const scan = scanWorkspace(project, {}, { written: { decisions: [
+    { id: 'open', label: 'Pick a curve', body: 'Compare the palette curves.' },
+    { id: 'empty', label: 'Empty', body: ' ' },
+  ] } })
+  const colours = scan.areas.find(area => area.id === 'colours')
+  assert.equal(scan.totals.decisions, 1)
+  assert.equal(colours.counts.decisions, 1)
+  assert.equal(healthStatus(colours.counts), 'Healthy')
+  assert.deepEqual(scan.findings, [{ id: 'colour-decision:open', area: 'colours', category: 'foundations', group: 'documentation', location: 'Colours › Docs', severity: 'decisions',
+    title: 'Pick a curve', detail: 'Compare the palette curves.', href: '#foundations/colours/docs/decisions' }])
+})
+
+test('assigns size and documentation findings to Foundations and keeps entity categories distinct', () => {
+  const { findings } = scanWorkspace({ ...phaseOneProject,
+    foundations: { ...phaseOneProject.foundations, spacing: { 'spacing.bad': -1 }, radii: { 'radius.bad': -1 } },
+    entities: { ...phaseOneProject.entities, draftPattern: { id: 'draftPattern', kind: 'pattern', name: 'Draft pattern' },
+      draftLayout: { id: 'draftLayout', kind: 'layout', name: 'Draft layout' } },
+  }, {}, undefined, [{ id: 'examples', title: 'Examples', status: 'missing', href: '#foundations/colours/docs/examples' }])
+  const lookup = id => findings.find(finding => finding.id === id)
+  assert.deepEqual(findings.filter(finding => finding.title.includes('.bad')).map(({ category, group }) => [category, group]),
+    [['foundations', 'size'], ['foundations', 'size']])
+  assert.equal(lookup('colour-doc:examples').group, 'documentation')
+  assert.equal(lookup('entity:draftPattern').category, 'patterns')
+  assert.equal(lookup('entity:draftLayout').category, 'layouts')
+  assert.equal(findings.some(finding => finding.category === 'components' && finding.group === 'size'), true)
 })
 
 test('requires a defined primitive in each mode and excludes semantic tokens from the palette choices', () => {

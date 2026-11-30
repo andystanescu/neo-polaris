@@ -1,0 +1,34 @@
+.home-side { display: grid; gap: 24px; }
+.recent-versions.onboarding-panel { padding: 16px; gap: 12px; }
+.recent-versions h2 { padding: 0 4px 4px; }
+.recent-versions ol { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.recent-version {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 16px;
+  border-radius: var(--polaris-radius-md); color: inherit; text-decoration: none;
+}
+.recent-version:hover { background: var(--onboarding-tint); }
+.recent-version-rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-block-start: 4px; }
+.recent-versions li:not(:last-child) .recent-version-rail::after {
+  content: ''; flex: 1; inline-size: 2px; background: var(--polaris-color-border-subtle);
+}
+.recent-versions .history-node { position: static; flex: none; }
+.recent-version-content { display: grid; justify-items: start; align-content: start; gap: 6px; padding-block-end: 24px; }
+.recent-versions .history-version-title { gap: 4px 8px; font: 700 16px/24px var(--polaris-font-heading); }
+.recent-versions .history-version-title strong { min-inline-size: 0; overflow-wrap: anywhere; }
+.recent-versions .history-badge { padding: 4px 8px; font: 500 12px/16px Inter, 'Segoe UI', system-ui, sans-serif; }
+.recent-versions .history-badge:is([data-tone='Saved'], [data-tone='Unsaved'], [data-tone='Incomplete']) {
+  background: var(--recent-version-draft-bg, #fef3c7); color: var(--recent-version-draft-text, #92570a);
+}
+.recent-versions .history-badge[data-tone='Published'] { background: var(--onboarding-success-bg); color: var(--onboarding-success); }
+[data-theme='dark'] .recent-versions { --recent-version-draft-bg: #443018; --recent-version-draft-text: #ffce75; }
+.recent-version-lock {
+  inline-size: 14px; block-size: 14px; background: var(--polaris-color-text-secondary);
+  mask: url('./assets/history-published-lock.svg') center no-repeat;
+}
+.recent-version-summary, .recent-version-empty { font-size: 12px; line-height: 16px; }
+.recent-version-empty { color: var(--polaris-color-text-secondary); padding-inline: 4px; }
+.recent-versions-history {
+  display: inline-flex; align-items: center; justify-self: start; min-block-size: 44px;
+  padding-inline: 4px; color: var(--onboarding-accent); font-weight: 600; text-decoration: none;
+}
+.recent-versions-history:hover { text-decoration: underline; }

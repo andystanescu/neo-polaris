@@ -18,6 +18,7 @@ export type HistoryChange = {
 }
 
 export const colourHistoryGroups = ['Primitive shades', 'Semantic colours', 'Documentation', 'Contrast pairs']
+export const colourVersionLabel = (index: number, count: number) => `v1.${count - index - 1}`
 const modes = ['light', 'dark'] as const
 const path = (token: ColourToken) => token.slice('colour.'.length).replaceAll('.', '/')
 

@@ -1,8 +1,9 @@
-import { categoryNames, type Category } from './catalogue.ts'
+import { categoryNames, entityAreas, type Category } from './catalogue.ts'
 import { splitColours, type SemanticBindings } from './colours.ts'
 import { resolveComposition } from './composition.ts'
-import type { ColourToken } from './foundations.ts'
+import { MissingFoundationToken, type ColourToken } from './foundations.ts'
 import type { Project } from './project.ts'
+import type { Documentation } from './documentation.ts'
 import { semanticColourEntries, semanticColourGroups, summariseBackgroundContrast } from './semantic-colour-groups.ts'
 
 export type HealthCounts = { fails: number; warnings: number; decisions: number }
@@ -16,7 +17,13 @@ const foundationAreas = {
   spacing: ['spacing', 'sizes', 'radii', 'breakpoints'], icons: ['icons'],
 } as const
 type HealthAreaId = keyof typeof foundationAreas | 'components'
-type Finding = { area: HealthAreaId; severity: 'fails' | 'warnings'; message: string; colourToken?: ColourToken }
+export type FindingCategory = 'foundations' | 'components' | 'patterns' | 'layouts'
+export type FindingGroup = 'colour' | 'size' | 'documentation' | 'other'
+export type DocumentationIssue = { id: string; title: string; status: 'missing' | 'review'; href: string }
+export type HealthFinding = {
+  id: string; area: HealthAreaId; category: FindingCategory; group: FindingGroup; location: string; severity: keyof HealthCounts
+  title: string; detail: string; href: string; affected?: number
+}
 
 function validFoundationValue(category: Category, value: unknown) {
   switch (category) {
@@ -38,13 +45,17 @@ function validFoundationValue(category: Category, value: unknown) {
   }
 }
 
-export function scanWorkspace(project: Project, bindings: SemanticBindings = {}) {
-  const findings: Finding[] = []
+export function scanWorkspace(project: Project, bindings: SemanticBindings = {}, colourDocumentation?: Documentation,
+  documentationIssues: readonly DocumentationIssue[] = []) {
+  const findings: HealthFinding[] = []
   for (const area of Object.keys(foundationAreas) as (keyof typeof foundationAreas)[]) {
     for (const category of foundationAreas[area]) {
       for (const [token, value] of Object.entries(project.foundations[category] ?? {})) {
         if (!validFoundationValue(category, value)) {
-          findings.push({ area, severity: 'fails', message: token + ' has an invalid foundation value.' })
+          const group = area === 'colours' ? 'colour' : area === 'spacing' ? 'size' : 'other'
+          findings.push({ id: JSON.stringify([category, token]), area, category: 'foundations', group, location: categoryNames[category], severity: 'fails',
+            title: `${token} has an invalid value`, detail: 'Review the saved value in Foundations.',
+            href: `#foundations/${category}/${encodeURIComponent(token)}` })
         }
       }
     }
@@ -57,14 +68,22 @@ export function scanWorkspace(project: Project, bindings: SemanticBindings = {})
     try {
       resolveComposition(project, { entityId: version.entityId, versionId: version.id, kind: version.kind })
     } catch (error) {
-      const name = project.entities[version.entityId]?.name ?? version.entityId
-      findings.push({ area: 'components', severity: 'fails',
-        message: name + ' v' + version.number + ' — ' + (error instanceof Error ? error.message : 'Composition could not be resolved.') })
+      const entity = project.entities[version.entityId]
+      const title = `${entity?.name ?? version.entityId} v${version.number}`
+      const detail = error instanceof Error ? error.message : 'Composition could not be resolved.'
+      const location = version.kind === 'component' ? 'Components' : version.kind === 'pattern' ? 'Patterns' : 'Layouts'
+      const href = '#' + location.toLowerCase() + (entity ? `/${encodeURIComponent(version.entityId)}${version.kind === 'component' ? '/configure' : ''}` : '')
+      const tokenKind = error instanceof MissingFoundationToken ? error.token.split('.')[0] : undefined
+      const group = tokenKind === 'colour' ? 'colour' : /^(size|spacing|radius|breakpoint)$/.test(tokenKind ?? '') ? 'size' : 'other'
+      findings.push({ id: `version:${version.id}`, area: 'components', category: entityAreas[version.kind], group, location, severity: 'fails', title, detail, href })
     }
   }
   for (const entity of Object.values(project.entities)) {
     if (entity && !versioned.has(entity.id)) {
-      findings.push({ area: 'components', severity: 'warnings', message: entity.name + ' has no recorded version.' })
+      const location = entity.kind === 'component' ? 'Components' : entity.kind === 'pattern' ? 'Patterns' : 'Layouts'
+      findings.push({ id: `entity:${entity.id}`, area: 'components', category: entityAreas[entity.kind], group: 'other', location, severity: 'warnings', title: `${entity.name} has no recorded version`,
+        detail: 'Open the item to review its draft.',
+        href: `#${location.toLowerCase()}/${encodeURIComponent(entity.id)}` })
     }
   }
 
@@ -74,11 +93,27 @@ export function scanWorkspace(project: Project, bindings: SemanticBindings = {})
   const { backgroundChecks } = semanticColourGroups(entries, colours, bindings, {}, project, palettes)
   const backgroundContrast = summariseBackgroundContrast(backgroundChecks)
   for (const { foreground, background, mode, ratio, threshold } of backgroundContrast.failures) {
-    findings.push({ area: 'colours', severity: 'fails', colourToken: foreground,
-      message: `${foreground} on ${background} in ${mode === 'light' ? 'Light' : 'Dark'} measures ${ratio.toFixed(2)}:1. WCAG AA requires ${threshold}:1.` })
+    const modeName = mode === 'light' ? 'Light' : 'Dark'
+    const path = (token: ColourToken) => token.slice('colour.'.length).replaceAll('.', '/')
+    findings.push({ id: JSON.stringify([foreground, background, mode]), area: 'colours', category: 'foundations', group: 'colour', location: 'Colours › Semantic', severity: 'fails',
+      title: `${path(foreground)} is ${ratio.toFixed(2)}:1 on ${path(background)}`, detail: `${modeName} mode. WCAG AA requires ${threshold}:1.`,
+      href: `#foundations/colours/${encodeURIComponent(foreground)}` })
   }
 
-  function count(items: Finding[]): HealthCounts {
+  for (const block of colourDocumentation?.written?.decisions ?? []) {
+    const detail = block.body.trim()
+    if (!detail) continue
+    const title = block.label.trim() || 'Open colour decision'
+    findings.push({ id: `colour-decision:${block.id}`, area: 'colours', category: 'foundations', group: 'documentation', location: 'Colours › Docs', severity: 'decisions',
+      title, detail, href: '#foundations/colours/docs/decisions' })
+  }
+
+  for (const issue of documentationIssues) {
+    findings.push({ id: `colour-doc:${issue.id}`, area: 'colours', category: 'foundations', group: 'documentation', location: 'Colours › Docs',
+      severity: 'warnings', title: issue.title, detail: issue.status === 'missing' ? 'Required section missing.' : 'Needs review.', href: issue.href })
+  }
+
+  function count(items: HealthFinding[]): HealthCounts {
     const counts = { fails: 0, warnings: 0, decisions: 0 }
     for (const item of items) counts[item.severity]++
     return counts

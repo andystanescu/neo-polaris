@@ -19,7 +19,6 @@ import { docWrittenBlocks, type Documentation } from '../domain/documentation.ts
 import { restoreColourHistorySetting, type HistoryChange } from '../domain/colour-history.ts'
 import { summariseColourDraftChanges } from '../domain/colour-draft-changes.ts'
 import { publishColourVersion, publishedColourVersions, reviewColourPublication } from '../domain/colour-publication.ts'
-import saveIcon from './assets/icon-save.svg'
 import { ColourVersionHistory } from './colour-version-history.tsx'
 import { ColourPublishDialog } from './colour-publish-dialog.tsx'
 import { ColourInput } from './colour-input.tsx'
@@ -486,7 +485,7 @@ export function ColoursPage({ workspace, view, docSection, titleRef, onSave, per
         : 'Set the 500 of each palette. Polaris generates 50–950 and lets you review contrast before you save.'}
       status={draft ? <SaveStatus state={draft.restored ? 'restored' : 'unsaved'} draftStored={persistDraft ? draftStored : undefined} />
         : justSaved ? <SaveStatus state="saved" /> : undefined}
-      primary={{ ...(active === 'contrast' ? { label: 'Save version', icon: saveIcon } : { label: 'Save' }),
+      primary={{ label: 'Save',
         onClick: () => save(), disabled: !draft, disabledReason: 'No unsaved changes to save.' }}
       tertiaryActions={[
         { label: 'Discard', icon: discard, iconOnly: true, disabled: !draft,

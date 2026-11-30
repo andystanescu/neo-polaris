@@ -6,6 +6,7 @@ import { compareColourHistory, compareHistoryPair } from '../src/domain/colour-h
 import { summariseColourDraftChanges } from '../src/domain/colour-draft-changes.ts'
 import { publishColourVersion, publishedColourVersions, reviewColourPublication } from '../src/domain/colour-publication.ts'
 import { changedDocSections, docSectionReview } from '../src/domain/documentation.ts'
+import { recentWorkspaceVersions } from '../src/domain/recent-versions.ts'
 import { emptyWorkspaceProject } from '../src/domain/workspace-import.ts'
 
 const originalColours = { 'colour.brand.500': '#123456', 'colour.text.primary': '#123456' }
@@ -20,6 +21,29 @@ const workspace = {
   project: { ...emptyWorkspaceProject, foundations: { ...emptyWorkspaceProject.foundations, colours: originalColours } },
   colourHistory: [first],
 }
+
+test('shows the actual working draft, latest unpublished save and current release with matching History links', () => {
+  const published = { ...first, publication: { at: '2026-02-01T00:00:00Z', acknowledgedFailures: 0 } }
+  const olderRelease = { ...first, savedAt: '2026-01-02T00:00:00Z', publication: { at: '2026-01-03T00:00:00Z', acknowledgedFailures: 0 } }
+  const saved = { ...first, savedAt: '2026-01-15T00:00:00Z', updatedAt: '2026-01-16T00:00:00Z', incomplete: true }
+  const entries = recentWorkspaceVersions({ ...workspace, colourHistory: [saved, olderRelease, published] },
+    { ...settings, colours: originalColours })
+  assert.deepEqual(entries.map(({ label, status, at }) => [label, status, at]), [
+    ['Colours', 'Unsaved', undefined], ['Colours · v1.2', 'Incomplete', saved.updatedAt], ['Colours · v1.0', 'Published', published.publication.at],
+  ])
+  assert.deepEqual(entries.map(entry => new URLSearchParams(entry.href.split('?')[1]).get('to')), ['workspace', saved.savedAt, published.savedAt])
+  assert.equal(entries[0].summary, '1 palette · 1 semantic token')
+})
+
+test('shows the first system snapshot as saved and lists a sole published revision once', () => {
+  const empty = { ...workspace, colourHistory: [] }
+  assert.deepEqual(recentWorkspaceVersions(empty, undefined), [])
+  const firstSystemVersion = { savedAt: first.savedAt, project: workspace.project }
+  const entries = recentWorkspaceVersions({ ...empty, firstSystemVersion }, undefined)
+  assert.deepEqual(entries.map(({ status, href }) => [status, href]), [['Saved', '#library/setup/firstVersion']])
+  const published = { ...first, publication: { at: '2026-02-01T00:00:00Z', acknowledgedFailures: 0 } }
+  assert.deepEqual(recentWorkspaceVersions({ ...workspace, colourHistory: [published] }, undefined).map(entry => entry.status), ['Published'])
+})
 
 test('lists the renamed, added, removed and lock-only palettes a discard would affect', () => {
   const saved = { ...settings, colours: { ...originalColours, 'colour.cool.600': '#445566', 'colour.warm.50': '#FDF2ED' },

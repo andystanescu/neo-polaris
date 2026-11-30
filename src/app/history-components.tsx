@@ -4,6 +4,7 @@ import { OptionChip } from './option-chip.tsx'
 import { VersionPicker } from './version-picker.tsx'
 import workspaceNode from './assets/history-workspace-node.png'
 import versionNode from './assets/history-version-node.svg'
+import savedNode from './assets/history-saved-node.svg'
 
 export type HistoryVersion = {
   id: string; label: string; status: 'Saved' | 'Incomplete' | 'Unsaved' | 'Published'; date?: string
@@ -14,15 +15,29 @@ export function HistoryBadge({ children, tone }: { children: ReactNode; tone?: s
   return <span className="history-badge" data-tone={tone}>{children}</span>
 }
 
+export function formatHistoryDate(at: string) {
+  return new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+export function HistoryVersionMarker({ status, outlineSaved = false }: { status: HistoryVersion['status']; outlineSaved?: boolean }) {
+  const src = status === 'Unsaved' ? workspaceNode : outlineSaved && status !== 'Published' ? savedNode : versionNode
+  return <img className="history-node" data-status={status} src={src} width={14} height={14} alt="" />
+}
+
+export function HistoryVersionHeading({ version, children }: {
+  version: Pick<HistoryVersion, 'label' | 'status' | 'current'>; children?: ReactNode
+}) {
+  return <span className="history-version-title"><strong>{version.label}</strong><HistoryBadge tone={version.status}>{version.status}</HistoryBadge>
+    {version.current && <HistoryBadge tone="current">Current</HistoryBadge>}{children}</span>
+}
+
 export function HistoryTimelineItem({ version, compare, onSelect }: {
   version: HistoryVersion; compare: 'from' | 'to' | undefined; onSelect: () => void
 }) {
   return <li><button className="history-version" type="button" data-compare={compare}
     aria-pressed={compare === 'to'} onClick={onSelect}>
-    <img className="history-node" src={version.status === 'Unsaved' ? workspaceNode : versionNode} alt="" />
-    <span className="history-version-title"><strong>{version.label}</strong><HistoryBadge tone={version.status}>{version.status}</HistoryBadge>
-      {version.current && <HistoryBadge tone="current">Current</HistoryBadge>}
-      {compare && <small>{compare === 'to' ? 'To' : 'From'}</small>}</span>
+    <HistoryVersionMarker status={version.status} />
+    <HistoryVersionHeading version={version}>{compare && <small>{compare === 'to' ? 'To' : 'From'}</small>}</HistoryVersionHeading>
     <small>{version.status === 'Published' ? `Published ${version.date}` : version.date ?? 'Working changes'}</small>
   </button></li>
 }

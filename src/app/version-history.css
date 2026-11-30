@@ -80,7 +80,7 @@
 }
 .history-version[data-compare='from'] { border: 1px dashed var(--polaris-color-border-subtle); }
 .history-node { position: absolute; inset: 10px auto auto -24px; width: 14px; height: 14px; }
-[data-theme='dark'] .history-node[src$='.svg'] { filter: brightness(0) invert(.84); }
+[data-theme='dark'] .history-node:not([data-status='Unsaved']) { filter: brightness(0) invert(.84); }
 
 .history-compare, .history-count, .history-value {
   border: 1px solid var(--polaris-color-border-subtle);

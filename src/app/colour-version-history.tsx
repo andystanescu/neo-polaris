@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
-import { colourHistoryGroups, compareColourHistory, type HistoryChange } from '../domain/colour-history.ts'
+import { colourHistoryGroups, colourVersionLabel, compareColourHistory, type HistoryChange } from '../domain/colour-history.ts'
 import type { ColourHistory, ColourWorkingDraft } from '../domain/colours.ts'
 import { publishedColourVersions } from '../domain/colour-publication.ts'
 import type { Project } from '../domain/project.ts'
 import { colourDocStarter } from './colours-docs.tsx'
-import type { HistoryVersion } from './history-components.tsx'
+import { formatHistoryDate, type HistoryVersion } from './history-components.tsx'
 import { VersionHistory } from './version-history.tsx'
 
 export function ColourVersionHistory({ entries, draft, project, onRestoreChange, onRestoreVersion, onPublish }: {
@@ -17,9 +17,9 @@ export function ColourVersionHistory({ entries, draft, project, onRestoreChange,
     const snapshots = new Map(entries.map(entry => [entry.savedAt, entry]))
     const publishedIds = publishedColourVersions(entries).map(entry => entry.savedAt)
     const versions: HistoryVersion[] = entries.map((entry, index) => ({
-      id: entry.savedAt, label: `v1.${entries.length - index - 1}`,
+      id: entry.savedAt, label: colourVersionLabel(index, entries.length),
       status: entry.publication ? 'Published' : entry.incomplete ? 'Incomplete' : 'Saved',
-      date: new Date(entry.publication?.at ?? entry.updatedAt ?? entry.savedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
+      date: formatHistoryDate(entry.publication?.at ?? entry.updatedAt ?? entry.savedAt),
       current: entry.savedAt === publishedIds[0], acknowledgedFailures: entry.publication?.acknowledgedFailures ?? 0,
     }))
     if (draft) {

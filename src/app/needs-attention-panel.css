@@ -1,0 +1,80 @@
+.onboarding-panel.needs-attention-panel { padding: 16px; gap: 12px; container-type: inline-size; }
+.home-content[data-setup-complete='false'] > .needs-attention-panel { grid-column: 1 / -1; }
+.needs-attention-panel > header, .attention-group > header {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-inline: 4px;
+}
+.attention-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.attention-filters .option-chip {
+  gap: 4px; padding-inline: 16px; font-weight: 600; border-color: var(--polaris-color-border-subtle);
+}
+.attention-filters .option-chip[aria-checked='true'] {
+  border-color: var(--polaris-color-border-brand); box-shadow: inset 0 0 0 .5px var(--polaris-color-border-brand);
+  background: var(--onboarding-selected);
+}
+[data-theme='dark'] .attention-filters .option-chip[aria-checked='true'] img { filter: brightness(0) invert(.92); }
+.attention-description, .attention-empty, .attention-area {
+  color: var(--polaris-color-text-secondary); font-size: 12px; line-height: 16px;
+}
+.attention-list { display: grid; gap: 4px; padding: 0; margin: 0; list-style: none; }
+.attention-row {
+  --attention-ink: var(--polaris-color-text-danger);
+  --attention-fill: var(--polaris-color-bg-danger-subtle);
+  --attention-icon: url('./assets/attention-fail.svg');
+}
+.attention-row[data-severity='warnings'] {
+  --attention-ink: var(--attention-warning-ink, #92570a);
+  --attention-fill: var(--attention-warning-fill, #fef3c7);
+  --attention-icon: url('./assets/attention-warning.svg');
+}
+.attention-row[data-severity='decisions'] {
+  --attention-ink: var(--attention-decision-ink, #17677a);
+  --attention-fill: var(--attention-decision-fill, #eaf6f9);
+  --attention-icon: url('./assets/icon-git-pull-request.svg');
+}
+[data-theme='dark'] .needs-attention-panel {
+  --attention-warning-ink: #ffce75;
+  --attention-warning-fill: #443018;
+  --attention-decision-ink: #9ed6e6;
+  --attention-decision-fill: #193749;
+}
+.attention-row > a {
+  display: grid; align-items: center; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 128px) 132px 16px;
+  grid-template-areas: 'icon text location severity chevron'; gap: 12px; min-block-size: 64px; padding: 12px;
+  border-radius: var(--polaris-radius-md); color: inherit; text-decoration: none;
+}
+.attention-row > a:hover { background: var(--onboarding-tint); }
+.attention-row > a:focus-visible { outline-offset: -2px; }
+.attention-row-icon {
+  grid-area: icon; display: grid; place-items: center; inline-size: 36px; block-size: 36px;
+  border-radius: 50%; color: var(--attention-ink); background: var(--attention-fill);
+}
+.attention-row-icon::after {
+  content: ''; inline-size: 18px; block-size: 18px; background: currentColor; mask: var(--attention-icon) center no-repeat;
+}
+.attention-row-text { grid-area: text; display: grid; gap: 2px; min-inline-size: 0; overflow-wrap: anywhere; }
+.attention-row-text strong { font-weight: 600; }
+.attention-row-text > span, .attention-row-location { color: var(--polaris-color-text-secondary); font-size: 12px; line-height: 16px; }
+.attention-row-location { grid-area: location; text-align: end; overflow-wrap: anywhere; }
+.attention-row-severity {
+  grid-area: severity; justify-self: start; padding: 4px 8px; border-radius: var(--polaris-radius-full);
+  color: var(--attention-ink); background: var(--attention-fill); font-size: 12px; line-height: 16px; white-space: nowrap;
+}
+.attention-row-chevron {
+  grid-area: chevron; inline-size: 16px; block-size: 16px; color: var(--polaris-color-text-secondary);
+  background: currentColor; mask: url('./assets/attention-chevron.svg') center no-repeat;
+}
+.attention-group { display: grid; gap: 8px; padding-block-start: 12px; border-block-start: 1px solid var(--polaris-color-border-subtle); }
+.attention-group h3 { margin: 0; font-size: 14px; line-height: 20px; }
+.attention-area { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.attention-group button, .attention-area button {
+  justify-self: start;
+  min-block-size: 44px; padding: 4px; border: 0; background: transparent; color: var(--onboarding-accent); font-weight: 600;
+}
+.attention-group button:hover, .attention-area button:hover { text-decoration: underline; }
+@container (width < 720px) {
+  .attention-row > a {
+    grid-template-columns: 36px auto minmax(0, 1fr) 16px;
+    grid-template-areas: 'icon text text chevron' '. location severity .'; column-gap: 8px; row-gap: 4px;
+  }
+  .attention-row-location { text-align: start; }
+}

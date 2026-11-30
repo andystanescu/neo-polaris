@@ -48,12 +48,21 @@ export function listFoundationOptions(foundations: Foundations, kind: Foundation
   return Object.entries(foundations[kind]).map(([token, value]) => ({ token, value }))
 }
 
+export class MissingFoundationToken extends Error {
+  readonly token: string
+
+  constructor(token: string) {
+    super(`Unknown foundation token "${token}"`)
+    this.token = token
+  }
+}
+
 export function resolveToken<K extends string, V>(
   tokens: Readonly<Partial<Record<K, V>>>,
   key: K,
 ): V {
   const value = Object.hasOwn(tokens, key) ? tokens[key] : undefined
-  if (value === undefined) throw new Error(`Unknown foundation token "${key}"`)
+  if (value === undefined) throw new MissingFoundationToken(key)
   return value
 }
 

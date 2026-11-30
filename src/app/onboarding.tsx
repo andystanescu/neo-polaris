@@ -18,7 +18,9 @@ import { currentVersion, EntityCard, FoundationCards, FoundationDetails } from '
 import { categories, categoryNames, entityAreas } from '../domain/catalogue.ts'
 import { useWorkspaceScan } from './use-workspace-scan.ts'
 import { HealthByArea } from './health-by-area.tsx'
+import { RecentVersionsPanel } from './recent-versions-panel.tsx'
 import { BackgroundContrastSummary } from './background-contrast-summary.tsx'
+import { NeedsAttentionPanel } from './needs-attention-panel.tsx'
 import { ComponentWorkbench } from './component-workbench.tsx'
 import { FoundationEditor } from './foundation-editor.tsx'
 import { ColoursPage } from './colours-page.tsx'
@@ -332,12 +334,18 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const libraryDocument = area.id === 'library' && item === 'colours-doc'
   const isHome = area.id === 'home' && !setupItem
   const docIssues = useMemo(() => isHome && workspace ? colourDocIssues(workspace) : [], [isHome, workspace])
-  const scan = useWorkspaceScan(isHome ? workspace?.project : undefined, isHome ? workspace?.semanticColourBindings : undefined)
+  const scan = useWorkspaceScan(isHome ? workspace?.project : undefined, isHome ? workspace?.semanticColourBindings : undefined,
+    isHome ? workspace?.colourDocumentation : undefined, docIssues)
   const [healthArea, setHealthArea] = useState<string>()
   const findings = scan.result?.findings.filter(finding => !healthArea || finding.area === healthArea)
   const backgroundContrast = scan.result?.backgroundContrast
   const showContrast = backgroundContrast && (!healthArea || healthArea === 'colours') &&
     Boolean(backgroundContrast.passed || backgroundContrast.failures.length || backgroundContrast.unavailable)
+  const setupComplete = firstTimeSetup(workspace).completed
+  const needsAttention = isHome && (setupComplete || Boolean(findings?.length || healthArea || showContrast)) && <NeedsAttentionPanel
+    findings={findings} area={scan.result?.areas.find(entry => entry.id === healthArea)?.label} onClearArea={() => setHealthArea(undefined)}
+    scanning={scan.state === 'loading'} failed={scan.state === 'error'}
+    contrastSummary={showContrast && <BackgroundContrastSummary summary={backgroundContrast} />} />
   const project = workspace?.project ?? emptyWorkspaceProject
   const content = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -401,7 +409,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       </div>
     </header>
     <main className="onboarding-body" data-first-time-setup={area.id === 'home'
-      ? (firstTimeSetup(workspace).showSection ? 'outstanding' : 'complete') : undefined} aria-labelledby="workspace-home" ref={content}>
+      ? (setupComplete ? 'complete' : 'outstanding') : undefined} aria-labelledby="workspace-home" ref={content}>
       {workspace && !workspaceSaved && <p role="status">{replayOnboarding
         ? 'This workspace is for the onboarding replay. It is available until you refresh or sign out.'
         : 'This browser could not save the workspace. It remains available in this tab.'}</p>}
@@ -437,27 +445,16 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
             description={areaDescriptions[area.id as keyof typeof areaDescriptions]} />}
       {setupItem && <SetupDestination key={setupItem.id} item={setupItem} workspace={workspace} onSave={onSaveWorkspace} />}
       {!setupItem && area.id === 'home' && workspace && <HomeUsageStats project={project} totals={scan.result?.totals} scanState={scan.state} />}
-      {!setupItem && area.id === 'home' && <div className="home-content" data-setup-complete={firstTimeSetup(workspace).completed}>
+      {isHome && <div className="home-content" data-setup-complete={setupComplete}>
         <FirstTimeSetupPanel workspace={workspace} />
-        <HealthByArea {...(scan.result ? { areas: scan.result.areas } : {})} scanning={scan.state === 'loading'}
-          failed={scan.state === 'error'} {...(healthArea ? { selected: healthArea } : {})} onSelect={setHealthArea} />
+        {setupComplete && needsAttention}
+        <div className="home-side">
+          <HealthByArea {...(scan.result ? { areas: scan.result.areas } : {})} scanning={scan.state === 'loading'}
+            failed={scan.state === 'error'} {...(healthArea ? { selected: healthArea } : {})} onSelect={setHealthArea} />
+          {workspace && <RecentVersionsPanel workspace={workspace} draft={replayOnboarding ? undefined : readColourDraft(workspace)} />}
+        </div>
+        {!setupComplete && needsAttention}
       </div>}
-      {isHome && findings && (findings.length > 0 || healthArea || showContrast) && <section className="onboarding-panel" aria-labelledby="health-findings">
-        <h2 id="health-findings">{findings.length || healthArea ? 'Needs attention' : 'Contrast checks'}</h2>
-        {(findings.length > 0 || healthArea) && <p role="status">{findings.length} {findings.length === 1 ? 'finding' : 'findings'}{healthArea &&
-          ' in ' + scan.result?.areas.find(entry => entry.id === healthArea)?.label}</p>}
-        {findings.length > 0 && <ul>{findings.map((finding, index) => <li key={index}>
-          <strong>{finding.severity === 'fails' ? 'Fail' : 'Warning'}</strong> {finding.message}
-          {finding.colourToken && <> <a href={'#foundations/colours/' + encodeURIComponent(finding.colourToken)}
-            aria-label={`Review ${finding.colourToken}`}>Review token</a></>}
-        </li>)}</ul>}
-        {showContrast && <BackgroundContrastSummary summary={backgroundContrast} />}
-      </section>}
-      {isHome && docIssues.length > 0 && (!healthArea || healthArea === 'colours') && <section className="onboarding-panel">
-        <h2>Documentation needs attention</h2>
-        <ul>{docIssues.map(issue => <li key={issue.id}><a href={issue.href}>{issue.title}</a>
-          {' · '}{issue.status === 'missing' ? 'Required section missing' : 'Needs review'}</li>)}</ul>
-      </section>}
       {isHome && workspace?.figmaImports?.length ? <section className="onboarding-panel" aria-labelledby="figma-imports-heading">
         <h2 id="figma-imports-heading">Figma imports</h2>
         {workspace.figmaImports.map((report, index) => <FigmaImportReport key={index} report={report} />)}

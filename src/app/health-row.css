@@ -1,6 +1,5 @@
 .home-content { display: grid; grid-template-columns: minmax(0,1fr) 360px; gap: 24px; align-items: start; }
 .home-content > * { min-width: 0; }
-.home-content[data-setup-complete='true'] { grid-template-columns: minmax(0,360px); }
 .health-panel { padding: 16px; border: 1px solid var(--polaris-color-border-subtle); border-radius: var(--polaris-radius-xl); background: var(--polaris-color-bg-surface); }
 .health-panel header { display: flex; align-items: center; gap: 8px; padding: 0 4px 4px; margin-bottom: 12px; flex-wrap: wrap; }
 .health-panel h2 { margin: 0; font: 700 16px/24px var(--polaris-font-heading); }
@@ -35,4 +34,5 @@ button.health-row:hover { background: var(--onboarding-tint); }
 @keyframes health-spin { to { transform: rotate(360deg); } }
 @keyframes health-pulse { to { opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { .health-skeleton,.health-row[data-status='Scanning…'] .health-status-icon { animation: none; } }
-@media (width < 960px) { .home-content { grid-template-columns: minmax(0,1fr); } }
+@media (width < 1440px) { .home-content { grid-template-columns: minmax(0,1fr) 320px; } }
+@media (width < 1024px) { .home-content { grid-template-columns: minmax(0,1fr); } }
