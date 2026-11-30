@@ -60,7 +60,7 @@
 .palette-item[data-compact='true'] .palette-ramp { flex: 1; min-width: 40px; }
 .semantic-colours-layout { grid-template-columns: minmax(0, 25fr) minmax(0, 45fr) minmax(0, 30fr); }
 .onboarding-panel.semantic-groups-panel { gap: 10px; padding: 16px; }
-.semantic-token-count { justify-self: start; background: var(--polaris-color-bg-subtle, #f5f0e8); white-space: nowrap; }
+.semantic-token-count { justify-self: end; background: var(--polaris-color-bg-subtle, #f5f0e8); white-space: nowrap; }
 .semantic-group-list { gap: 10px; }
 .semantic-groups-panel .palette-item { padding: 10px 12px 12px 10px; }
 .semantic-groups-panel .palette-item[aria-selected='true'] { background: var(--polaris-color-bg-subtle, #f5f0e8); padding-inline-start: 23px; }

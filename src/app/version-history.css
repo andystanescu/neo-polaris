@@ -22,6 +22,7 @@
 
 .history-layout .onboarding-panel { gap: 16px; padding: 16px; }
 .history-layout header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+:is(.history-versions, .history-affected) > header > .history-badge { margin-inline-start: auto; }
 .history-layout h2 { overflow-wrap: anywhere; }
 .history-layout h3 { margin: 0; font: 700 13px/20px var(--polaris-font-heading); }
 .history-layout p { margin: 0; color: var(--polaris-color-text-secondary); font-size: 13px; line-height: 19px; }

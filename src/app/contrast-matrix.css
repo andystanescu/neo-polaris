@@ -20,6 +20,7 @@
 .contrast-matrix .onboarding-panel { min-inline-size: 0; padding: 24px; gap: 16px; border-radius: var(--polaris-radius-xl); }
 .contrast-matrix .matrix-backgrounds { padding: 16px; gap: 8px; }
 .matrix-backgrounds .palettes-heading { padding: 0 4px 8px 8px; }
+.matrix-backgrounds .palettes-heading > .setup-badge { margin-inline-start: auto; }
 .matrix-backgrounds .setup-badge { min-inline-size: 24px; text-align: center; }
 .matrix-backgrounds-content { display: grid; gap: 8px; }
 .matrix-backgrounds p { color: var(--polaris-color-text-secondary); font-size: 12px; line-height: 16px; }

@@ -14,9 +14,9 @@ export function ContrastBackgrounds({ groups, views, view, columns, selected, co
   onView: (view: MatrixBackgroundView) => void; onSelect: (background: ColourToken) => void
 }) {
   const total = groups.reduce((count, group) => count + group.tokens.length, 0)
-  return <PalettePanel title="Backgrounds" className="matrix-backgrounds" action={<span className="setup-badge">{total}</span>}>
+  return <PalettePanel title="Backgrounds" className="matrix-backgrounds"
+    action={<span className="setup-badge">{columns.length} of {total} selected</span>}>
     {() => total > 0 ? <div className="matrix-backgrounds-content">
-      <p><strong>{columns.length} of {total}</strong> {total === 1 ? 'background' : 'backgrounds'} selected</p>
       <p>Pick one or more groups. The grid shows them as columns.</p>
       <ul className="matrix-background-list">{groups.map(group => {
         const selectedTokens = group.tokens.filter(token => columns.includes(token))
