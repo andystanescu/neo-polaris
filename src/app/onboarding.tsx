@@ -25,6 +25,8 @@ import { ComponentWorkbench } from './component-workbench.tsx'
 import { FoundationEditor } from './foundation-editor.tsx'
 import { ColoursPage } from './colours-page.tsx'
 import { HomeUsageStats } from './home-usage-stats.tsx'
+import { HomeJumpIn } from './home-jump-in.tsx'
+import { WorkspaceCompleteness, WorkspaceProposals } from './workspace-review.tsx'
 import type { NavigatorProfile } from './user-menu.tsx'
 import { ImportAreaRow } from './import-rows.tsx'
 import { ImportProgress } from './import-progress.tsx'
@@ -294,10 +296,15 @@ const workspaceAreas = [
   { id: 'layouts', label: 'Layouts', icon: library },
   { id: 'library', label: 'Library', icon: library },
 ]
+const reviewAreas = [
+  { id: 'proposals', label: 'Proposals' },
+  { id: 'completeness', label: 'Completeness' },
+]
+const workspaceRoutes = [...workspaceAreas, ...reviewAreas]
 
 function workspaceLocation() {
   const [id, item, view, section] = window.location.hash.slice(1).split('?')[0]?.split('/') ?? []
-  return { area: workspaceAreas.find(area => area.id === id) ?? homeArea, item, view, section }
+  return { area: workspaceRoutes.find(area => area.id === id) ?? homeArea, item, view, section }
 }
 
 const componentViews = [
@@ -317,6 +324,8 @@ const areaDescriptions = {
   layouts: 'Browse the reusable layouts in this workspace.',
   components: 'Browse the reusable components in this workspace.',
   library: 'Browse the components, patterns, and layouts that make up this workspace.',
+  proposals: 'Review saved open decisions and suggest changes in Colours Docs.',
+  completeness: 'Review which components have accessibility guidance in their latest saved version.',
 }
 
 export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnboarding, onSaveWorkspace, onDefineWorkspace,
@@ -390,6 +399,10 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       const card = content.current?.querySelector<HTMLAnchorElement>('a.component-card[href="' + CSS.escape(href) + '"]')
       const destination = card ?? title.current
       destination?.focus()
+    } else if (previous.area !== area) {
+      const card = area.id === 'home' ? content.current?.querySelector<HTMLAnchorElement>(`.home-jump-in a[href="#${previous.area.id}"]`) : null
+      const destination = card ?? title.current
+      destination?.focus()
     }
   }, [location, area, item, view, libraryDocument])
   const selectedView = view ?? (selectedEntity ? rememberedComponentView(selectedEntity.id) : null)
@@ -442,7 +455,8 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
             primary: { label: 'Define workspace', onClick: onDefineWorkspace, icon: arrowRight },
           })} />
           : <PageHeader title={area.label} id="workspace-home" titleRef={title}
-            description={areaDescriptions[area.id as keyof typeof areaDescriptions]} />}
+            description={areaDescriptions[area.id as keyof typeof areaDescriptions]}
+            {...(reviewAreas.includes(area) ? { ancestors: [{ label: 'Home', href: '#home' }] } : {})} />}
       {setupItem && <SetupDestination key={setupItem.id} item={setupItem} workspace={workspace} onSave={onSaveWorkspace} />}
       {!setupItem && area.id === 'home' && workspace && <HomeUsageStats project={project} totals={scan.result?.totals} scanState={scan.state} />}
       {isHome && <div className="home-content" data-setup-complete={setupComplete}>
@@ -459,6 +473,9 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         <h2 id="figma-imports-heading">Figma imports</h2>
         {workspace.figmaImports.map((report, index) => <FigmaImportReport key={index} report={report} />)}
       </section> : null}
+      {isHome && workspace && <HomeJumpIn />}
+      {workspace && area.id === 'proposals' && <WorkspaceProposals workspace={workspace} />}
+      {workspace && area.id === 'completeness' && <WorkspaceCompleteness project={project} />}
       {!setupItem && !coloursPage && area.id === 'foundations' && (category ? (workspace && category !== 'colours' ? <FoundationEditor key={category} workspace={workspace} category={category} onSave={onSaveWorkspace} />
           : <FoundationDetails foundations={project.foundations} category={category} />)
         : <FoundationCards foundations={project.foundations} />)}

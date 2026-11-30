@@ -5,6 +5,33 @@
 .component-card { display: block; color: inherit; background: var(--polaris-color-bg-surface); border: 1px solid var(--polaris-color-border-subtle); border-radius: var(--polaris-radius-xl); overflow: hidden; text-decoration: none; }
 .component-card:hover { border-color: var(--polaris-color-border-control); box-shadow: var(--polaris-elevation-card); }
 .component-card:active { background: var(--onboarding-tint); }
+.action-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--polaris-spacing-md);
+  height: 100%;
+  min-width: 0;
+  padding: var(--polaris-spacing-lg);
+  border-color: var(--polaris-color-border-default, #dcd3c4);
+  border-radius: var(--polaris-radius-lg, 14px);
+  overflow-wrap: anywhere;
+}
+[data-theme='dark'] .action-card:not(:hover) { border-color: var(--polaris-color-border-default, #2f3d57); }
+.action-card-tile {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--polaris-radius-md);
+  background: var(--polaris-color-bg-brand-subtle, var(--onboarding-selected));
+}
+.action-card-tile[data-accent='true'] { color: var(--polaris-color-border-brand); }
+.action-card-tile > span { display: none; width: 22px; height: 22px; background: currentColor; mask: center / contain no-repeat; }
+[data-theme='dark'] .action-card-tile > img { display: none; }
+[data-theme='dark'] .action-card-tile > span { display: block; }
+.action-card strong { font-size: 16px; font-weight: 600; line-height: 24px; }
+.action-card-description { color: var(--polaris-color-text-secondary); font-size: 12px; line-height: 16px; }
 .component-card-preview { display: flex; align-items: center; justify-content: center; gap: 8px; height: 152px; padding: 16px; overflow: clip; background: var(--onboarding-tint); color: var(--polaris-color-text-secondary); contain: paint; }
 .component-card-body { display: flex; flex-direction: column; gap: 8px; height: 128px; padding: 16px; }
 .component-card-heading { display: flex; align-items: baseline; gap: 8px; }

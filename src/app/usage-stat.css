@@ -2,7 +2,7 @@
 .home-usage-stat-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(152px, 1fr));
-  align-items: start;
+  align-items: stretch;
   gap: var(--polaris-spacing-md);
 }
 .usage-stat {
