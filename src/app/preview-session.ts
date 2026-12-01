@@ -5,6 +5,8 @@ import type { DimensionsDraft } from '../domain/dimensions.ts'
 import type { ElevationDraft } from '../domain/elevation.ts'
 import type { Documentation } from '../domain/documentation.ts'
 import type { SimpleFoundation } from '../domain/foundation-publication.ts'
+import type { ComponentVersion } from '../domain/project.ts'
+import type { IconSettings } from '../domain/icon-library.ts'
 import type { NavigatorProfile } from './user-menu.tsx'
 
 export const previewNavigator: NavigatorProfile = {
@@ -20,10 +22,13 @@ export type SaveWorkspace = (draft: WorkspaceDraft, notice?: string, colourDraft
 type StoredWorkspace = WorkspaceDraft & {
   colourDraft?: ColourWorkingDraft; typographyDraft?: TypographyDesign; dimensionsDraft?: DimensionsDraft; elevationDraft?: ElevationDraft
   simpleFoundationDrafts?: Partial<Record<SimpleFoundation, SimpleFoundationDraft>>
+  componentDrafts?: Record<string, ComponentWorkingDraft>
 }
+export type ComponentWorkingDraft = { name: string; version: ComponentVersion }
 export type SimpleFoundationDraft = {
   values?: Readonly<Record<string, string | number | undefined>>
   documentation?: Documentation
+  iconSettings?: IconSettings
 }
 
 export function readSession() {
@@ -51,7 +56,7 @@ export function readWorkspace(): WorkspaceDraft | undefined {
   const saved = readStoredWorkspace()
   if (!saved) return
   const { colourDraft: _colourDraft, typographyDraft: _typographyDraft, dimensionsDraft: _dimensionsDraft,
-    elevationDraft: _elevationDraft, simpleFoundationDrafts: _simpleFoundationDrafts, ...workspace } = saved
+    elevationDraft: _elevationDraft, simpleFoundationDrafts: _simpleFoundationDrafts, componentDrafts: _componentDrafts, ...workspace } = saved
   const completed = recordSetupCompletion(workspace)
   if (completed !== workspace) saveWorkspace(completed)
   return completed
@@ -139,13 +144,26 @@ export function writeSimpleFoundationDraft(workspace: WorkspaceDraft, category: 
   } catch { return false }
 }
 
+export function readComponentDraft(workspace: WorkspaceDraft, key: string) {
+  return currentWorkspace(workspace)?.componentDrafts?.[key]
+}
+
+export function writeComponentDraft(workspace: WorkspaceDraft, key: string, draft?: ComponentWorkingDraft) {
+  const saved = currentWorkspace(workspace)
+  if (!saved) return false
+  const drafts = { ...saved.componentDrafts }
+  if (draft) drafts[key] = draft
+  else delete drafts[key]
+  try { localStorage.setItem(workspaceKey, JSON.stringify({ ...saved, componentDrafts: drafts })); return true } catch { return false }
+}
+
 export function saveWorkspace(workspace: WorkspaceDraft, draft?: ColourWorkingDraft | null, expectedColourHistory?: readonly ColourHistory[]) {
   try {
     if (expectedColourHistory && JSON.stringify(currentWorkspace(workspace)?.colourHistory ?? []) !== JSON.stringify(expectedColourHistory)) return false
     const colourDraft = draft === undefined ? readColourDraft(workspace) : draft ?? undefined
     localStorage.setItem(workspaceKey, JSON.stringify({ ...recordSetupCompletion(workspace), colourDraft,
       typographyDraft: readTypographyDraft(workspace), dimensionsDraft: readDimensionsDraft(workspace), elevationDraft: readElevationDraft(workspace),
-      simpleFoundationDrafts: currentWorkspace(workspace)?.simpleFoundationDrafts }))
+      simpleFoundationDrafts: currentWorkspace(workspace)?.simpleFoundationDrafts, componentDrafts: currentWorkspace(workspace)?.componentDrafts }))
     return true
   } catch {
     return false

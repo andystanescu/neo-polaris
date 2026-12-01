@@ -19,7 +19,7 @@ export function indexWorkspace(project: Project): SearchEntry[] {
     id: entity.id, label: entity.name, group: groups[entity.kind], detail: groups[entity.kind],
     area: entityAreas[entity.kind],
   }] : [])
-  const tokens = categories.flatMap(kind => Object.entries(project.foundations[kind] ?? {}).map(([token, value]): SearchEntry => ({
+  const tokens = categories.filter(kind => kind !== 'breakpoints').flatMap(kind => Object.entries(project.foundations[kind] ?? {}).map(([token, value]): SearchEntry => ({
     id: token, label: token, group: kind === 'icons' ? 'Icons' : 'Tokens', area: 'foundations', category: kind,
     detail: kind === 'icons' ? 'SVG icon' : typeof value === 'object' ? value.fontFamily : typeof value === 'number' ? value + 'px' : value,
     ...(kind === 'colours' && typeof value === 'string' ? { swatch: value } : {}),

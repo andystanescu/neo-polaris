@@ -9,7 +9,7 @@ function CardLink({ href, label, description, action, children }: {
 }
 
 export function ComponentCard({ title, version, status, meta, preview, href }: {
-  title: string; version?: string | undefined; status: 'Draft' | 'Empty' | 'Issues'; meta: string; preview: ReactNode; href: string
+  title: string; version?: string | undefined; status: 'Draft' | 'Empty' | 'Issues' | 'Published'; meta: string; preview: ReactNode; href: string
 }) {
   return <CardLink href={href} label={[title, version && 'version ' + version, status].filter(Boolean).join(', ')}>
     <div className="component-card-preview" aria-hidden="true" inert>{preview}</div>

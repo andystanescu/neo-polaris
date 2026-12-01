@@ -1,5 +1,7 @@
 import { listFoundationOptions } from './foundations.ts'
 import type { BreakpointToken, Foundations, PropertyValue, SpacingToken } from './foundations.ts'
+import type { ComponentEditorSettings } from './component-editor.ts'
+import type { IconDetails } from './icon-library.ts'
 
 export type Kind = 'component' | 'pattern' | 'layout'
 export type Purpose = string
@@ -54,6 +56,9 @@ type VersionRecord<K extends Kind> = {
 }
 
 export type ComponentVersion = VersionRecord<'component'> & {
+  readonly editor?: ComponentEditorSettings
+  readonly savedAt?: string
+  readonly publishedAt?: string
   readonly structure: {
     readonly element: 'button' | 'span'
     readonly content?: string
@@ -73,6 +78,7 @@ export type Version = ComponentVersion | PatternVersion | LayoutVersion
 
 export type Project = {
   readonly schemaVersion: 1
+  readonly iconDetails?: Readonly<Record<string, IconDetails>>
   readonly foundations: Foundations
   readonly entities: Readonly<Partial<Record<string, Entity>>>
   readonly versions: Readonly<Partial<Record<string, Version>>>

@@ -32,22 +32,12 @@ const generatedBlocks = (section: DocSectionContent | undefined, edits: readonly
     ...edits.filter(edit => !blocks.some(original => original.id === edit.id)).map(edit => ({ original: undefined, edit }))]
 }
 
-export function DocsTemplate({ name, route, section, defaultSection = 'overview', docs, starter, content, libraryHref, historyHref,
-  lastChange, onChange, downloadRef }: {
-  name: FoundationDocName; route: string; section: string | undefined; defaultSection?: DocSectionId; docs: Documentation
-  starter: DocStarter; content: DocSectionsContent; libraryHref?: string; historyHref?: string
-  lastChange?: string | undefined; onChange?: (docs: Documentation) => void
-  downloadRef?: Ref<DocsDownload> | undefined
-}) {
-  const readOnly = !onChange
-  const [editing, setEditing] = useState<{ section: DocSectionId; block: string; generated?: boolean }>()
-  const heading = useRef<HTMLHeadingElement>(null)
-  const headingId = useId()
-  const defaults = foundationDocStarter(name, starter, id => {
+export function docSectionCards(name: string, docs: Documentation, starter: DocStarter, content: DocSectionsContent, component = false) {
+  const defaults = component ? starter : foundationDocStarter(name as FoundationDocName, starter, id => {
     const details = content[id]
     return !details?.generatedEmpty && Boolean(details?.generated?.length || details?.specimen)
   })
-  const cards = docSections.map(item => {
+  return docSections.filter(item => !component || !['building', 'applying', 'using', 'decisions'].includes(item.id)).map(item => {
     const details = content[item.id]
     const live = details?.generated?.filter(block => !docs.generatedEdits?.[item.id]?.some(edit => edit.id === block.id)) ?? []
     const hasReference = !details?.generatedEmpty && live.some(block => block.reference)
@@ -57,6 +47,21 @@ export function DocsTemplate({ name, route, section, defaultSection = 'overview'
       hasEdits: Boolean(docs.generatedEdits?.[item.id]?.length), ...review,
       status: review.status === 'auto' && !hasReference ? 'ready' as const : review.status }
   })
+}
+
+export function DocsTemplate({ name, route, section, defaultSection = 'overview', docs, starter, content, libraryHref, historyHref,
+  lastChange, onChange, downloadRef, component = false, showReviewStatus = false }: {
+  name: string; route: string; section: string | undefined; defaultSection?: DocSectionId; docs: Documentation; component?: boolean
+  starter: DocStarter; content: DocSectionsContent; libraryHref?: string; historyHref?: string
+  lastChange?: string | undefined; onChange?: (docs: Documentation) => void
+  downloadRef?: Ref<DocsDownload> | undefined
+  showReviewStatus?: boolean
+}) {
+  const readOnly = !onChange
+  const [editing, setEditing] = useState<{ section: DocSectionId; block: string; generated?: boolean }>()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const headingId = useId()
+  const cards = docSectionCards(name, docs, starter, content, component)
   const readerSections = cards.filter(entry => entry.requirement !== 'not-applicable' &&
     (entry.requirement === 'required' || entry.filled || entry.generated))
   const sections = readOnly ? readerSections : cards
@@ -202,7 +207,7 @@ export function DocsTemplate({ name, route, section, defaultSection = 'overview'
               title={entry.title} selected={entry.id === id} status={entry.status} meta={readOnly ? '' : meta(entry)} />)}</ul>
           </div>
         })}
-        {!readOnly && <p className="doc-muted doc-outline-note">Every Polaris doc uses these 12 sections in four groups. Foundations use Scale and Tokens &amp; modes for sections 2 and 3.</p>}
+        {!readOnly && !component && <p className="doc-muted doc-outline-note">Every Polaris doc uses these 12 sections in four groups. Foundations use Scale and Tokens &amp; modes for sections 2 and 3.</p>}
       </nav>
       {libraryHref && <aside className="onboarding-panel doc-library-card"><h2>Doc page</h2>
         <p className="doc-muted">Read the saved documentation in the Library. Draft edits stay in the workspace until you save a version.</p>
@@ -221,6 +226,10 @@ export function DocsTemplate({ name, route, section, defaultSection = 'overview'
       </div>
       {sections.length === 0 ? <h2 id={headingId}>No sections to show</h2> : <>
         <h2 id={headingId} ref={heading} tabIndex={-1}>{item.title}</h2>
+        {readOnly && showReviewStatus && (item.status === 'missing' || item.status === 'review') && <p className="doc-muted">
+          {item.status === 'missing' ? 'This required section is missing from the published version.'
+            : 'This section still needs review in the published version.'}
+        </p>}
         {!filled && (readOnly || !blocks.length) && <div className="doc-empty">
           <strong>{readOnly ? 'Not written yet' : `Start writing ${item.title.toLowerCase()}`}</strong>
           {!readOnly && <p>{current?.description ?? 'Add a written block to this section.'}</p>}

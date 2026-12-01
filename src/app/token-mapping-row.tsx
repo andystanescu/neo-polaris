@@ -2,8 +2,8 @@ import type { ColourToken } from '../domain/foundations.ts'
 import { colourTokenPath, primitiveShadeParts, type ColourSettings } from '../domain/colours.ts'
 import type { SemanticTokenReview } from '../domain/semantic-colour-groups.ts'
 
-export function tokenPath(token: ColourToken) {
-  return colourTokenPath(token)
+export function tokenPath(token: string) {
+  return token.startsWith('colour.') ? colourTokenPath(token as ColourToken) : token.replaceAll('.', '/')
 }
 
 export function primitiveShadeLabel(token: ColourToken, names?: ColourSettings['names']) {

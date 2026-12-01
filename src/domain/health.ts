@@ -19,7 +19,11 @@ const foundationAreas = {
 type HealthAreaId = keyof typeof foundationAreas | 'components'
 export type FindingCategory = 'foundations' | 'components' | 'patterns' | 'layouts'
 export type FindingGroup = 'colour' | 'size' | 'documentation' | 'other'
-export type DocumentationIssue = { id: string; title: string; status: 'missing' | 'review'; href: string }
+export type DocumentationSource = 'draft' | 'saved' | 'published'
+const documentationSourceLabels: Record<DocumentationSource, string> = {
+  draft: 'Current draft', saved: 'Current saved version', published: 'Published version',
+}
+export type DocumentationIssue = { id: string; title: string; status: 'missing' | 'review'; href: string; source: DocumentationSource }
 export type HealthFinding = {
   id: string; area: HealthAreaId; category: FindingCategory; group: FindingGroup; location: string; severity: keyof HealthCounts
   title: string; detail: string; href: string; affected?: number
@@ -105,12 +109,14 @@ export function scanWorkspace(project: Project, bindings: SemanticBindings = {},
     const detail = block.body.trim()
     if (!detail) continue
     const title = block.label.trim() || 'Open colour decision'
-    findings.push({ id: `colour-decision:${block.id}`, area: 'colours', category: 'foundations', group: 'documentation', location: 'Colours › Docs', severity: 'decisions',
-      title, detail, href: '#foundations/colours/docs/decisions' })
+    findings.push({ id: `colour-decision:${block.id}`, area: 'colours', category: 'foundations', group: 'documentation',
+      location: 'Colours › Docs · Published version', severity: 'decisions',
+      title, detail, href: '#library/colours-doc/decisions' })
   }
 
   for (const issue of documentationIssues) {
-    findings.push({ id: `colour-doc:${issue.id}`, area: 'colours', category: 'foundations', group: 'documentation', location: 'Colours › Docs',
+    findings.push({ id: `colour-doc:${issue.source}:${issue.id}`, area: 'colours', category: 'foundations', group: 'documentation',
+      location: `Colours › Docs · ${documentationSourceLabels[issue.source]}`,
       severity: 'warnings', title: issue.title, detail: issue.status === 'missing' ? 'Required section missing.' : 'Needs review.', href: issue.href })
   }
 

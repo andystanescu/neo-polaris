@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { readColourDraft, type SaveWorkspace } from './preview-session.ts'
-import { colourDocIssues, coloursLibraryDoc, PublishedColoursDocs } from './colours-docs.tsx'
+import { colourDocIssues, coloursLibraryDoc, PublishedColoursDocs, publishedColourDocs, workingColourDocs } from './colours-docs.tsx'
 import type { ReactNode } from 'react'
 import { TextInput } from './form-fields.tsx'
 import { FloatingNavigation, PolarisIsland } from './floating-navigation.tsx'
@@ -14,7 +14,7 @@ import type { SearchEntry } from './search-index.ts'
 import { PageHeader } from './page-header.tsx'
 import { FirstTimeSetupPanel, setupItems } from './first-time-setup-panel.tsx'
 import { SetupDestination } from './setup-destination.tsx'
-import { currentVersion, EntityCard, FoundationCards, FoundationDetails } from './catalogue.tsx'
+import { currentVersion, libraryVersion, EntityCard, FoundationCards, FoundationDetails } from './catalogue.tsx'
 import { categories, categoryNames, entityAreas } from '../domain/catalogue.ts'
 import { useWorkspaceScan } from './use-workspace-scan.ts'
 import { HealthByArea } from './health-by-area.tsx'
@@ -22,7 +22,8 @@ import { RecentVersionsPanel } from './recent-versions-panel.tsx'
 import { BackgroundContrastSummary } from './background-contrast-summary.tsx'
 import { NeedsAttentionPanel } from './needs-attention-panel.tsx'
 import { ComponentWorkbench } from './component-workbench.tsx'
-import { FoundationEditor } from './foundation-editor.tsx'
+import { DetailedComponentEditor } from './detailed-component-editor.tsx'
+import { FoundationEditor, iconsLibraryDoc, PublishedIconsDocs } from './foundation-editor.tsx'
 import { TypographyPage } from './typography-page.tsx'
 import { DimensionsPage } from './dimensions-page.tsx'
 import { ElevationPage } from './elevation-page.tsx'
@@ -325,6 +326,9 @@ const workspaceRoutes = [...workspaceAreas, ...reviewAreas]
 
 function workspaceLocation() {
   const [id, item, view, section] = window.location.hash.slice(1).split('?')[0]?.split('/') ?? []
+  if (id === 'foundations' && item === 'breakpoints') {
+    return { area: workspaceAreas.find(area => area.id === 'foundations')!, item: undefined, view: undefined, section: undefined }
+  }
   if (id === 'foundations' && (item === 'spacing' || item === 'sizes' || item === 'radii')) {
     return { area: workspaceAreas.find(area => area.id === 'foundations')!, item: 'dimensions',
       view: dimensionLabels[item].toLowerCase(), section: view }
@@ -366,15 +370,25 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const { area, item, view, section } = workspace || setupItem ? location
     : { area: homeArea, item: undefined, view: undefined, section: undefined }
   const typographyLibrary = area.id === 'library' && item === 'typography-doc'
-  const libraryDocument = typographyLibrary || area.id === 'library' && item === 'colours-doc'
+  const iconsLibrary = area.id === 'library' && item === 'icons-doc'
+  const libraryDocument = typographyLibrary || iconsLibrary || area.id === 'library' && item === 'colours-doc'
+  const libraryFoundation = typographyLibrary ? 'Typography' : iconsLibrary ? 'Icons' : 'Colours'
   const isHome = area.id === 'home' && !setupItem
   const release = useMemo(() => workspace ? publishedFoundationState(workspace) : undefined, [workspace])
   const publishedColourSettings = release?.colour?.settings
-  const docIssues = useMemo(() => isHome && workspace && release?.colour ? colourDocIssues({
-    ...workspace, project: release.project, semanticColourBindings: release.bindings,
-    semanticGroupNames: publishedColourSettings?.groups ?? {},
-    excludedContrastPairs: publishedColourSettings?.excludedPairs ?? [], colourDocumentation: publishedColourSettings?.documentation ?? {},
-  }) : [], [isHome, workspace, release, publishedColourSettings])
+  const homeColourDraft = useMemo(() => isHome && workspace && !replayOnboarding ? readColourDraft(workspace) : undefined,
+    [isHome, workspace, replayOnboarding])
+  const docIssues = useMemo(() => {
+    if (!isHome || !workspace || !release) return []
+    const published = publishedColourDocs(release)
+    const releasedIssues = published ? colourDocIssues(published, 'published') : []
+    const working = workingColourDocs(workspace, homeColourDraft)
+    if (!published && !working.docs && !workspace.colourHistory?.length) return []
+    const workingIssues = colourDocIssues(working, homeColourDraft ? 'draft' : 'saved')
+    const savedIsPublished = release.colour && workspace.colourHistory?.[0]?.savedAt === release.colour.savedAt
+    return [...workingIssues.filter(issue => homeColourDraft || !savedIsPublished ||
+      !releasedIssues.some(released => released.id === issue.id && released.status === issue.status)), ...releasedIssues]
+  }, [isHome, workspace, homeColourDraft, release])
   const scan = useWorkspaceScan(isHome ? release?.project : undefined, isHome ? release?.bindings : undefined,
     isHome ? publishedColourSettings?.documentation : undefined, docIssues, isHome ? publishedColourSettings?.excludedPairs : undefined)
   const [healthArea, setHealthArea] = useState<string>()
@@ -418,10 +432,11 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   }
   const entities = Object.values(project.entities).filter(entity => entity !== undefined)
   const visibleEntities = entities.filter(entity => area.id === 'library' || area.id === entityAreas[entity.kind])
-  const selectedEntity = !setupItem && !libraryDocument && visibleEntities.find(entity => encodeURIComponent(entity.id) === item)
-  const version = selectedEntity && currentVersion(project, selectedEntity)
+  const selectedEntity = !setupItem && !libraryDocument ? visibleEntities.find(entity => encodeURIComponent(entity.id) === item) : undefined
+  const componentEditor = workspace && release && area.id === 'components' && (selectedEntity?.kind === 'component' || item === 'new')
+  const version = selectedEntity && (area.id === 'library' ? libraryVersion(project, selectedEntity) : currentVersion(project, selectedEntity))
   const category = area.id === 'foundations' && item && !setupItem ? categories.find(key => key === item)
-    ?? categories.find(key => Object.keys(project.foundations[key] ?? {}).some(token => encodeURIComponent(token) === item)) : undefined
+    ?? categories.find(key => key !== 'breakpoints' && Object.keys(project.foundations[key] ?? {}).some(token => encodeURIComponent(token) === item)) : undefined
   const coloursPage = workspace && category === 'colours'
   const typographyPage = workspace && category === 'typography'
   const dimensionsPage = workspace && area.id === 'foundations' && !setupItem && item === 'dimensions'
@@ -446,7 +461,9 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
     }
   }, [location, area, item, view, libraryDocument])
   const selectedView = view ?? (selectedEntity ? rememberedComponentView(selectedEntity.id) : null)
-  const activeView = componentViews.find(tab => tab.id === selectedView)?.id ?? 'overview'
+  const libraryComponent = area.id === 'library' && selectedEntity?.kind === 'component'
+  const availableViews = libraryComponent ? componentViews.filter(tab => tab.id !== 'configure') : componentViews
+  const activeView = availableViews.find(tab => tab.id === selectedView)?.id ?? 'overview'
   useEffect(() => {
     if (!selectedEntity || view !== activeView) return
     try { sessionStorage.setItem(`polaris.component-view.${selectedEntity.id}`, activeView) } catch { /* Keep the view in the URL. */ }
@@ -455,16 +472,17 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const entityHeader = selectedEntity ? {
     title: selectedEntity.name, id: 'workspace-home', titleRef: title,
     ancestors: [{ label: area.label, href: '#' + area.id }],
+    ...(libraryComponent ? { secondary: { label: 'Open editor', href: '#components/' + item } } : {}),
     ...(version ? {
       description: version.contract.intendedUse,
       version: version.number,
       tabs: {
         active: activeView, panelId, label: `${selectedEntity.name} views`,
-        items: componentViews.map(tab => ({ ...tab, href: `#${area.id}/${item}/${tab.id}` })),
+        items: availableViews.map(tab => ({ ...tab, href: `#${area.id}/${item}/${tab.id}` })),
       },
     } : {}),
   } : undefined
-  const workbench = activeView === 'configure' && workspace && release && selectedEntity && version && entityHeader
+  const workbench = !componentEditor && activeView === 'configure' && workspace && release && selectedEntity && version && entityHeader
     ? <ComponentWorkbench key={selectedEntity.id} workspace={workspace} release={release} entity={selectedEntity} initial={version}
         onSave={onSaveWorkspace} header={entityHeader} panelId={panelId} searchTarget={item} /> : null
   return <div className="onboarding workspace-shell">
@@ -491,12 +509,14 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         : elevationPage ? <ElevationPage workspace={workspace} view={view}
           section={section ?? (item !== 'elevation' ? item : view && !['levels', 'preview', 'docs', 'history'].includes(view) ? view : undefined)}
           titleRef={title} onSave={onSaveWorkspace} persistDraft={!replayOnboarding} />
-        : libraryDocument ? <PageHeader title={typographyLibrary ? 'Typography documentation' : 'Colours documentation'} id="workspace-home" titleRef={title}
-          description={typographyLibrary ? 'Read the Typography documentation for the current published version.'
-            : 'Read the Colours documentation for the current published version.'}
+        : libraryDocument ? <PageHeader title={libraryFoundation + ' documentation'} id="workspace-home" titleRef={title}
+          description={'Read the ' + libraryFoundation + ' documentation for the current published version.'}
           ancestors={[{ label: 'Library', href: '#library' }]} />
-        : category ? workspace && (category === 'icons' || category === 'breakpoints')
-          ? <FoundationEditor key={category} workspace={workspace} category={category} view={view} section={section}
+        : componentEditor ? <DetailedComponentEditor key={selectedEntity?.id ?? 'new'} workspace={workspace} release={release}
+          {...(selectedEntity ? { entity: selectedEntity } : {})} view={view} section={section}
+          onSave={onSaveWorkspace} titleRef={title} persistDraft={!replayOnboarding} />
+        : category ? workspace && category === 'icons'
+          ? <FoundationEditor key={category} workspace={workspace} view={view ?? (item !== 'icons' ? item : undefined)} section={section}
             onSave={onSaveWorkspace} titleRef={title} persistDraft={!replayOnboarding} />
           : <><PageHeader title={categoryNames[category]} id="workspace-home" titleRef={title}
               ancestors={[{ label: 'Foundations', href: '#foundations' }]} />
@@ -514,6 +534,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
           })} />
           : <PageHeader title={area.label} id="workspace-home" titleRef={title}
             description={areaDescriptions[area.id as keyof typeof areaDescriptions]}
+            {...(workspace && area.id === 'components' ? { primary: { label: 'Add component', href: '#components/new', icon: plus } } : {})}
             {...(reviewAreas.includes(area) ? { ancestors: [{ label: 'Home', href: '#home' }] } : {})} />}
       {!setupItem && area.id === 'home' && workspace && <HomeUsageStats project={project} totals={scan.result?.totals} scanState={scan.state} />}
       {isHome && <div className="home-content" data-setup-complete={setupComplete}>
@@ -522,7 +543,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         <div className="home-side">
           <HealthByArea {...(scan.result ? { areas: scan.result.areas } : {})} scanning={scan.state === 'loading'}
             failed={scan.state === 'error'} {...(healthArea ? { selected: healthArea } : {})} onSelect={setHealthArea} />
-          {workspace && <RecentVersionsPanel workspace={workspace} draft={replayOnboarding ? undefined : readColourDraft(workspace)} />}
+          {workspace && <RecentVersionsPanel workspace={workspace} draft={homeColourDraft} />}
         </div>
         {!setupComplete && needsAttention}
       </div>}
@@ -538,7 +559,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       }} bindings={workspace?.semanticColourBindings}
         dimensions={workspace?.dimensionsSettings}
         colourDraft={workspace && !replayOnboarding ? readColourDraft(workspace) : undefined} />}
-      {selectedEntity && !workbench && (version ? <section className="onboarding-panel workspace-search-target" id={panelId} role="tabpanel"
+      {selectedEntity && !componentEditor && !workbench && (version ? <section className="onboarding-panel workspace-search-target" id={panelId} role="tabpanel"
         aria-labelledby={`${panelId}-${activeView}`} data-search-target={item} tabIndex={0}>
         {activeView === 'overview' && <><h2>Overview</h2><p>Purpose: {version.contract.purpose}</p></>}
         {activeView === 'docs' && <><h2>Behaviour</h2>{version.contract.behaviour.length
@@ -560,15 +581,17 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
           </div>)}
         </dl></div>}
       </> : <p>No version details yet.</p>}</section>)}
-      {libraryDocument && workspace && (typographyLibrary ? <PublishedTypographyDocs workspace={workspace} section={view} />
-        : <PublishedColoursDocs workspace={workspace} section={view} />)}
+      {libraryDocument && workspace && release && (typographyLibrary ? <PublishedTypographyDocs workspace={workspace} section={view} />
+        : iconsLibrary ? <PublishedIconsDocs workspace={workspace} section={view} />
+        : <PublishedColoursDocs release={release} section={view} />)}
       {area.id === 'library' && !item && workspace && <section className="onboarding-panel">
         <h2>Foundation documentation</h2><p><a href={coloursLibraryDoc}>Colours documentation</a></p>
         <p><a href={typographyLibraryDoc}>Typography documentation</a></p>
+        <p><a href={iconsLibraryDoc}>Icons documentation</a></p>
       </section>}
-      {!setupItem && !selectedEntity && !libraryDocument && ['components','patterns','layouts','library'].includes(area.id) && (visibleEntities.length
+      {!setupItem && !selectedEntity && !componentEditor && !libraryDocument && ['components','patterns','layouts','library'].includes(area.id) && (visibleEntities.length
         ? <ul className="catalogue-grid" aria-label={area.label}>{visibleEntities.map(entity =>
-          <EntityCard key={entity.id} project={project} entity={entity} />)}</ul>
+          <EntityCard key={entity.id} project={project} entity={entity} library={area.id === 'library' && entity.kind === 'component'} />)}</ul>
         : <p>This workspace has no {area.id === 'library' ? 'library items' : area.id} yet.</p>)}
       {workspace && isHome && <WorkspaceImportDialog dialogRef={importDialog} workspace={workspace} initialFiles={returnToImport}
         onUpload={onImportJson} onImport={onSaveWorkspace} />}

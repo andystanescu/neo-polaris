@@ -1,18 +1,18 @@
 import type { Ref } from 'react'
 import { buildContrastMatrix, isMatrixPair, matrixModes, matrixResult, summariseMatrix } from '../domain/contrast-matrix.ts'
-import { displayPalette, paletteShadeSteps, splitColours, type ColourHistory, type Colours, type SemanticBindings } from '../domain/colours.ts'
-import { publishedColourVersions } from '../domain/colour-publication.ts'
-import { changedDocSections, docSections, docSectionReview, type DocStarter, type Documentation } from '../domain/documentation.ts'
+import { displayPalette, paletteShadeSteps, resolveSemanticColours, splitColours, type ColourHistory, type ColourWorkingDraft, type Colours, type SemanticBindings } from '../domain/colours.ts'
+import { changedDocSections, type DocStarter, type Documentation } from '../domain/documentation.ts'
 import { markdownTable } from '../domain/doc-markdown.ts'
-import { foundationDocStarter } from '../domain/foundation-docs.ts'
 import { semanticColourEntries, semanticColourGroups, type SemanticGroupNames } from '../domain/semantic-colour-groups.ts'
 import type { Project } from '../domain/project.ts'
-import { DocsTemplate, type DocsDownload, type DocSectionsContent } from './docs-template.tsx'
+import { docSectionCards, DocsTemplate, type DocsDownload, type DocSectionsContent } from './docs-template.tsx'
 import { docDataTable, docGuidance } from './doc-generated-content.tsx'
 import { TokenRow } from './token-row.tsx'
 import { tokenPath } from './token-mapping-row.tsx'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import type { ColourToken } from '../domain/foundations.ts'
+import type { DocumentationIssue, DocumentationSource } from '../domain/health.ts'
+import type { publishedFoundationState } from '../domain/foundation-publication.ts'
 
 const coloursRoute = '#foundations/colours'
 export const coloursLibraryDoc = '#library/colours-doc'
@@ -64,34 +64,28 @@ function colourDocData(project: Project, colours: Colours, bindings: SemanticBin
   return { entries, data, summaries, fails, pairs, reviewKey }
 }
 
-export function colourDocIssues(workspace: WorkspaceDraft) {
-  const { entries, data, reviewKey } = colourDocData(workspace.project, workspace.project.foundations.colours,
-    workspace.semanticColourBindings ?? {}, workspace.semanticGroupNames ?? {}, workspace.excludedContrastPairs ?? [])
-  const generated = { anatomy: data.palettes.length > 0, variants: entries.size > 0, applying: true, accessibility: true, related: true }
-  const hasGenerated = (id: typeof docSections[number]['id']) => Boolean(generated[id as keyof typeof generated])
-  const defaults = foundationDocStarter('Colours', colourDocStarter, hasGenerated)
-  return docSections.flatMap(({ id, title }) => {
-    const { status } = docSectionReview(id, workspace.colourDocumentation ?? emptyDocs, defaults,
-      hasGenerated(id), id === 'accessibility' ? reviewKey : undefined)
-    if (status !== 'review' && status !== 'missing') return []
-    return [{ id, title: id === 'anatomy' ? 'Scale' : id === 'variants' ? 'Tokens & modes' : title,
-      status, href: `${coloursRoute}/docs/${id}` }]
-  })
+export function workingColourDocs(workspace: WorkspaceDraft, draft?: ColourWorkingDraft) {
+  const bindings = draft?.bindings ?? workspace.semanticColourBindings ?? {}
+  return {
+    project: workspace.project, bindings,
+    colours: draft ? resolveSemanticColours(draft.colours, bindings) : workspace.project.foundations.colours,
+    names: draft?.names ?? workspace.paletteNames,
+    groups: draft?.groups ?? workspace.semanticGroupNames,
+    exclusions: draft?.excludedPairs ?? workspace.excludedContrastPairs,
+    docs: draft?.documentation ?? workspace.colourDocumentation,
+  }
 }
 
-export function ColoursDocs({ project, colours, bindings, names = {}, groups = {}, exclusions = [], docs = emptyDocs,
-  section, history = [], onChange, library = false, downloadRef }: {
+type ColourDocSources = {
   project: Project; colours: Colours; bindings: SemanticBindings; names?: WorkspaceDraft['paletteNames']
   groups?: SemanticGroupNames | undefined; exclusions?: readonly string[] | undefined
-  docs?: Documentation | undefined; section: string | undefined; history?: readonly ColourHistory[]
-  onChange?: (docs: Documentation) => void; library?: boolean
-  downloadRef?: Ref<DocsDownload>
-}) {
+}
+
+const link = (view: string) => `${coloursRoute}/${view}`
+
+function colourDocsContent({ project, colours, bindings, names = {}, groups = {}, exclusions = [] }: ColourDocSources) {
   const { entries, data, summaries, fails, pairs, reviewKey } = colourDocData(project, colours, bindings, groups, exclusions)
-  const lastChange = history.find((revision, index) => changedDocSections(history[index + 1]?.settings?.documentation, revision.settings?.documentation)
-    .some(entry => entry.id === (section ?? 'accessibility')))
   const checked = (totals: typeof summaries.light) => totals.pass + totals.close + totals.fails + totals.exempt
-  const link = (view: string) => `${coloursRoute}/${view}`
   const restricted = [...pairs.values()].filter(pair => pair.excluded)
   const examples = [...pairs.values()].filter(pair => pair.group === 'text' && !pair.exempt && isMatrixPair(pair) &&
     modes.every(mode => (pair.ratios[mode] ?? 0) >= pair.threshold))
@@ -112,7 +106,7 @@ export function ColoursDocs({ project, colours, bindings, names = {}, groups = {
       {row.map((value, index) => <td key={summaryHeaders[index]}>{value}</td>)}
     </tr>)}</tbody>
   </table></div>
-  const content: DocSectionsContent = {
+  return {
     ...sectionDescriptions,
     anatomy: { title: 'Scale', meta: `${data.palettes.length} palettes`, generatedEmpty: !data.palettes.length,
       description: 'Exact values to copy into a token store.',
@@ -189,18 +183,44 @@ export function ColoursDocs({ project, colours, bindings, names = {}, groups = {
         'Version the token values with the receiving system. When a value changes, review every component that consumes the role.',
       ]),
     }] },
+  } satisfies DocSectionsContent
+}
+
+export function colourDocIssues(sources: ColourDocSources & { docs?: Documentation | undefined },
+  source: DocumentationSource): DocumentationIssue[] {
+  const route = source === 'published' ? coloursLibraryDoc : link('docs')
+  return docSectionCards('Colours', sources.docs ?? emptyDocs, colourDocStarter, colourDocsContent(sources))
+    .flatMap(({ id, status, title }) => status === 'review' || status === 'missing'
+      ? [{ id, title, status, source, href: route + '/' + id }] : [])
+}
+
+export function publishedColourDocs(release: ReturnType<typeof publishedFoundationState>) {
+  const revision = release.colour
+  if (!revision) return
+  return {
+    project: release.project, colours: revision.colours, bindings: release.bindings,
+    names: revision.settings?.names, groups: revision.settings?.groups, exclusions: revision.settings?.excludedPairs,
+    docs: revision.settings?.documentation,
   }
+}
+
+export function ColoursDocs({ docs = emptyDocs, section, history = [], onChange, library = false, downloadRef, ...sources }:
+  ColourDocSources & {
+    docs?: Documentation | undefined; section: string | undefined; history?: readonly ColourHistory[]
+    onChange?: (docs: Documentation) => void; library?: boolean; downloadRef?: Ref<DocsDownload>
+  }) {
+  const lastChange = history.find((revision, index) => changedDocSections(history[index + 1]?.settings?.documentation, revision.settings?.documentation)
+    .some(entry => entry.id === (section ?? 'accessibility')))
   return <DocsTemplate name="Colours" route={library ? coloursLibraryDoc : link('docs')} section={section}
-    defaultSection={library ? 'overview' : 'accessibility'} docs={docs} starter={colourDocStarter} content={content} downloadRef={downloadRef}
+    defaultSection={library ? 'overview' : 'accessibility'} docs={docs} starter={colourDocStarter} content={colourDocsContent(sources)}
+    downloadRef={downloadRef} showReviewStatus={library}
     lastChange={lastChange && new Date(lastChange.updatedAt ?? lastChange.savedAt).toLocaleDateString()}
     {...(onChange ? { onChange, libraryHref: coloursLibraryDoc, historyHref: link('history') } : {})} />
 }
 
-export function PublishedColoursDocs({ workspace, section }: { workspace: WorkspaceDraft; section: string | undefined }) {
-  const revision = publishedColourVersions(workspace.colourHistory)[0]
-  if (!revision) return <section className="onboarding-panel"><h2>No published colour version yet</h2>
+export function PublishedColoursDocs({ release, section }: { release: ReturnType<typeof publishedFoundationState>; section: string | undefined }) {
+  const sources = publishedColourDocs(release)
+  if (!sources) return <section className="onboarding-panel"><h2>No published colour version yet</h2>
     <p>Colours documentation will appear here after a version is published.</p></section>
-  return <ColoursDocs project={workspace.project} colours={revision.colours}
-    bindings={revision.settings?.bindings ?? {}} names={revision.settings?.names} groups={revision.settings?.groups}
-    exclusions={revision.settings?.excludedPairs} docs={revision.settings?.documentation} section={section} library />
+  return <ColoursDocs {...sources} section={section} library />
 }

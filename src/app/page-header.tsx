@@ -200,12 +200,13 @@ export function SaveStatus({ state, elapsed, draftStored }: {
 export type PageHeaderProps = {
   title: string; id: string; titleRef?: Ref<HTMLHeadingElement>; description?: string; meta?: string
   ancestors?: BreadcrumbLink[]; version?: string; status?: ReactNode
+  control?: ReactNode
   primary?: HeaderAction; secondary?: HeaderAction; secondaryActions?: HeaderAction[]; tertiary?: HeaderAction; tertiaryActions?: HeaderAction[]; overflow?: HeaderAction[]
   editable?: EditableActions
   tabs?: { items: HeaderTab[]; active: string; panelId: string; label: string }
 }
 
-export function PageHeader({ title, id, titleRef, description, meta, ancestors, version, status, primary: customPrimary,
+export function PageHeader({ title, id, titleRef, description, meta, ancestors, version, status, control, primary: customPrimary,
   secondary, secondaryActions, tertiary, tertiaryActions, overflow, tabs, editable }: PageHeaderProps) {
   const primary = editable ? { ...editable.save, label: editable.save.label ?? 'Save' } : customPrimary
   const hasOverflow = Boolean(overflow?.length)
@@ -220,6 +221,7 @@ export function PageHeader({ title, id, titleRef, description, meta, ancestors, 
         </div>
         {description && <p className="page-header-description">{description}</p>}
         {meta && <p className="page-header-meta">{meta}</p>}
+        {control}
       </div>
       {(primary || secondary || secondaryActions?.length || tertiary || tertiaryActions?.length || hasOverflow) && <div className="page-header-actions" role="group" aria-label="Page actions">
         {(hasOverflow || (primary && secondary)) && <HeaderMenu label="More actions" actions={overflow ?? []}

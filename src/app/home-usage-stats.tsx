@@ -8,8 +8,8 @@ export function HomeUsageStats({ project, totals, scanState }: { project: Projec
   const versionCount = Object.values(project.versions).filter(version =>
     version?.kind === 'component' && componentIds.has(version.entityId)).length
   const colourCount = Object.keys(project.foundations.colours).length
-  const { spacing, sizes, radii, breakpoints, typography, icons } = project.foundations
-  const dimensionCount = [spacing, sizes, radii, breakpoints].reduce((count, group) => count + Object.keys(group ?? {}).length, 0)
+  const { spacing, sizes, radii, typography, icons } = project.foundations
+  const dimensionCount = [spacing, sizes, radii].reduce((count, group) => count + Object.keys(group ?? {}).length, 0)
   const tokenCount = colourCount + dimensionCount
 
   return <section className="home-usage-stats" role="group" aria-label="At a glance">

@@ -1,38 +1,88 @@
-import { useId, useRef, useState, type FormEvent, type Ref } from 'react'
-import { foundationTokenLabel } from '../domain/catalogue.ts'
+import { useId, useMemo, useRef, useState, type Ref } from 'react'
 import { colourVersionLabel, type HistoryChange } from '../domain/colour-history.ts'
 import { changedDocSections, docRequirements, docSectionRequirement, type Documentation } from '../domain/documentation.ts'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import type { Foundations } from '../domain/foundations.ts'
-import { publishedVersions, type SimpleFoundation, type SimpleFoundationVersion } from '../domain/foundation-publication.ts'
+import { publishedFoundationState, publishedVersions, type SimpleFoundationVersion } from '../domain/foundation-publication.ts'
+import { defaultIconDetails, defaultIconRules, iconCategories, iconConsumers, iconNamePattern, iconNameStatus, iconPlacements, type IconDetails, type IconSettings } from '../domain/icon-library.ts'
+import { resolveSemanticColours } from '../domain/colours.ts'
 import { foundationReactDownload } from '../domain/react-export.ts'
-import { TextInput, NumberInput } from './form-fields.tsx'
-import { OptionChip } from './option-chip.tsx'
-import { IconButton } from './icon-button.tsx'
-import { FoundationTokenGroups } from './foundation-token-groups.tsx'
 import { PageHeader, SaveStatus } from './page-header.tsx'
 import { downloadReact } from './download-file.ts'
-import { DocsTemplate, type DocsDownload } from './docs-template.tsx'
+import { DocsTemplate, type DocsDownload, type DocSectionsContent } from './docs-template.tsx'
 import { docDataTable } from './doc-generated-content.tsx'
+import type { Project } from '../domain/project.ts'
 import { formatHistoryDate, type HistoryVersion } from './history-components.tsx'
 import { readSimpleFoundationDraft, writeSimpleFoundationDraft, type SaveWorkspace, type SimpleFoundationDraft } from './preview-session.ts'
 import { TypographyDialog } from './typography-components.tsx'
 import { VersionHistory } from './version-history.tsx'
-import search from './assets/icon-search.svg'
+import { IconLibraryPanels } from './icon-library-panels.tsx'
+import { IconStylePanels, IconUsagePanels, type IconAuditEntry } from './icon-library-audits.tsx'
+import { IconImportReview, readIconFiles, type IconImportCandidate } from './icon-library-import.tsx'
+import { fixIcon, inspectIcon } from './icon-svg.ts'
+import './icon-library.css'
 
-type Snapshot = { values: Readonly<Record<string, string | number | undefined>>; documentation?: Documentation }
+type Snapshot = { values: NonNullable<Foundations['icons']>; documentation?: Documentation; iconSettings?: IconSettings }
 const emptyDocs: Documentation = {}
+const emptySettings: IconSettings = { rules: defaultIconRules, details: {} }
+const route = '#foundations/icons'
+const tabs = ['Library', 'Style', 'Usage', 'Docs', 'History'].map(label => ({ id: label.toLowerCase(), label, href: route + '/' + label.toLowerCase() }))
+const descriptions: Record<string, string> = {
+  library: 'Browse icons by category, edit their details, or add SVG files. Every file is checked against the drawing rules.',
+  style: 'Set the canvas, safe area and line style. Review which icons follow the rules and fix those that need attention.',
+  usage: 'See where each icon is used, at what size and colour, and whether it has a name for screen readers.',
+  docs: 'Write guidance for the Icons library. The drawing rules, icon list and recorded placements are generated from this version.',
+  history: 'Compare changes to icons, drawing rules and documentation, and see which items use the icons that changed.',
+}
+export const iconsLibraryDoc = '#library/icons-doc'
 
-function changes(category: SimpleFoundation, before: Snapshot | undefined, after: Snapshot): HistoryChange[] {
-  const route = '#foundations/' + category
+function iconsDocContent(values: Snapshot['values'], settings: IconSettings, project: Project): DocSectionsContent {
+  const names = Object.keys(values)
+  const details = (name: string) => Object.hasOwn(settings.details, name) ? settings.details[name] ?? defaultIconDetails(name) : defaultIconDetails(name)
+  const placements = iconPlacements(project, settings.details)
+  const uses = names.flatMap(name => placements.get(name) ?? [])
+  const sizes = [...new Set(uses.map(use => use.size))].sort((a, b) => a - b)
+  return {
+    anatomy: { title: 'Scale', description: 'The library’s categories, drawing rules and recorded sizes.',
+      action: { label: 'Open Library tab', href: route + '/library' }, generated: [
+        { id: 'categories', label: 'Library categories', source: 'Icon Library', reference: true,
+          ...docDataTable(['Category', 'Icons'], iconCategories.map(category => [category, names.filter(name => details(name).category === category).length]), '') },
+        { id: 'style', label: 'Drawing rules', source: 'Icon Style', reference: true,
+          ...docDataTable(['Property', 'Value'], [['Canvas', settings.rules.canvas + 'px'], ['Safe margin', settings.rules.margin + 'px'],
+            ['Line thickness', settings.rules.stroke + 'px'], ['Caps', settings.rules.cap], ['Joins', settings.rules.join], ['Fill', settings.rules.fill]], '') },
+        { id: 'sizes', label: 'Sizes in use', source: 'Icon Usage', reference: true,
+          ...docDataTable(['Size', 'Placements'], sizes.map(size => [size + 'px', uses.filter(use => use.size === size).length]), 'No saved placements yet.') },
+      ],
+    },
+    variants: { title: 'Tokens & modes', generatedEmpty: !names.length, generated: [{
+      id: 'tokens', label: 'Icon reference', reference: true, source: 'Icon Library',
+      ...docDataTable(['Token', 'Category', 'Tags', 'Accessible name'], names.map(name => {
+        const entry = details(name)
+        return ['icons/' + name, entry.category, entry.tags.join(', ') || '—', entry.decorative ? 'Decorative' : entry.label || 'Provide a name']
+      }), 'No icons have been defined.'),
+    }] },
+  }
+}
+
+export function PublishedIconsDocs({ workspace, section }: { workspace: WorkspaceDraft; section: string | undefined }) {
+  const published = publishedVersions(workspace.simpleFoundationHistory?.icons)[0]
+  if (!published) return <section className="onboarding-panel"><h2>No published icon version yet</h2>
+    <p>Icons documentation appears here after a version is published.</p></section>
+  return <DocsTemplate name="Icons" route={iconsLibraryDoc} section={section} docs={published.documentation ?? emptyDocs}
+    starter={{}} content={iconsDocContent(published.values, published.iconSettings ?? emptySettings, workspace.project)} />
+}
+
+function changes(before: Snapshot | undefined, after: Snapshot): HistoryChange[] {
   const result: HistoryChange[] = []
   for (const id of new Set([...Object.keys(before?.values ?? {}), ...Object.keys(after.values)])) {
     const old = before?.values[id], next = after.values[id]
-    if (old === next) continue
-    const summary = (value: string | number | undefined) => value === undefined ? undefined
-      : { label: typeof value === 'number' ? value + ' px' : value }
-    result.push({ id, group: 'Tokens', title: foundationTokenLabel(category, id), kind: old === undefined ? 'added' : next === undefined ? 'removed' : 'changed',
-      before: summary(old), after: summary(next), href: route + '/tokens', openLabel: 'Open tokens' })
+    const oldDetails = before?.iconSettings?.details[id], newDetails = after.iconSettings?.details[id]
+    if (old === next && JSON.stringify(oldDetails) === JSON.stringify(newDetails)) continue
+    const summary = (value: string | undefined, details: IconDetails | undefined) => value === undefined ? undefined
+      : { label: ['SVG', details?.category, details?.tags.join(', '), details?.label, details?.sizeOverrides &&
+        Object.entries(details.sizeOverrides).map(([from, to]) => from + 'px → ' + to + 'px').join(', ')].filter(Boolean).join(' · ') }
+    result.push({ id, group: 'Icons', title: id, kind: old === undefined ? 'added' : next === undefined ? 'removed' : 'changed',
+      before: summary(old, oldDetails), after: summary(next, newDetails), href: route + '/library/' + encodeURIComponent(id), openLabel: 'Open icon' })
   }
   for (const { id, title } of changedDocSections(before?.documentation, after.documentation)) {
     const summary = (docs: Documentation | undefined) => ({ label: [
@@ -42,42 +92,71 @@ function changes(category: SimpleFoundation, before: Snapshot | undefined, after
     result.push({ id: 'docs:' + id, group: 'Documentation', title, kind: 'changed', before: summary(before?.documentation),
       after: summary(after.documentation), href: route + '/docs/' + id, openLabel: 'Open Docs' })
   }
+  if (JSON.stringify(before?.iconSettings?.rules ?? defaultIconRules) !== JSON.stringify(after.iconSettings?.rules ?? defaultIconRules)) {
+    const describe = (snapshot?: Snapshot) => ({ label: JSON.stringify(snapshot?.iconSettings?.rules ?? defaultIconRules, null, 2) })
+    result.push({ id: 'style', group: 'Drawing rules', title: 'Drawing rules', kind: 'changed',
+      before: describe(before), after: describe(after), href: route + '/style', openLabel: 'Open Style' })
+  }
   return result
 }
 
-export function FoundationEditor({ workspace, category, view, section, onSave, titleRef, persistDraft }: {
-  workspace: WorkspaceDraft; category: SimpleFoundation; view: string | undefined; section: string | undefined
+export function FoundationEditor({ workspace, view, section, onSave, titleRef, persistDraft }: {
+  workspace: WorkspaceDraft; view: string | undefined; section: string | undefined
   onSave: SaveWorkspace; titleRef: Ref<HTMLHeadingElement>; persistDraft: boolean
 }) {
-  const [editing, setEditing] = useState<string>()
-  const [query, setQuery] = useState('')
-  const [showUsage, setShowUsage] = useState(false)
-  const [error, setError] = useState('')
+  const [selection, setSelection] = useState<string>()
+  const [showAll, setShowAll] = useState(false)
+  const [notice, setNotice] = useState('')
   const [reading, setReading] = useState(false)
-  const [draft, setDraft] = useState(() => persistDraft ? readSimpleFoundationDraft(workspace, category) : undefined)
+  const [importFiles, setImportFiles] = useState<readonly IconImportCandidate[]>([])
+  const [importSelection, setImportSelection] = useState('')
+  const [blockedRetire, setBlockedRetire] = useState<string>()
+  const [draft, setDraft] = useState(() => persistDraft ? readSimpleFoundationDraft(workspace, 'icons') : undefined)
   const [draftStored, setDraftStored] = useState(true)
-  const [pending, setPending] = useState<{ version: SimpleFoundationVersion<SimpleFoundation>; label: string; action: 'publish' | 'restore' }>()
-  const form = useRef<HTMLFormElement>(null)
+  const [pending, setPending] = useState<{ version: SimpleFoundationVersion<'icons'>; label: string; action: 'publish' | 'restore' }>()
+  const [retireTarget, setRetireTarget] = useState<string>()
   const docsDownload = useRef<DocsDownload>(null)
   const id = useId()
-  const route = '#foundations/' + category
-  const tab = view === 'docs' || view === 'history' ? view : 'tokens'
-  const tabs = [{ id: 'tokens', label: 'Tokens' }, { id: 'docs', label: 'Docs' }, { id: 'history', label: 'History' }]
-    .map(item => ({ ...item, href: route + '/' + item.id }))
-  const title = category === 'icons' ? 'Icons' : 'Breakpoints'
-  const history: readonly SimpleFoundationVersion<SimpleFoundation>[] = workspace.simpleFoundationHistory?.[category] ?? []
+  const tab = tabs.some(tab => tab.id === view) ? view! : 'library'
+  const history: readonly SimpleFoundationVersion<'icons'>[] = workspace.simpleFoundationHistory?.icons ?? []
   const published = publishedVersions(history)
-  const savedValues = workspace.project.foundations[category] ?? {}
-  const values: Snapshot['values'] = draft?.values ?? savedValues
+  const savedValues = workspace.project.foundations.icons ?? {}
+  const values = (draft?.values ?? savedValues) as Snapshot['values']
   const docs = draft?.documentation ?? history[0]?.documentation ?? emptyDocs
-  const current = { values, documentation: docs }
-  const saved = { values: savedValues, documentation: history[0]?.documentation ?? emptyDocs }
+  const savedSettings = history[0]?.iconSettings ?? emptySettings
+  const settings = draft?.iconSettings ?? savedSettings
+  const current = { values, documentation: docs, iconSettings: settings }
+  const saved = { values: savedValues, documentation: history[0]?.documentation ?? emptyDocs, iconSettings: savedSettings }
   const canSave = Boolean(draft || (Object.keys(savedValues).length && JSON.stringify(savedValues) !== JSON.stringify(history[0]?.values)))
   const dirty = Boolean(draft)
-  const searchTerm = query.trim().toLowerCase()
-  const entries = Object.keys(values).filter(name => name.toLowerCase().includes(searchTerm) ||
-    foundationTokenLabel(category, name).toLowerCase().includes(searchTerm))
-  const previous = editing ? values[editing] : undefined
+  const placements = useMemo(() => iconPlacements(workspace.project, settings.details), [workspace.project, settings.details])
+  const audits = useMemo(() => Object.entries(values).flatMap(([name, svg]) => svg ? [{ name, svg, audit: inspectIcon(svg, name, settings.rules) }] : []),
+    [values, settings.rules])
+  const entries: IconAuditEntry[] = audits.map(entry => ({ ...entry, uses: placements.get(entry.name) ?? [],
+    nameStatus: iconNameStatus(Object.hasOwn(settings.details, entry.name) ? settings.details[entry.name] : undefined) }))
+  let linked: string | undefined
+  try { linked = decodeURIComponent(section ?? (tab === 'library' && view && !['library', 'tokens'].includes(view) ? view : '')) } catch { /* Ignore an invalid link. */ }
+  const selected = entries.find(entry => entry.name === (selection ?? linked)) ?? entries[0]
+  const release = useMemo(() => publishedFoundationState(workspace), [workspace])
+  const previewColours = resolveSemanticColours(release.project.foundations.colours, release.bindings,
+    document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
+  const rulesChanged = JSON.stringify(settings.rules) !== JSON.stringify(savedSettings.rules)
+  const ruleFailure = audits.find(entry => entry.audit.checks.some(check => check.result === 'fail') &&
+    (rulesChanged || savedValues[entry.name] !== entry.svg))
+  const blocked = blockedRetire ? blockedRetire + ' is still in use. Cancel retiring the icon to save.' :
+    settings.rules.block && ruleFailure ? 'Save blocked by a drawing rule failure on ' + ruleFailure.name + '. Review it in Style.' : undefined
+  const queued = changes(saved, current).filter(change => change.group === 'Icons').map(change => ({
+    name: change.id, title: (change.kind === 'removed' ? 'Retire ' : change.kind === 'added' ? 'Add ' : 'Update ') + change.title,
+    detail: change.after?.label ?? 'Icon removed from this draft', onRemove: () => {
+      const { [change.id]: _svg, ...remaining } = values
+      const { [change.id]: _metadata, ...details } = settings.details
+      const prior = savedValues[change.id]
+      const previousDetails = savedSettings.details[change.id]
+      updateDraft({ ...current, values: prior ? { ...remaining, [change.id]: prior } : remaining,
+        iconSettings: { ...settings, details: previousDetails ? { ...details, [change.id]: previousDetails } : details },
+      })
+    },
+  }))
   const versions: HistoryVersion[] = history.map((version, index) => ({ id: version.savedAt, label: colourVersionLabel(index, history.length),
     status: version.publishedAt ? 'Published' : 'Saved', date: formatHistoryDate(version.publishedAt ?? version.savedAt), current: version === published[0] }))
   if (dirty) {
@@ -87,74 +166,117 @@ export function FoundationEditor({ workspace, category, view, section, onSave, t
 
   function updateDraft(next?: SimpleFoundationDraft) {
     setDraft(next)
-    if (persistDraft) setDraftStored(writeSimpleFoundationDraft(workspace, category, next))
+    if (persistDraft) setDraftStored(writeSimpleFoundationDraft(workspace, 'icons', next))
   }
   function discard() {
-    setEditing(undefined)
     updateDraft()
-    setError('')
+    setImportFiles([])
+    setBlockedRetire(undefined)
+    setNotice('')
   }
-  function saveSnapshot(next: Snapshot) {
-    const values = next.values as NonNullable<Foundations[SimpleFoundation]>
-    const version = { ...next, values, savedAt: new Date().toISOString() }
-    const project = { ...workspace.project, foundations: { ...workspace.project.foundations, [category]: values } }
-    if (onSave({ ...workspace, project, simpleFoundationHistory: { ...workspace.simpleFoundationHistory, [category]: [version, ...history] } },
-      title + ' version saved')) discard()
+  function saveSnapshot() {
+    if (blocked) return
+    const version = { ...current, savedAt: new Date().toISOString() }
+    const project = { ...workspace.project, foundations: { ...workspace.project.foundations, icons: values } }
+    if (onSave({ ...workspace, project, simpleFoundationHistory: { ...workspace.simpleFoundationHistory, icons: [version, ...history] } },
+      'Icons version saved')) discard()
   }
-  async function saveToken(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (reading) return
-    const input = new FormData(event.currentTarget)
-    const name = String(input.get('name') ?? '').trim()
-    const key = editing || (category === 'breakpoints' ? 'breakpoint.' : '') + foundationTokenLabel(category, name).replaceAll('/', '.')
-    if (!editing && (!name || Object.hasOwn(values, key))) { setError('Enter a unique token name.'); return }
-    let value: string | number
-    if (category === 'breakpoints') {
-      const raw = String(input.get('value') ?? '').trim()
-      value = Number(raw)
-      if (!raw || !Number.isFinite(value) || value < 0) { setError('Enter a non-negative number.'); return }
-    } else {
-      const file = input.get('icon')
-      if (!(file instanceof File) || !file.size) { setError('Choose an SVG file.'); return }
-      setReading(true)
-      try {
-        value = await file.text()
-        const root = new DOMParser().parseFromString(value, 'image/svg+xml').documentElement
-        if (root.localName !== 'svg' || root.namespaceURI !== 'http://www.w3.org/2000/svg') throw new Error()
-      } catch {
-        setError('Choose a valid SVG file.')
-        return
-      } finally { setReading(false) }
+  async function loadFiles(files: readonly File[]) {
+    if (!files.length || reading) return
+    setReading(true)
+    try {
+      const next = await readIconFiles(files)
+      setImportFiles(next)
+      setImportSelection(next[0]!.id)
+    } finally { setReading(false) }
+  }
+  function acceptFiles(files: readonly IconImportCandidate[]) {
+    const nextValues = { ...values }, details = { ...settings.details }
+    for (const file of files) {
+      nextValues[file.name] = file.svg
+      details[file.name] = file.details
     }
-    saveSnapshot({ ...current, values: { ...values, [key]: value } })
+    updateDraft({ ...current, values: nextValues, iconSettings: { ...settings, details } })
+    setSelection(files[0]?.name)
+    setImportFiles(importFiles.filter(file => !files.includes(file)))
+    setNotice(files.length + (files.length === 1 ? ' icon added' : ' icons added') + ' to the draft.')
   }
-
-  const exactRows = Object.entries(values).flatMap(([token, value]) => value === undefined ? [] :
-    [[foundationTokenLabel(category, token), typeof value === 'number' ? value + ' px' : 'SVG']])
+  function changeDetails(name: string, details: IconDetails) {
+    updateDraft({ ...current, iconSettings: { ...settings, details: { ...settings.details, [name]: details } } })
+  }
+  function rename(name: string, next: string) {
+    if (name === next) return
+    if (!iconNamePattern.test(next) || Object.hasOwn(values, next)) return 'Enter a unique name in lowercase with dashes.'
+    if (iconConsumers(workspace.project, name).length) return 'This icon is referenced by a component. Replace those references before renaming it.'
+    const { [name]: svg, ...remaining } = values
+    const { [name]: details, ...metadata } = settings.details
+    updateDraft({ ...current, values: { ...remaining, [next]: svg }, iconSettings: {
+      ...settings, details: { ...metadata, [next]: details ?? defaultIconDetails(name) },
+    } })
+    setSelection(next)
+  }
+  function applyFix(entry: IconAuditEntry) {
+    const svg = fixIcon(entry.svg, settings.rules)
+    if (!svg) { setNotice('This drawing needs to be edited in a vector editor.'); return }
+    updateDraft({ ...current, values: { ...values, [entry.name]: svg } })
+    setNotice('Applied drawing fixes to ' + entry.name + '.')
+  }
+  function reviewRetire(name: string) {
+    if (iconConsumers(workspace.project, name).length) { setBlockedRetire(name); return }
+    setRetireTarget(name)
+  }
+  function retire(name: string) {
+    if (iconConsumers(workspace.project, name).length) { setBlockedRetire(name); return }
+    const { [name]: _svg, ...remaining } = values
+    const { [name]: _details, ...details } = settings.details
+    updateDraft({ ...current, values: remaining, iconSettings: { ...settings, details } })
+    setSelection(undefined)
+    setNotice(name + ' was retired in the draft.')
+  }
+  function openLibrary(name: string) {
+    setSelection(undefined)
+    window.location.hash = route + '/library/' + encodeURIComponent(name)
+  }
+  const activeImport = importFiles.find(file => file.id === importSelection) ?? importFiles[0]
   const getSnapshot = (key?: string) => key === 'workspace' ? current : key === 'baseline' ? saved : history.find(version => version.savedAt === key)
   return <>
-    <PageHeader title={title} id="workspace-home" titleRef={titleRef}
-      ancestors={[{ label: 'Foundations', href: '#foundations' }]} tabs={{ items: tabs, active: tab, panelId: id, label: title + ' views' }}
+    <PageHeader title="Icons" id="workspace-home" titleRef={titleRef}
+      {...(descriptions[tab] ? { description: descriptions[tab]! } : {})}
+      ancestors={[{ label: 'Foundations', href: '#foundations' }]} tabs={{ items: tabs, active: tab, panelId: id, label: 'Icons views' }}
       status={dirty ? <SaveStatus state="unsaved" draftStored={persistDraft ? draftStored : undefined} /> : undefined}
       editable={{
-        discard: { onClick: discard, disabled: (!dirty && editing === undefined) || reading, disabledReason: 'No unsaved changes to discard.' },
+        discard: { onClick: discard, disabled: (!dirty && !blockedRetire && !importFiles.length) || reading, disabledReason: 'No unsaved changes to discard.' },
         download: tab === 'docs' ? { label: 'Download Markdown', onClick: () => docsDownload.current?.download() }
           : { label: 'Download React', disabled: !published[0], disabledReason: 'Publish a version before downloading.',
-            onClick: () => { if (published[0]) downloadReact(foundationReactDownload(category, published[0].values)) } },
-        save: { onClick: () => { if (tab === 'tokens' && editing !== undefined) form.current?.requestSubmit(); else saveSnapshot(current) },
-          disabled: (!(tab === 'tokens' && editing !== undefined) && !canSave) || reading, disabledReason: 'No changes to save.' },
+            onClick: () => { if (published[0]) downloadReact(foundationReactDownload('icons', published[0].values)) } },
+        save: { label: 'Save version', onClick: saveSnapshot, disabled: !canSave || reading || Boolean(blocked),
+          disabledReason: blocked ?? 'No changes to save.' },
       }} />
     <div id={id} role="tabpanel" aria-labelledby={id + '-' + tab} tabIndex={0}>
-      {tab === 'docs' && <DocsTemplate name={title} route={route + '/docs'} section={section} docs={docs} starter={{}}
-        onChange={documentation => updateDraft({ ...draft, documentation })} downloadRef={docsDownload} historyHref={route + '/history'}
-        content={{ variants: { title: 'Tokens & modes', generatedEmpty: !exactRows.length, generated: [{
-          id: 'tokens', label: title + ' reference', reference: true, source: 'Token values',
-          ...docDataTable(['Token', category === 'icons' ? 'Format' : 'Threshold'], exactRows, 'No tokens have been defined.'),
-        }] } }} />}
-      {tab === 'history' && <VersionHistory versions={versions} groups={['Tokens', 'Documentation']} preferDraft
+      {(blocked || notice) && <p className={blocked ? 'icon-alert' : 'icon-notice'} role="status">{blocked ?? notice}</p>}
+      {tab === 'docs' && <DocsTemplate name="Icons" route={route + '/docs'} section={section} docs={docs} starter={{}}
+        onChange={documentation => updateDraft({ ...current, documentation })} downloadRef={docsDownload} historyHref={route + '/history'}
+        libraryHref={iconsLibraryDoc} content={iconsDocContent(values, settings, workspace.project)} />}
+      {tab === 'history' && <VersionHistory versions={versions} groups={['Icons', 'Drawing rules', 'Documentation']} preferDraft
         publishedIds={published.map(version => version.savedAt)} getChanges={(from, to) => {
           const target = getSnapshot(to)
-          return target ? changes(category, getSnapshot(from), target) : []
+          return target ? changes(getSnapshot(from), target).map(change => change.group === 'Icons' ? {
+            ...change, related: iconConsumers(workspace.project, change.id).map(id => ({
+              id, name: workspace.project.entities[id]?.name ?? id,
+              href: '#' + ((workspace.project.entities[id]?.kind ?? 'component') + 's') + '/' + encodeURIComponent(id),
+              kind: workspace.project.entities[id]?.kind ?? 'component', version: '',
+            })),
+          } : change) : []
+        }} onRestore={(change, key) => {
+          const source = getSnapshot(key)
+          if (!source) return
+          if (change.group === 'Icons' && source.values[change.id]) updateDraft({ ...current,
+            values: { ...values, [change.id]: source.values[change.id] },
+            iconSettings: { ...settings, details: { ...settings.details,
+              [change.id]: source.iconSettings?.details[change.id] ?? defaultIconDetails(change.id) } },
+          })
+          else if (change.group === 'Drawing rules') updateDraft({ ...current,
+            iconSettings: { ...settings, rules: source.iconSettings?.rules ?? defaultIconRules } })
         }} onPublish={(key, label) => {
           const version = history.find(item => item.savedAt === key && !item.publishedAt)
           if (version) setPending({ version, label, action: 'publish' })
@@ -163,36 +285,25 @@ export function FoundationEditor({ workspace, category, view, section, onSave, t
           const version = history[index]
           if (version) setPending({ version, label: colourVersionLabel(index, history.length), action: 'restore' })
         }} />}
-      {tab === 'tokens' && <section className="onboarding-panel reuse-editor">
-        <div className="reuse-filter">
-          <TextInput label={'Search ' + title.toLowerCase()} type="search" value={query}
-            onChange={event => setQuery(event.currentTarget.value)} error={undefined} />
-          <IconButton label="Clear search" disabled={!query} disabledReason="The search is empty." onClick={() => setQuery('')}>
-            <img src={search} alt="" width="18" height="18" />
-          </IconButton>
-          <OptionChip label="Show usage" selected={showUsage} onSelect={() => setShowUsage(!showUsage)} />
-        </div>
-        {entries.length ? <FoundationTokenGroups category={category} tokens={entries} renderValue={name => {
-          const value = values[name]
-          const count = showUsage ? Object.values(workspace.project.versions).filter(version => version && version.kind !== 'component' &&
-            version.regions.some(region => region.responsive.some(rule => rule.from === name))).length : 0
-          return <>{category === 'icons' && typeof value === 'string'
-            ? <img alt="" width="32" height="32" src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(value)} />
-            : <code>{value}px</code>}
-            {showUsage && <small>{count} version references</small>}
-            <button className="onboarding-button" type="button" onClick={() => { setEditing(name); setError('') }}>Edit</button>
-          </>
-        }} /> : <p>{query ? 'No matching entries.' : 'No entries yet.'}</p>}
-        {editing === undefined ? <button className="onboarding-button" type="button" onClick={() => { setEditing(''); setError('') }}>Add token</button>
-          : <form className="reuse-form" key={editing} ref={form} onSubmit={saveToken}>
-            <TextInput label="Token name" name="name" defaultValue={foundationTokenLabel(category, editing)} readOnly={Boolean(editing)} required error={undefined} autoFocus />
-            {category === 'breakpoints' ? <NumberInput name="value" label="Value" unit="px" min={0} step="any"
-              defaultValue={typeof previous === 'number' ? previous : ''} required error={undefined} />
-              : <TextInput label="SVG icon" name="icon" type="file" accept=".svg,image/svg+xml" required error={undefined} />}
-            {error && <p role="alert">{error}</p>}
-            <button type="submit" hidden disabled={reading}>Save token</button>
-          </form>}
-      </section>}
+      {tab === 'library' && <IconLibraryPanels {...{ entries, selected, settings, reading }} busy={reading}
+        onSelect={setSelection} onDetails={changeDetails} onRename={rename} onFiles={loadFiles} onFix={applyFix} colours={previewColours}
+        newIcons={new Set(Object.keys(values).filter(name => !Object.hasOwn(savedValues, name)))}
+        review={activeImport ? grid => <IconImportReview files={importFiles} selected={activeImport} existing={values}
+          rules={settings.rules} onSelect={setImportSelection} onFiles={setImportFiles} onAccept={acceptFiles}
+          onCancel={() => setImportFiles([])}>{grid}</IconImportReview> : undefined} />}
+      {tab === 'style' && <IconStylePanels rules={settings.rules} entries={entries} selected={selected} onSelect={setSelection}
+        onLibrary={openLibrary} onFix={applyFix} showAll={showAll} setShowAll={setShowAll} canUndo={rulesChanged}
+        onUndo={() => updateDraft({ ...current, iconSettings: { ...settings, rules: savedSettings.rules } })}
+        onRules={rules => updateDraft({ ...current, iconSettings: { ...settings,
+          rules: { ...rules, margin: Math.min(rules.margin, Math.floor(rules.canvas / 2) - 1) } },
+        })} />}
+      {tab === 'usage' && <IconUsagePanels {...{ entries, selected, queued }} onSelect={setSelection} onLibrary={openLibrary}
+        onRetire={reviewRetire} blocked={blockedRetire} onCancelRetire={() => setBlockedRetire(undefined)}
+        onResize={name => {
+          const details = settings.details[name] ?? defaultIconDetails(name)
+          changeDetails(name, { ...details, sizeOverrides: { ...details.sizeOverrides, 18: 16 } })
+          setNotice('18px placements will use 16px after publication.')
+        }} />}
     </div>
     {pending && <TypographyDialog title={(pending.action === 'publish' ? 'Publish ' : 'Restore ') + pending.label + '?'}
       description={pending.action === 'publish' ? 'This version becomes available to the rest of Polaris.'
@@ -202,13 +313,23 @@ export function FoundationEditor({ workspace, category, view, section, onSave, t
         <button className="onboarding-button" type="button" data-primary="true" onClick={() => {
           if (pending.action === 'publish') {
             const records = history.map(version => version === pending.version ? { ...version, publishedAt: new Date().toISOString() } : version)
-            if (!onSave({ ...workspace, simpleFoundationHistory: { ...workspace.simpleFoundationHistory, [category]: records } }, title + ' version published')) return
+            const used = Object.keys(published[0]?.values ?? {}).find(name => !pending.version.values[name] && iconConsumers(workspace.project, name).length)
+            if (used) { setNotice(used + ' is still referenced and cannot be retired.'); setPending(undefined); return }
+            if (!onSave({ ...workspace, simpleFoundationHistory: { ...workspace.simpleFoundationHistory, icons: records } }, 'Icons version published')) return
           } else {
-            setEditing(undefined)
-            updateDraft({ values: pending.version.values, documentation: pending.version.documentation ?? emptyDocs })
+            setSelection(undefined)
+            updateDraft({ values: pending.version.values, documentation: pending.version.documentation ?? emptyDocs,
+              iconSettings: pending.version.iconSettings ?? emptySettings })
           }
           setPending(undefined)
         }}>{pending.action === 'publish' ? 'Publish' : 'Restore as draft'}</button>
+      </footer>
+    </TypographyDialog>}
+    {retireTarget && <TypographyDialog title={'Retire ' + retireTarget + '?'}
+      description="The icon will stay available in published versions until you save and publish this change." onClose={() => setRetireTarget(undefined)}>
+      <footer className="type-dialog-actions">
+        <button type="button" className="onboarding-button" onClick={() => setRetireTarget(undefined)}>Cancel</button>
+        <button type="button" className="onboarding-button" data-primary="true" onClick={() => { retire(retireTarget); setRetireTarget(undefined) }}>Retire icon</button>
       </footer>
     </TypographyDialog>}
   </>

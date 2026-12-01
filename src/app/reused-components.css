@@ -47,7 +47,7 @@
   .number-input-step span { forced-color-adjust: none; background: ButtonText; }
   .number-input-step:disabled span { background: GrayText; }
 }
-.polaris-icon-button, .option-chip, .check-field {
+.polaris-icon-button, .option-chip {
   min-block-size: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   background: var(--polaris-color-bg-surface); border: 1px solid var(--polaris-color-border-control);
   border-radius: var(--polaris-radius-md);
@@ -63,14 +63,30 @@
 }
 .option-chip { border-radius: var(--polaris-radius-full); padding-inline: 12px; }
 .option-chip[aria-pressed='true'] { background: var(--polaris-color-bg-brand); color: var(--polaris-color-text-on-brand); }
-.check-field { padding-inline: 12px; justify-content: space-between; }
+.check-field {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--polaris-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.check-field:disabled { color: var(--polaris-color-text-secondary); cursor: default; opacity: .6; }
 .switch-track { display: inline-flex; align-items: center; padding: 2px; inline-size: 34px; block-size: 20px;
   background: var(--polaris-color-bg-disabled); border: 1px solid var(--polaris-color-border-control); border-radius: 999px; }
 .switch-track::after { content: ''; inline-size: 12px; block-size: 12px; border-radius: 50%; background: var(--polaris-color-text-primary); }
 .check-field[aria-checked='true'] .switch-track { justify-content: end; background: var(--polaris-color-bg-brand); }
 .check-field[aria-checked='true'] .switch-track::after { background: var(--polaris-color-text-on-brand); }
 .switch-track[data-hide-thumb]::after { display: none; }
-.polaris-icon-button[aria-disabled='true'], .option-chip:disabled, .check-field:disabled { background: var(--polaris-color-bg-disabled); color: var(--polaris-color-text-secondary); }
+.polaris-icon-button[aria-disabled='true'], .option-chip:disabled { background: var(--polaris-color-bg-disabled); color: var(--polaris-color-text-secondary); }
 [data-theme='dark'] .polaris-icon-button img { filter: brightness(0) invert(.94); }
 .reuse-editor { display: grid; gap: 16px; min-inline-size: 0; }
 .reuse-form, .reuse-filter { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }

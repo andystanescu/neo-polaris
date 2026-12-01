@@ -219,8 +219,9 @@ test('lists saved Open calls as decisions without changing area health', () => {
   assert.equal(scan.totals.decisions, 1)
   assert.equal(colours.counts.decisions, 1)
   assert.equal(healthStatus(colours.counts), 'Healthy')
-  assert.deepEqual(scan.findings, [{ id: 'colour-decision:open', area: 'colours', category: 'foundations', group: 'documentation', location: 'Colours › Docs', severity: 'decisions',
-    title: 'Pick a curve', detail: 'Compare the palette curves.', href: '#foundations/colours/docs/decisions' }])
+  assert.deepEqual(scan.findings, [{ id: 'colour-decision:open', area: 'colours', category: 'foundations', group: 'documentation',
+    location: 'Colours › Docs · Published version', severity: 'decisions',
+    title: 'Pick a curve', detail: 'Compare the palette curves.', href: '#library/colours-doc/decisions' }])
 })
 
 test('assigns size and documentation findings to Foundations and keeps entity categories distinct', () => {
@@ -228,11 +229,19 @@ test('assigns size and documentation findings to Foundations and keeps entity ca
     foundations: { ...phaseOneProject.foundations, spacing: { 'spacing.bad': -1 }, radii: { 'radius.bad': -1 } },
     entities: { ...phaseOneProject.entities, draftPattern: { id: 'draftPattern', kind: 'pattern', name: 'Draft pattern' },
       draftLayout: { id: 'draftLayout', kind: 'layout', name: 'Draft layout' } },
-  }, {}, undefined, [{ id: 'examples', title: 'Examples', status: 'missing', href: '#foundations/colours/docs/examples' }])
+  }, {}, undefined, [
+    { id: 'examples', title: 'Examples', status: 'missing', source: 'draft', href: '#foundations/colours/docs/examples' },
+    { id: 'examples', title: 'Examples', status: 'review', source: 'published', href: '#library/colours-doc/examples' },
+    { id: 'overview', title: 'Overview', status: 'missing', source: 'saved', href: '#foundations/colours/docs/overview' },
+  ])
   const lookup = id => findings.find(finding => finding.id === id)
   assert.deepEqual(findings.filter(finding => finding.title.includes('.bad')).map(({ category, group }) => [category, group]),
     [['foundations', 'size'], ['foundations', 'size']])
-  assert.equal(lookup('colour-doc:examples').group, 'documentation')
+  assert.equal(lookup('colour-doc:draft:examples').group, 'documentation')
+  assert.match(lookup('colour-doc:draft:examples').location, /Current draft/)
+  assert.equal(lookup('colour-doc:published:examples').href, '#library/colours-doc/examples')
+  assert.match(lookup('colour-doc:published:examples').location, /Published version/)
+  assert.match(lookup('colour-doc:saved:overview').location, /Current saved version/)
   assert.equal(lookup('entity:draftPattern').category, 'patterns')
   assert.equal(lookup('entity:draftLayout').category, 'layouts')
   assert.equal(findings.some(finding => finding.category === 'components' && finding.group === 'size'), true)

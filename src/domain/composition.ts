@@ -12,6 +12,7 @@ type ResolvedElement = {
   readonly element: ComponentVersion['structure']['element']
   readonly content?: string
   readonly styles: ResolvedProperties
+  readonly icon?: { src: string; position: 'Leading' | 'Trailing' | 'Both'; size: number; colour?: string; label?: string }
 }
 
 type ResolvedRegion = {
@@ -63,7 +64,7 @@ export function listRegionOptions(project: Project, owner: Reference<'pattern' |
   })
 }
 
-function resolveElement(version: ComponentVersion, properties: ResolvedProperties, darkElevation?: DarkElevationStyles): ResolvedElement {
+function resolveElement(version: ComponentVersion, properties: ResolvedProperties, project: Project, darkElevation?: DarkElevationStyles): ResolvedElement {
   const { element, content, styles } = version.structure
   const resolvedStyles = Object.fromEntries(Object.entries(styles).map(([style, property]) => {
     const value = Object.hasOwn(properties, property) ? properties[property] : undefined
@@ -81,7 +82,17 @@ function resolveElement(version: ComponentVersion, properties: ResolvedPropertie
   if (typeof text !== 'string' || version.properties[content]?.kind !== 'text') {
     throw new Error(`Invalid content property "${version.entityId}/${content}"`)
   }
-  return { element, content: text, styles: resolvedStyles }
+  const iconToken = properties.icon
+  const icon = properties.showIcon === 'true' && typeof iconToken === 'string' && project.foundations.icons?.[iconToken]
+  const details = typeof iconToken === 'string' ? project.iconDetails?.[iconToken] : undefined
+  const originalSize = Number.parseFloat(String(properties.iconSize ?? '18')) || 18
+  return { element, content: text, styles: resolvedStyles,
+    ...(icon && version.editor?.parts.find(part => part.id === 'icon')?.status !== 'na' ? {
+      icon: { src: 'data:image/svg+xml,' + encodeURIComponent(icon), position: version.editor?.iconPosition ?? 'Leading',
+        size: details?.sizeOverrides?.[originalSize] ?? originalSize,
+        ...(details && !details.decorative && details.label ? { label: details.label } : {}),
+        ...(typeof properties.iconColour === 'string' ? { colour: properties.iconColour } : {}) },
+    } : {}) }
 }
 
 function resolveTree(project: Project, version: Version, darkElevation?: DarkElevationStyles): ResolvedComposition {
@@ -92,7 +103,7 @@ function resolveTree(project: Project, version: Version, darkElevation?: DarkEle
   ))
 
   if (version.kind === 'component') {
-    return { kind: 'component', version, properties, element: resolveElement(version, properties, darkElevation) }
+    return { kind: 'component', version, properties, element: resolveElement(version, properties, project, darkElevation) }
   }
 
   const regions = version.regions.flatMap((region): ResolvedRegion[] => {

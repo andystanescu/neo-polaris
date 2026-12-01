@@ -14,9 +14,22 @@ export function currentVersion(project: Project, entity: Entity) {
     .sort((a,b) => b!.number.localeCompare(a!.number, 'en', { numeric: true }))[0]
 }
 
+export function libraryVersion(project: Project, entity: Entity) {
+  const published = Object.values(project.versions).filter(version => version?.entityId === entity.id &&
+    version.kind === 'component' && version.publishedAt)
+    .sort((a, b) => (b?.kind === 'component' ? b.publishedAt ?? '' : '').localeCompare(a?.kind === 'component' ? a.publishedAt ?? '' : ''))[0]
+  return published ?? currentVersion(project, entity)
+}
+
 export function CompositionPreview({ node, width }: { node: ResolvedComposition; width?: number }) {
   if (node.kind === 'component') {
-    return <span data-element={node.element.element} style={node.element.styles}>{node.element.content}</span>
+    const { icon } = node.element
+    const graphic = icon && <span aria-hidden="true" className="component-specimen-icon" style={{
+      '--part-icon': `url("${icon.src}")`, color: icon.colour, width: icon.size, height: icon.size,
+    } as CSSProperties} />
+    return <span data-element={node.element.element} style={{ ...(icon ? { display: 'inline-flex', gap: 8, alignItems: 'center' } : {}), ...node.element.styles }}>
+      {icon?.position !== 'Trailing' && graphic}{node.element.content}{icon?.position !== 'Leading' && graphic}
+    </span>
   }
   return <div className="catalogue-composition">{node.regions.map(region => {
     const arrangement = width === undefined ? region.base
@@ -28,8 +41,8 @@ export function CompositionPreview({ node, width }: { node: ResolvedComposition;
   })}</div>
 }
 
-export function EntityCard({ project, entity }: { project: Project; entity: Entity }) {
-  const version = currentVersion(project, entity)
+export function EntityCard({ project, entity, library = false }: { project: Project; entity: Entity; library?: boolean }) {
+  const version = library ? libraryVersion(project, entity) : currentVersion(project, entity)
   let preview
   let invalid = false
   if (version) {
@@ -37,9 +50,10 @@ export function EntityCard({ project, entity }: { project: Project; entity: Enti
       preview = <CompositionPreview node={resolveComposition(project, { kind: entity.kind, entityId: entity.id, versionId: version.id })} />
     } catch { invalid = true }
   }
-  return <ComponentCard title={entity.name} version={version?.number} status={invalid ? 'Issues' : 'Draft'}
+  return <ComponentCard title={entity.name} version={version?.number}
+    status={invalid ? 'Issues' : version?.kind === 'component' && version.publishedAt ? 'Published' : 'Draft'}
     meta={[entity.kind, version?.contract.purpose].filter(Boolean).join(' · ')}
-    href={`#${entityAreas[entity.kind]}/${encodeURIComponent(entity.id)}`} preview={preview ?? (entity.figmaDraft ? 'Figma draft' : 'Preview unavailable')} />
+    href={`#${library ? 'library' : entityAreas[entity.kind]}/${encodeURIComponent(entity.id)}`} preview={preview ?? (entity.figmaDraft ? 'Figma draft' : 'Preview unavailable')} />
 }
 
 function FoundationSample({ category, value }: { category: Category; value: FoundationValue }) {
@@ -73,7 +87,7 @@ export function FoundationCards({ foundations, bindings = {}, colourDraft, dimen
   dimensions?: DimensionSettings | undefined
 }) {
   return <ul className="catalogue-grid" aria-label="Foundation categories">{categories.flatMap(category => {
-    if (category === 'sizes' || category === 'radii') return []
+    if (category === 'sizes' || category === 'radii' || category === 'breakpoints') return []
     if (category === 'spacing') {
       const count = dimensionKinds.reduce((total, kind) => total + Object.keys(foundations[kind] ?? {}).length, 0)
       const settings = openDimensions(foundations, dimensions)

@@ -42,6 +42,7 @@
 .component-card-status::before { content: ''; width: 10px; height: 10px; border: 2px solid currentColor; border-radius: 50%; }
 .component-card-status[data-status='Empty']::before { height: 2px; border: none; background: currentColor; }
 .component-card-status[data-status='Issues']::before { content: '!'; height: auto; border: 0; color: var(--polaris-color-text-danger); }
+.component-card-status[data-status='Published']::before { background: currentColor; }
 .catalogue-swatch { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--polaris-color-border-control); }
 .catalogue-palette-composition {
   --palette-gap: min(3px, calc(36px / var(--palette-rows)));

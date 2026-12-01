@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from 'react'
-import { colourReactSource, displayPalette, normaliseHex, recordColourRevision, resolveSemanticColours, restoreColourRevision, generateRamp, isShadeLocked, paletteShadeSteps, paletteTokens, primitiveShadeSteps, shadeSteps, splitColours,
+import { colourReactSource, displayPalette, normaliseHex, recordColourRevision, restoreColourRevision, generateRamp, isShadeLocked, paletteShadeSteps, paletteTokens, primitiveShadeSteps, shadeSteps, splitColours,
   type ColourHistory, type ColourWorkingDraft, type Colours, type RampMethod, type Shade, type SemanticBindings } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import { PaletteContext } from './palette-context.tsx'
@@ -14,7 +14,7 @@ import { PaletteListItem } from './palette-list-item.tsx'
 import { PaletteList, PalettePanel, PalettePanelAction } from './palette-panel.tsx'
 import { SemanticColourEditor } from './semantic-colour-editor.tsx'
 import { ContrastMatrix } from './contrast-matrix.tsx'
-import { ColoursDocs } from './colours-docs.tsx'
+import { ColoursDocs, workingColourDocs } from './colours-docs.tsx'
 import type { DocsDownload } from './docs-template.tsx'
 import { downloadFile } from './download-file.ts'
 import { restoreDocSection, type Documentation } from '../domain/documentation.ts'
@@ -303,15 +303,15 @@ export function ColoursPage({ workspace, view, section, titleRef, onSave, persis
   const published = publishedColourVersions(colourHistory)[0]
   const publicationCandidate = colourHistory.find(entry => entry.savedAt === publishTarget?.id && !entry.publication)
   const savedBindings = workspace.semanticColourBindings ?? {}
-  const bindings = draft?.bindings ?? savedBindings
-  const colours = draft ? resolveSemanticColours(draft.colours, bindings) : saved
+  const docSources = workingColourDocs(workspace, draft)
+  const { bindings, colours } = docSources
   const locks = new Set(draft?.locks ?? workspace.colourLocks)
   const methods = draft?.methods ?? workspace.colourRampMethods ?? {}
   const savedNames = workspace.paletteNames ?? {}
-  const names = draft?.names ?? savedNames
-  const groups = draft?.groups ?? workspace.semanticGroupNames ?? {}
-  const excludedPairs = draft?.excludedPairs ?? workspace.excludedContrastPairs ?? []
-  const documentation = draft?.documentation ?? workspace.colourDocumentation ?? emptyDocumentation
+  const names = docSources.names ?? savedNames
+  const groups = docSources.groups ?? {}
+  const excludedPairs = docSources.exclusions ?? []
+  const documentation = docSources.docs ?? emptyDocumentation
   const discardChanges = draft && summariseColourDraftChanges({ colours: saved, locks: workspace.colourLocks ?? [],
     methods: workspace.colourRampMethods ?? {}, names: savedNames, bindings: savedBindings, groups: workspace.semanticGroupNames ?? {},
     excludedPairs: workspace.excludedContrastPairs ?? [], documentation: workspace.colourDocumentation ?? emptyDocumentation }, {
@@ -509,8 +509,7 @@ export function ColoursPage({ workspace, view, section, titleRef, onSave, persis
           const next = excludedPairs.includes(key) ? excludedPairs.filter(pair => pair !== key) : [...excludedPairs, key]
           updateDraft({ colours, locks, bindings, methods, names, groups, excludedPairs: next })
         }} />}
-      {active === 'docs' && <ColoursDocs project={workspace.project} colours={colours} bindings={bindings} names={names}
-        groups={groups} exclusions={excludedPairs} docs={documentation} section={section} history={colourHistory} downloadRef={docsDownload}
+      {active === 'docs' && <ColoursDocs {...docSources} section={section} history={colourHistory} downloadRef={docsDownload}
         onChange={next => updateDraft({ colours: draft?.colours ?? saved, locks, methods, names, bindings, groups, documentation: next })} />}
       {active === 'history' && <ColourVersionHistory entries={colourHistory} draft={draft}
         project={workspace.project} onRestoreChange={restoreChange} onPublish={(id, label) => {
