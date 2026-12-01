@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState, type Ref } from 'react'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
+import { publishedVersions } from '../domain/foundation-publication.ts'
 import type { HistoryChange } from '../domain/colour-history.ts'
 import { flattenTypography, missingTypographyRoles, openTypography, reconcileTypographyWeights, typeFamily, typographyReactSource, type TypographyDesign, type TypographyVersion } from '../domain/typography.ts'
 import { PageHeader, SaveStatus } from './page-header.tsx'
@@ -44,6 +45,9 @@ export function TypographyPage({ workspace, view, section, titleRef, onSave, per
   const toast = useToast()
   const design = draft ?? saved
   const history = workspace.typographyHistory ?? emptyHistory
+  const published = publishedVersions(history)[0]
+  const canSaveCurrent = Object.keys(saved.styles).length > 0 &&
+    JSON.stringify(flattenTypography(saved)) !== JSON.stringify(history[0]?.styles)
   const tab = tabs.find(tab => tab.id === view)?.id ?? 'styles'
   const tokenTarget = tab === 'styles' ? Object.keys(design.styles).find(id => encodeURIComponent(id) === (view === 'styles' ? section : view)) : undefined
   const activeStyle = selected && selected.target === tokenTarget && design.styles[selected.id] ? selected.id : tokenTarget ?? Object.keys(design.styles)[0]
@@ -80,11 +84,11 @@ export function TypographyPage({ workspace, view, section, titleRef, onSave, per
       action: { label: 'Undo', onClick: () => setWorking(previous) } })
   }
   function save() {
-    if (!draft || saveBlocker) return
-    const styles = flattenTypography(draft)
-    const version = { ...draft, styles, savedAt: new Date().toISOString() }
+    if ((!draft && !canSaveCurrent) || saveBlocker) return
+    const styles = flattenTypography(design)
+    const version = { ...design, styles, savedAt: new Date().toISOString() }
     if (!onSave({ ...workspace, project: { ...workspace.project, foundations: { ...workspace.project.foundations, typography: styles } },
-      typographySettings: draft.settings, typographyHistory: [version, ...history] }, 'Typography version saved')) return
+      typographySettings: design.settings, typographyHistory: [version, ...history] }, 'Typography version saved')) return
     setWorking(undefined)
     setJustSaved(true)
   }
@@ -107,13 +111,13 @@ export function TypographyPage({ workspace, view, section, titleRef, onSave, per
       ancestors={[{ label: 'Foundations', href: '#foundations' }]}
       status={draft ? <SaveStatus state="unsaved" draftStored={storageStatus} /> : justSaved ? <SaveStatus state="saved" /> : undefined}
       editable={{
-        save: { onClick: save, disabled: !draft || !!saveBlocker,
-          disabledReason: draft ? saveBlocker ?? '' : 'No unsaved changes to save.' },
+        save: { onClick: save, disabled: (!draft && !canSaveCurrent) || !!saveBlocker,
+          disabledReason: saveBlocker ?? 'No changes to save.' },
         discard: { onClick: discard, disabled: !draft, disabledReason: 'No unsaved changes to discard.' },
         download: tab === 'docs' ? { label: 'Download Markdown', onClick: () => docsDownload.current?.download() }
-          : { label: 'Download React', disabled: !Object.keys(saved.styles).length,
-            disabledReason: 'Save type styles before downloading.',
-            onClick: () => downloadFile('polaris-typography.ts', typographyReactSource(saved), 'text/plain') },
+          : { label: 'Download React', disabled: !published,
+            disabledReason: 'Publish Typography before downloading.',
+            onClick: () => { if (published) downloadFile('polaris-typography.ts', typographyReactSource(published), 'text/plain') } },
       }}
       tabs={{ items: tabs, active: tab, panelId, label: 'Typography views' }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + tab} tabIndex={0}>
@@ -132,7 +136,7 @@ export function TypographyPage({ workspace, view, section, titleRef, onSave, per
         onPublish={(version, label) => setPublishTarget({ version, label })} onRestore={restore} />}
     </div>
     {publishTarget && <TypographyDialog title={'Publish ' + publishTarget.label + '?'} onClose={() => setPublishTarget(undefined)}
-      description="The Library will show this version’s Typography documentation.">
+      description="This version’s styles and documentation become available to the rest of Polaris.">
       <footer className="type-dialog-actions"><button type="button" className="onboarding-button" onClick={() => setPublishTarget(undefined)}>Cancel</button>
         <button type="button" className="onboarding-button" data-primary="true" onClick={publish}>Publish version</button></footer>
     </TypographyDialog>}

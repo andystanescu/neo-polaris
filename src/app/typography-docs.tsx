@@ -64,18 +64,18 @@ export function TypographyDocs({ design, section, onChange, lastChange, download
       generatedAfterIntro: true, meta: count + ' styles', generatedEmpty: !count, reviewKey: JSON.stringify([outline, roleSummary]),
       action: { label: 'Open Scale preview', href: typographyRoute + '/scale' },
       generated: [
-        { id: 'scale', label: 'Type scale by category', source: 'Type scale',
+        { id: 'scale', label: 'Type scale by category', source: 'Type scale', reference: true,
           markdown: outline.length ? markdownTable(['Category', 'Style'], outline.flatMap(entry =>
             entry.styles.map(style => [entry.category, style]))) : 'No styles in the scale yet.',
           body: outline.length
           ? <ul>{outline.map(entry => <li key={entry.category}><strong>{entry.category}</strong> · {entry.styles.join(', ')}</li>)}</ul>
           : <p>No styles in the scale yet.</p> },
-        { id: 'roles', label: 'Family assignments by role', source: 'Family assignments',
+        { id: 'roles', label: 'Family assignments by role', source: 'Family assignments', reference: true,
           markdown: markdownTable(['Role', 'Family', 'Categories'], roleSummary.map(entry =>
             [entry.role, entry.family, entry.categories.join(', ')])),
           body: <ul>
           {roleSummary.map(entry => <li key={entry.role}>{entry.role} · {entry.family}{entry.categories.length ? ' (' + entry.categories.join(', ') + ')' : ''}</li>)}</ul> },
-        { id: 'steps', label: 'Steps to watch', source: 'Type scale checks',
+        { id: 'steps', label: 'Steps to watch', source: 'Type scale checks', reference: true,
           markdown: smallSteps.length ? markdownTable(['Heading step', 'Ratio'], smallSteps.map(step => [step.name, step.ratio.toFixed(2)])) : stepsSummary,
           body: smallSteps.length
           ? <ul>{smallSteps.map(step => <li key={step.name}>{step.name} · {step.ratio.toFixed(2)}×</li>)}</ul>
@@ -83,9 +83,9 @@ export function TypographyDocs({ design, section, onChange, lastChange, download
       ] },
     variants: { title: 'Tokens & modes', meta: count + ' styles · ' + families.length + ' families', generatedEmpty: !count,
       reviewKey: JSON.stringify([...styleRows.values()]), generated: [
-        { id: 'tokens', label: 'Typography style reference', source: 'Resolved type styles',
+        { id: 'tokens', label: 'Typography style reference', source: 'Resolved type styles', reference: true,
           ...docDataTable(styleHeaders, [...styleRows.values()], 'No typography tokens are defined.') },
-        { id: 'font-reference', label: 'Font families and fallback order', source: 'Family assignments',
+        { id: 'font-reference', label: 'Font families and fallback order', source: 'Family assignments', reference: true,
           ...docDataTable(['Family', 'Classification', 'Configured fallback'], families.map(family =>
             [family.name, family.kind, family.fallback || 'Use an equivalent generic family']), 'No font families are assigned.') },
       ] },
@@ -98,12 +98,12 @@ export function TypographyDocs({ design, section, onChange, lastChange, download
           'A dash means the property is unset. Use the receiving system’s inherited or default setting. Resolve any unassigned family before using its text style.',
           'Attach styles to content by purpose. Preserve heading levels in the content structure and use appropriate styles for body copy, labels and code.',
         ]) },
-      ...(example ? [{ id: 'type-example', label: 'Worked example · settings for one text style', source: 'Resolved type styles',
+      ...(example ? [{ id: 'type-example', label: 'Worked example · settings for one text style', source: 'Resolved type styles', reference: true,
         ...docDataTable(styleHeaders, [styleRows.get(example)!], '') }] : []),
     ] },
     accessibility: { description: 'Review the checks from Scale preview.', meta: warnings.length ? warnings.length + ' warnings' : 'Scale checks',
       generatedAfterIntro: true, reviewKey: JSON.stringify(checks), action: { label: 'Open Scale preview', href: typographyRoute + '/scale' },
-      generated: [{ id: 'checks', label: 'Readability checks', source: 'Type scale checks',
+      generated: [{ id: 'checks', label: 'Readability checks', source: 'Type scale checks', reference: true,
         markdown: count ? markdownTable(['Check', 'Value'], checks.map(check => [check.label, check.value])) : 'No styles to check yet.',
         body: count
         ? <ul>{checks.map(check => <li key={check.label}>{check.label} · {check.value}</li>)}</ul>

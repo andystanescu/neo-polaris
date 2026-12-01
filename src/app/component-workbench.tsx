@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react'
 import { resolveSemanticColours } from '../domain/colours.ts'
-import { elevationDarkStyles, elevationPath, publishedElevation } from '../domain/elevation.ts'
+import { elevationPath } from '../domain/elevation.ts'
+import type { publishedFoundationState } from '../domain/foundation-publication.ts'
 import { componentContrastPairs } from '../domain/contrast-matrix.ts'
 import { resolveComposition, listRegionOptions } from '../domain/composition.ts'
 import { listPropertyTokenOptions, type Entity, type Project, type Version, type Reference } from '../domain/project.ts'
 import { compositionReactDownload } from '../domain/react-export.ts'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import type { SaveWorkspace } from './preview-session.ts'
-import type { PropertyValue, SpacingToken } from '../domain/foundations.ts'
+import { MissingFoundationToken, type PropertyValue, type SpacingToken } from '../domain/foundations.ts'
 import { CompositionPreview } from './catalogue.tsx'
 import { SelectInput, TextArea, TextInput } from './form-fields.tsx'
 import { VersionPicker } from './version-picker.tsx'
@@ -17,41 +18,41 @@ import { tokenPath } from './token-mapping-row.tsx'
 import { PageHeader, type PageHeaderProps } from './page-header.tsx'
 import { downloadReact } from './download-file.ts'
 
-export function ComponentWorkbench({ workspace, entity, initial, onSave, header, panelId, searchTarget }: {
-  workspace: WorkspaceDraft; entity: Entity; initial: Version; onSave: SaveWorkspace
+export function ComponentWorkbench({ workspace, release, entity, initial, onSave, header, panelId, searchTarget }: {
+  workspace: WorkspaceDraft; release: ReturnType<typeof publishedFoundationState>; entity: Entity; initial: Version; onSave: SaveWorkspace
   header: PageHeaderProps; panelId: string; searchTarget: string | undefined
 }) {
   const versions = Object.values(workspace.project.versions).filter(
     (version): version is Version => version?.entityId === entity.id && version.kind === entity.kind)
   const [selected, setSelected] = useState(initial.id)
   const version = versions.find(entry => entry.id === selected) ?? initial
-  const darkElevation = useMemo(() => elevationDarkStyles(workspace.project.foundations, workspace.semanticColourBindings ?? {},
-    publishedElevation(workspace.elevationHistory)[0]), [workspace.project.foundations, workspace.semanticColourBindings, workspace.elevationHistory])
+  const { bindings, darkElevation } = release
   const reactDownload = useMemo(() => {
-    try { return compositionReactDownload(workspace.project, version, entity, workspace.semanticColourBindings, darkElevation) }
+    try { return compositionReactDownload(release.project, version, entity, bindings, darkElevation) }
     catch { return undefined }
-  }, [workspace.project, version, entity, workspace.semanticColourBindings, darkElevation])
+  }, [release.project, version, entity, bindings, darkElevation])
   const [working, setDraft] = useState<Version>()
   const draft = working?.id === version.id ? working : version
   const [showResponsive, setShowResponsive] = useState(false)
   const [previewWidth, setPreviewWidth] = useState<number>()
   const [darkPreview, setDarkPreview] = useState(false)
   const dirty = JSON.stringify(draft) !== JSON.stringify(version)
-  const project: Project = { ...workspace.project, versions: { ...workspace.project.versions, [draft.id]: draft } }
+  const project: Project = { ...release.project, versions: { ...release.project.versions, [draft.id]: draft } }
   const owner = { entityId: draft.entityId, versionId: draft.id, kind: draft.kind }
   const disallowed = draft.kind === 'component' ? componentContrastPairs(draft)
-    .filter(pair => workspace.excludedContrastPairs?.includes(pair.key)) : []
+    .filter(pair => release.colour?.settings?.excludedPairs?.includes(pair.key)) : []
   let preview
   let error
   try {
-    const previewProject = darkPreview && workspace.semanticColourBindings ? {
+    const previewProject = darkPreview ? {
       ...project, foundations: { ...project.foundations,
-        colours: resolveSemanticColours(project.foundations.colours, workspace.semanticColourBindings, 'dark') },
+        colours: resolveSemanticColours(project.foundations.colours, bindings, 'dark') },
     } : project
     preview = <CompositionPreview node={resolveComposition(previewProject, owner, darkPreview ? darkElevation : undefined)}
       {...(previewWidth === undefined ? {} : { width: previewWidth })} />
   } catch (cause) {
-    error = cause instanceof Error ? cause.message : 'The preview could not be rendered.'
+    error = cause instanceof MissingFoundationToken ? `Publish a foundation version containing "${cause.token}" to preview this item.`
+      : cause instanceof Error ? cause.message : 'The preview could not be rendered.'
   }
   function change(name: string, value: PropertyValue) {
     setDraft({ ...draft, properties: { ...draft.properties, [name]: value } })
@@ -101,7 +102,7 @@ export function ComponentWorkbench({ workspace, entity, initial, onSave, header,
       discard: { onClick: () => setDraft(undefined), disabled: !dirty, disabledReason: 'No unsaved changes to discard.' },
       download: { label: 'Download React', onClick: () => { if (reactDownload) downloadReact(reactDownload) },
         disabled: !reactDownload, disabledReason: 'The saved version must have a valid composition before downloading.' },
-      save: { onClick: () => { if (onSave({ ...workspace, project }, 'Library changes saved')) setDraft(undefined) },
+      save: { onClick: () => { if (onSave({ ...workspace, project: { ...workspace.project, versions: project.versions } }, 'Library changes saved')) setDraft(undefined) },
         disabled: !dirty || Boolean(error), disabledReason: error || 'No unsaved changes to save.' },
     }} />
     <section className="onboarding-panel workspace-search-target reuse-editor" id={panelId} role="tabpanel"
@@ -187,7 +188,7 @@ export function ComponentWorkbench({ workspace, entity, initial, onSave, header,
             {Object.entries(project.foundations.breakpoints).map(([token, value]) =>
               <option key={token} value={value}>{token} · {value}px</option>)}
           </SelectInput>}
-        {(Object.values(workspace.semanticColourBindings ?? {}).some(mapping => mapping?.dark || mapping?.darkDirect) ||
+        {(Object.values(bindings).some(mapping => mapping?.dark || mapping?.darkDirect) ||
           Object.keys(darkElevation).length > 0) &&
           <Switch label="Preview dark mode" checked={darkPreview} onChange={setDarkPreview} />}
         <div className="reuse-preview" data-dark-preview={darkPreview}>{error ? <p role="status">{error}</p> : preview}</div>

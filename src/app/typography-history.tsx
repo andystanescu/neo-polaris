@@ -45,12 +45,12 @@ function typographyChanges(before: TypographyDesign | undefined, after: Typograp
     function state(design: TypographyDesign | undefined) {
       if (!design) return
       const docs = design.settings.documentation
-      return { blocks: docs.written?.[section.id], review: docs.reviewed?.[section.id],
+      return { blocks: [...(docs.written?.[section.id] ?? []), ...(docs.generatedEdits?.[section.id] ?? [])], review: docs.reviewed?.[section.id],
         requirement: docSectionRequirement(section.id, docs) }
     }
     add('doc', groups[2], section.id, section.title, state(before), state(after),
       ({ blocks, review, requirement }) => [docRequirements[requirement], review && 'Review recorded',
-        blocks?.map(block => block.body).filter(Boolean).join(' · ')].filter(Boolean).join(' · '))
+        blocks.map(block => block.label + '\n' + block.body).join('\n\n')].filter(Boolean).join(' · '))
   }
   return changes
 }

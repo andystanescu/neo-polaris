@@ -1,6 +1,7 @@
 import { describeTypography, type ColourToken, type Foundations, type FoundationValue } from '../domain/foundations.ts'
 import { categories, categoryNames, foundationTokenLabel, type Category } from '../domain/catalogue.ts'
-import { colourTokenPath } from '../domain/colours.ts'
+import { colourTokenPath, normaliseHex } from '../domain/colours.ts'
+import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import type { Project } from '../domain/project.ts'
 import { resolveComposition } from '../domain/composition.ts'
 import { emptyWorkspaceProject, type JsonImportReview } from '../domain/workspace-import.ts'
@@ -69,4 +70,23 @@ export function getImportJobs(areas: ReviewArea[], selected: ReadonlySet<string>
 export function getDefaultJobs() {
   const areas = getReviewAreas(emptyWorkspaceProject.foundations, true)
   return getImportJobs(areas, new Set(areas.flatMap(area => area.items.map(item => item.id))), true)
+}
+
+export function mapStarterColours(workspace: WorkspaceDraft, selected?: ReadonlySet<string>): WorkspaceDraft {
+  const foundations = workspace.project.foundations
+  const colours = { ...foundations.colours }
+  const bindings = { ...workspace.semanticColourBindings }
+  let changed = false
+  for (const [id, value] of Object.entries(phaseOneProject.foundations.colours)) {
+    const token = id as ColourToken
+    const hex = value && normaliseHex(value)
+    if (!hex || (selected && !selected.has(id)) || bindings[token] || colours[token] !== value) continue
+    const primitive: ColourToken = `colour.starter-${hex.slice(1).toLowerCase()}.500`
+    if (colours[primitive] && normaliseHex(colours[primitive]) !== hex) continue
+    colours[primitive] = hex
+    bindings[token] = { light: primitive, dark: primitive }
+    changed = true
+  }
+  return changed ? { ...workspace, semanticColourBindings: bindings,
+    project: { ...workspace.project, foundations: { ...foundations, colours } } } : workspace
 }

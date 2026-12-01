@@ -1,20 +1,18 @@
-import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
-import { docSectionRequirement } from '../domain/documentation.ts'
+import { docSectionRequirement, type Documentation } from '../domain/documentation.ts'
 import type { Entity, Project } from '../domain/project.ts'
 import { currentVersion } from './catalogue.tsx'
 import { AttentionRow } from './attention-row.tsx'
 
 const openCalls = '#foundations/colours/docs/decisions'
 
-export function WorkspaceProposals({ workspace }: { workspace: WorkspaceDraft }) {
-  const docs = workspace.colourDocumentation
+export function WorkspaceProposals({ docs }: { docs: Documentation | undefined }) {
   const decisions = docSectionRequirement('decisions', docs) === 'not-applicable' ? [] : docs?.written?.decisions?.filter(block => block.body.trim()) ?? []
   return <section className="onboarding-panel workspace-proposals" aria-labelledby="open-colour-decisions">
     <h2 id="open-colour-decisions">Open colour decisions</h2>
     {decisions.length > 0 ? <ul className="attention-list">{decisions.map(block =>
       <AttentionRow key={block.id} severity="decisions" title={block.label.trim() || 'Open colour decision'}
         detail={block.body.trim()} location="Colours › Docs" href={openCalls} />)}
-    </ul> : <p>No saved colour decisions yet.</p>}
+    </ul> : <p>No published colour decisions yet.</p>}
     <p><a href={openCalls}>Record an open call in Colours Docs</a></p>
   </section>
 }

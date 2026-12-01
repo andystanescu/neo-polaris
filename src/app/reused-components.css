@@ -21,8 +21,32 @@
 @media (forced-colors: active) {
   .select-chevron::before { forced-color-adjust: none; background: ButtonText; }
 }
-.editor-field small, .editor-unit { color: var(--polaris-color-text-secondary); }
-.editor-unit { padding-inline: 8px; }
+.editor-field small { color: var(--polaris-color-text-secondary); }
+.field:has(.number-input-controls) {
+  display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; gap: 6px;
+}
+.field:has(.number-input-controls) label { font-size: 14px; line-height: 20px; font-weight: 600; }
+.field-accessory:has(.number-input-controls) { padding-inline: 12px 4px; gap: 4px; }
+.field-accessory:has(.number-input-controls):hover:not(:has(input:disabled)) { border-color: var(--polaris-color-border-strong); }
+.field-accessory:has(.number-input-controls) input {
+  font: 400 13px/20px 'JetBrains Mono', ui-monospace, monospace;
+}
+.number-input-controls { display: inline-flex; align-items: center; flex: none; }
+.number-input-unit { margin-inline-end: 4px; color: var(--polaris-color-text-secondary); font: 400 12px/16px Inter, sans-serif; }
+.number-input-step {
+  display: grid; place-items: center; inline-size: 28px; block-size: 36px; padding: 0;
+  border: 0; border-radius: var(--polaris-radius-sm); background: transparent; color: var(--polaris-color-text-secondary);
+  cursor: pointer;
+}
+.number-input-step:hover:not(:disabled) { background: var(--onboarding-tint); }
+.number-input-step:disabled, .field[data-disabled] .number-input-unit { color: var(--polaris-color-text-disabled); cursor: default; }
+.number-input-step span { inline-size: 14px; block-size: 14px; background: currentColor; mask: var(--step-icon) center no-repeat; }
+.number-input-step[data-direction='down'] { --step-icon: url('./assets/number-input-minus.svg'); }
+.number-input-step[data-direction='up'] { --step-icon: url('./assets/number-input-plus.svg'); }
+@media (forced-colors: active) {
+  .number-input-step span { forced-color-adjust: none; background: ButtonText; }
+  .number-input-step:disabled span { background: GrayText; }
+}
 .polaris-icon-button, .option-chip, .check-field {
   min-block-size: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   background: var(--polaris-color-bg-surface); border: 1px solid var(--polaris-color-border-control);

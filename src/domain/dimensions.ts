@@ -14,7 +14,7 @@ export type DimensionSettings = {
   groups?: Partial<Record<DimensionKind, readonly string[]>>
   documentation?: Documentation
 }
-export type DimensionVersion = { savedAt: string; settings: DimensionSettings }
+export type DimensionVersion = { savedAt: string; settings: DimensionSettings; publishedAt?: string }
 type NumericFoundations = Pick<Foundations, DimensionKind>
 export type DimensionsDraft = { settings: DimensionSettings; baseline: NumericFoundations }
 const defaultSteps: readonly DimensionStep[] = [

@@ -1,6 +1,6 @@
 import type { DocSectionStatus } from '../domain/documentation.ts'
 
-const statusLabels = { ready: 'Ready', auto: 'Generated', review: 'Needs review', missing: 'Missing',
+const statusLabels = { ready: 'Ready', auto: 'Auto', review: 'Needs review', missing: 'Missing',
   optional: 'Optional', 'not-applicable': 'Not applicable' }
 
 export function DocSectionRow({ href, title, selected, status, meta }: {

@@ -1,6 +1,7 @@
-import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
+import { lazy, Suspense, useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import { docGroups, docRequirements, docSections, docSectionReview, type DocRequirement, type DocSectionId, type DocStarter, type Documentation, type WrittenDocBlock } from '../domain/documentation.ts'
 import { documentationMarkdown } from '../domain/doc-markdown.ts'
+import { foundationDocStarter, type FoundationDocName } from '../domain/foundation-docs.ts'
 import { SelectInput } from './form-fields.tsx'
 import { ComplianceRow } from './compliance-row.tsx'
 import { DocBadge, DocBlock } from './doc-block.tsx'
@@ -9,7 +10,9 @@ import { downloadFile } from './download-file.ts'
 import check from './assets/icon-check.svg'
 import './docs-template.css'
 
-type GeneratedBlock = { id: string; label: string; body: ReactNode; source: string; markdown: string }
+const DocMarkdownPreview = lazy(() => import('./doc-markdown-preview.tsx'))
+
+type GeneratedBlock = { id: string; label: string; body: ReactNode; source: string; markdown: string; reference?: boolean }
 export type DocSectionContent = {
   title?: string; description?: string; generated?: readonly GeneratedBlock[]; generatedAfterIntro?: boolean
   generatedEmpty?: boolean; specimen?: ReactNode; meta?: string; reviewKey?: string; action?: { label: string; href: string }
@@ -18,23 +21,41 @@ export type DocSectionsContent = Partial<Record<DocSectionId, DocSectionContent>
 export type DocsDownload = { download: () => void }
 
 const introBlocks = (section: DocSectionContent | undefined) => section?.generatedAfterIntro || section?.specimen ? 1 : 0
+function markdownPreview(text: string, readOnly = false) {
+  return text.trim()
+    ? <Suspense fallback={null}><DocMarkdownPreview text={text} /></Suspense>
+    : readOnly ? null : <p className="doc-muted">Add text to this block.</p>
+}
+const generatedBlocks = (section: DocSectionContent | undefined, edits: readonly WrittenDocBlock[]) => {
+  const blocks = section?.generated ?? []
+  return [...blocks.map(original => ({ original, edit: edits.find(entry => entry.id === original.id) })),
+    ...edits.filter(edit => !blocks.some(original => original.id === edit.id)).map(edit => ({ original: undefined, edit }))]
+}
 
 export function DocsTemplate({ name, route, section, defaultSection = 'overview', docs, starter, content, libraryHref, historyHref,
   lastChange, onChange, downloadRef }: {
-  name: string; route: string; section: string | undefined; defaultSection?: DocSectionId; docs: Documentation
+  name: FoundationDocName; route: string; section: string | undefined; defaultSection?: DocSectionId; docs: Documentation
   starter: DocStarter; content: DocSectionsContent; libraryHref?: string; historyHref?: string
   lastChange?: string | undefined; onChange?: (docs: Documentation) => void
   downloadRef?: Ref<DocsDownload> | undefined
 }) {
   const readOnly = !onChange
-  const [editing, setEditing] = useState<{ section: DocSectionId; block: string }>()
+  const [editing, setEditing] = useState<{ section: DocSectionId; block: string; generated?: boolean }>()
   const heading = useRef<HTMLHeadingElement>(null)
   const headingId = useId()
+  const defaults = foundationDocStarter(name, starter, id => {
+    const details = content[id]
+    return !details?.generatedEmpty && Boolean(details?.generated?.length || details?.specimen)
+  })
   const cards = docSections.map(item => {
     const details = content[item.id]
-    const generated = !details?.generatedEmpty && Boolean(details?.generated?.length || details?.specimen)
-    return { ...item, title: details?.title ?? item.title, generated,
-      ...docSectionReview(item.id, docs, starter, generated, details?.reviewKey) }
+    const live = details?.generated?.filter(block => !docs.generatedEdits?.[item.id]?.some(edit => edit.id === block.id)) ?? []
+    const hasReference = !details?.generatedEmpty && live.some(block => block.reference)
+    const generated = !details?.generatedEmpty && Boolean(live.length || details?.specimen)
+    const review = docSectionReview(item.id, docs, defaults, generated, details?.reviewKey)
+    return { ...item, title: details?.title ?? item.title, generated, hasReference, hasGuidance: live.some(block => !block.reference),
+      hasEdits: Boolean(docs.generatedEdits?.[item.id]?.length), ...review,
+      status: review.status === 'auto' && !hasReference ? 'ready' as const : review.status }
   })
   const readerSections = cards.filter(entry => entry.requirement !== 'not-applicable' &&
     (entry.requirement === 'required' || entry.filled || entry.generated))
@@ -49,7 +70,8 @@ export function DocsTemplate({ name, route, section, defaultSection = 'overview'
   const previous = sections[shownIndex - 1], next = sections[shownIndex + 1]
   const required = cards.filter(entry => entry.requirement === 'required')
   const ready = required.filter(entry => entry.status === 'ready' || entry.status === 'auto').length
-  const editingBlock = !readOnly && editing?.section === id ? editing.block : undefined
+  const editingBlock = !readOnly && editing?.section === id && !editing.generated ? editing.block : undefined
+  const editingGenerated = !readOnly && editing?.section === id && editing.generated ? editing.block : undefined
   const editIndex = blocks.findIndex(block => block.id === editingBlock)
   const editBlock = blocks[editIndex]
   const previousId = useRef(id)
@@ -62,6 +84,19 @@ export function DocsTemplate({ name, route, section, defaultSection = 'overview'
   }, [id])
   function changeBlocks(nextBlocks: readonly WrittenDocBlock[]) {
     onChange?.({ ...docs, written: { ...docs.written, [id]: nextBlocks } })
+  }
+
+  function changeGenerated(blockId: string, value?: WrittenDocBlock) {
+    const edits = docs.generatedEdits?.[id] ?? []
+    const index = edits.findIndex(block => block.id === blockId)
+    const next = [...edits]
+    if (index < 0 && value) next.push(value)
+    else if (index >= 0) next.splice(index, 1, ...(value ? [value] : []))
+    const sections = { ...docs.generatedEdits }
+    if (next.length) sections[id] = next
+    else delete sections[id]
+    const { generatedEdits: _generatedEdits, ...rest } = docs
+    onChange?.(Object.keys(sections).length ? { ...rest, generatedEdits: sections } : rest)
   }
 
   function addBlock() {
@@ -92,7 +127,9 @@ export function DocsTemplate({ name, route, section, defaultSection = 'overview'
       const section = content[entry.id]
       const intro = introBlocks(section)
       const written = entry.blocks.map(block => ({ label: block.label.trim() || 'Untitled block', markdown: block.body }))
-      return { title: entry.title, blocks: [...written.slice(0, intro), ...(section?.generated ?? []), ...written.slice(intro)] }
+      const generated = generatedBlocks(section, docs.generatedEdits?.[entry.id] ?? []).flatMap(({ original, edit }) =>
+        edit ? [{ label: edit.label.trim() || 'Untitled block', markdown: edit.body }] : original ? [original] : [])
+      return { title: entry.title, blocks: [...written.slice(0, intro), ...generated, ...written.slice(intro)] }
     }))
     downloadFile(`polaris-${name.toLowerCase()}.md`, markdown, 'text/markdown')
   }
@@ -102,37 +139,56 @@ export function DocsTemplate({ name, route, section, defaultSection = 'overview'
   const meta = (entry: typeof item) => entry.requirement !== 'required' ? docRequirements[entry.requirement]
     : entry.status === 'missing' ? 'required'
     : entry.status === 'review' ? content[entry.id]?.meta ?? 'to review' : content[entry.id]?.meta ?? (entry.status === 'auto' ? 'generated' : 'written')
-  const writtenEditor = editBlock && <div className="doc-block-fields" onKeyDown={event => {
-    if (event.key === 'Escape') { event.preventDefault(); finishEditing() }
-  }}>
-    <label>Block title<input value={editBlock.label} onChange={event => updateBlock({ ...editBlock, label: event.currentTarget.value })} /></label>
-    <label>Block text<textarea autoFocus rows={5} value={editBlock.body}
-      onChange={event => updateBlock({ ...editBlock, body: event.currentTarget.value })} /></label>
-    <div className="doc-block-actions">
+  function blockEditor(block: WrittenDocBlock, onUpdate: (block: WrittenDocBlock) => void, actions: ReactNode) {
+    return <div className="doc-block-fields" onKeyDown={event => {
+      if (event.key === 'Escape') { event.preventDefault(); finishEditing() }
+    }}>
+      <label>Block title<input value={block.label} onChange={event => onUpdate({ ...block, label: event.currentTarget.value })} /></label>
+      <label>Block text<textarea autoFocus rows={5} value={block.body} onChange={event => onUpdate({ ...block, body: event.currentTarget.value })} /></label>
+      <div className="doc-block-actions">
+        {actions}
+        <button className="onboarding-button" type="button" onClick={finishEditing}>Done</button>
+      </div>
+    </div>
+  }
+  const writtenEditor = editBlock && blockEditor(editBlock, updateBlock, <>
       <button className="onboarding-button" type="button" disabled={editIndex < 1} onClick={() => moveBlock(-1)}>Move up</button>
       <button className="onboarding-button" type="button" disabled={editIndex >= blocks.length - 1} onClick={() => moveBlock(1)}>Move down</button>
       <button className="onboarding-button doc-remove-block" type="button" onClick={() => {
         changeBlocks(blocks.filter(block => block.id !== editBlock.id))
         finishEditing()
       }}>Remove</button>
-      <button className="onboarding-button" type="button" onClick={finishEditing}>Done</button>
-    </div>
-  </div>
+  </>)
 
   const renderWritten = (block: WrittenDocBlock) => readOnly ? (
-    block.body.trim() && <section key={block.id} className="doc-preview-block">
-      <h3>{block.label.trim() || 'Untitled block'}</h3><p>{block.body}</p>
+    block.body.trim() && <section key={block.id} className="doc-block doc-preview-block">
+      <h3>{block.label.trim() || 'Untitled block'}</h3>{markdownPreview(block.body, true)}
     </section>
   ) : <DocBlock key={block.id} label={block.label.trim() || 'Untitled block'} editing={editingBlock === block.id}
     onEdit={editingBlock === block.id ? undefined : () => setEditing({ section: id, block: block.id })}>
-    {editingBlock === block.id ? writtenEditor : <span className="doc-written-text">{block.body || 'Add text to this block.'}</span>}
+    {editingBlock === block.id ? writtenEditor : markdownPreview(block.body)}
   </DocBlock>
 
-  const generated = current?.generated?.map(block => readOnly ? (
-    <section key={block.id} className="doc-preview-block"><h3>{block.label}</h3>{block.body}<p className="doc-source">{block.source}</p></section>
-  ) : <DocBlock key={block.id} label={block.label} source={block.source}>{block.body}</DocBlock>)
+  const generated = generatedBlocks(current, docs.generatedEdits?.[id] ?? []).map(({ original, edit }) => {
+    const block = edit ?? { id: original!.id, label: original!.label, body: original!.markdown }
+    const label = block.label.trim() || 'Untitled block'
+    const preview = !edit ? original?.body : markdownPreview(edit.body, readOnly)
+    if (readOnly) return (!edit || Boolean(edit.body.trim())) && <section key={block.id} className="doc-block doc-preview-block">
+      <h3>{label}</h3>{preview}{original && !edit && <p className="doc-source">{original.source}</p>}
+    </section>
+    const active = editingGenerated === block.id
+    function updateGenerated(next: WrittenDocBlock) {
+      changeGenerated(block.id, original && next.label === original.label && next.body === original.markdown ? undefined : next)
+    }
+    return <DocBlock key={block.id} label={label} source={edit ? undefined : original?.source}
+      auto={Boolean(!edit && original?.reference && !current?.generatedEmpty)} customized={Boolean(edit)} editing={active}
+      onEdit={active ? undefined : () => setEditing({ section: id, block: block.id, generated: true })}>
+      {active ? blockEditor(block, updateGenerated, edit && <button className="onboarding-button" type="button"
+        onClick={() => { changeGenerated(block.id); finishEditing() }}>{original ? 'Reset to generated' : 'Remove'}</button>) : preview}
+    </DocBlock>
+  })
   const introCount = introBlocks(current)
-  const sectionType = item.generated ? (item.filled ? 'Mixed' : 'Auto') : 'Written'
+  const sectionType = item.hasReference ? (item.hasGuidance || item.filled ? 'Mixed' : 'Auto') : 'Written'
 
   return <div className="docs-layout" data-reader={readOnly}>
     <div className="docs-outline">
@@ -173,7 +229,7 @@ export function DocsTemplate({ name, route, section, defaultSection = 'overview'
         {current?.specimen}
         {generated}
         {blocks.slice(introCount).map(renderWritten)}
-        {!readOnly && (item.filled || !item.generated) && <button className="doc-add" type="button" onClick={addBlock}>
+        {!readOnly && <button className="doc-add" type="button" onClick={addBlock}>
           <span className="doc-add-icon" aria-hidden="true" /> Add block
         </button>}
         {readOnly && <nav className="doc-pager" aria-label="Previous and next sections">
@@ -195,12 +251,12 @@ export function DocsTemplate({ name, route, section, defaultSection = 'overview'
         {item.requirement === 'required' ? <>
           <h3>Checks</h3>
           <ul className="doc-checks">
-            {item.generated && <ComplianceRow check="Generated figures current" result="pass" value="Live" />}
+            {item.hasReference && item.generated && <ComplianceRow check="Generated figures current" result="pass" value="Live" />}
             <ComplianceRow check="Required section filled" result={filled ? 'pass' : 'fail'} value={filled ? 'yes' : 'no'} />
             {item.filled && <ComplianceRow check="Reviewed since last change" result={item.status === 'ready' ? 'pass' : 'pending'}
               value={item.status === 'ready' ? 'yes' : 'no'} />}
           </ul>
-          {item.generated && <p className="doc-muted">Generated blocks refresh when their source changes. Written guidance can be reviewed separately.</p>}
+          {(item.generated || item.hasEdits) && <p className="doc-muted">Generated blocks refresh with their source. Custom blocks keep your edits until you reset them.</p>}
         </> : <p className="doc-muted">{item.requirement === 'optional'
           ? 'Optional sections do not affect documentation checks.'
           : 'This section is omitted from published documentation and Markdown downloads.'}</p>}

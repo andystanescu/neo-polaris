@@ -73,7 +73,7 @@ export function DimensionScale({ settings, project, onChange, target }: EditorPr
   return <div className="dimensions-layout">
     <DimensionPanel title="Scale" count={`${steps.length} steps`}>
       <NumberInput label="Base unit" unit="px" min={0.01} max={1000} step="any" error={undefined} value={base}
-        onChange={event => { const value = event.currentTarget.valueAsNumber; if (value > 0 && value <= 1000) onChange({ ...settings, base: value }) }} />
+        onValueChange={value => { if (value !== undefined) onChange({ ...settings, base: value }) }} />
       <div><h3>Method</h3><p>Multiples of base</p></div>
       <div><h3>Multipliers</h3><p className="dimension-note">{steps.filter(step => step.lockedValue === undefined).map(step => `×${Number(step.factor.toFixed(4))}`).join(' · ')}</p></div>
       <ul className="dimension-checks"><ComplianceRow size="compact" check={orderIssue ? `${steps[orderIssue]?.name} must be greater than ${steps[orderIssue - 1]?.name}` : 'Scale increases in order'}
@@ -100,15 +100,11 @@ export function DimensionScale({ settings, project, onChange, target }: EditorPr
         <TextInput label="Step name" error={dimensionStepError(settings, selected)} value={selected.name} disabled={selected.lockedValue !== undefined}
           onChange={event => editStep({ ...selected, name: event.currentTarget.value })} />
         <NumberInput label="Multiplier" unit={'× ' + px(base)} min={0} max={100000} step="any" error={undefined} value={Number(selected.factor.toFixed(6))}
-          disabled={selected.lockedValue !== undefined} onChange={event => {
-            const factor = event.currentTarget.valueAsNumber
-            if (Number.isFinite(factor) && factor >= 0 && factor <= 100000) editStep({ ...selected, factor })
-          }} />
+          disabled={selected.lockedValue !== undefined}
+          onValueChange={factor => { if (factor !== undefined) editStep({ ...selected, factor }) }} />
         <NumberInput label="Value" unit="px" min={0} max={100000} step="any" error={undefined} value={dimensionValue(selected, base)}
-          disabled={selected.lockedValue === undefined} onChange={event => {
-            const lockedValue = event.currentTarget.valueAsNumber
-            if (Number.isFinite(lockedValue) && lockedValue >= 0 && lockedValue <= 100000) editStep({ ...selected, lockedValue })
-          }} />
+          disabled={selected.lockedValue === undefined}
+          onValueChange={lockedValue => { if (lockedValue !== undefined) editStep({ ...selected, lockedValue }) }} />
         <Switch label="Lock step" checked={selected.lockedValue !== undefined} onChange={locked => {
           const { lockedValue, ...step } = selected
           editStep(locked ? { ...step, lockedValue: dimensionValue(selected, base) } : { ...step, factor: (lockedValue ?? 0) / base })

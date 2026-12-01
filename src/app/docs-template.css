@@ -76,11 +76,19 @@
 }
 .doc-block[data-editing='true'] { box-shadow: inset 0 0 0 2px var(--polaris-color-border-focus); }
 .doc-block > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.doc-block-header-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.doc-edit-generated, .doc-edit-inline { min-block-size: 32px; padding-inline: 8px; border: 0; background: transparent; color: var(--polaris-color-text-link); }
+.doc-edit-inline:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
 .doc-block h3 { display: flex; align-items: center; gap: 8px; margin: 0; }
 .doc-block-grip { --doc-icon: url('./assets/icon-doc-grip.svg'); }
-.doc-edit-block { border: 0; padding: 0; background: none; text-align: start; min-inline-size: 0; }
-.doc-written-text, .doc-preview-block p { white-space: pre-wrap; overflow-wrap: anywhere; }
-.doc-edit-block:hover .doc-written-text { text-decoration: underline; text-underline-offset: 3px; }
+.doc-inline-preview { min-inline-size: 0; cursor: text; }
+.doc-markdown { display: grid; gap: 8px; min-inline-size: 0; overflow-wrap: anywhere; }
+.doc-markdown :is(ul, ol) { margin-block: 0; padding-inline-start: 1.5rem; }
+.doc-markdown :is(h4, h5, h6, pre, blockquote) { margin: 0; }
+.doc-markdown li + li { margin-block-start: 4px; }
+.doc-markdown pre { overflow: auto; padding: 8px; border-radius: var(--polaris-radius-sm); background: var(--doc-neutral); }
+.doc-markdown blockquote { border-inline-start: 3px solid var(--polaris-color-border-control); padding-inline-start: 12px; }
+.doc-markdown img { max-inline-size: 100%; block-size: auto; }
 .doc-block-fields { display: grid; gap: 12px; padding-block-start: 6px; }
 .doc-block-fields label { display: grid; gap: 4px; font-weight: 600; }
 .doc-block-fields :is(input, textarea) {

@@ -4,6 +4,7 @@ import { displayPalette, paletteShadeSteps, splitColours, type ColourHistory, ty
 import { publishedColourVersions } from '../domain/colour-publication.ts'
 import { changedDocSections, docSections, docSectionReview, type DocStarter, type Documentation } from '../domain/documentation.ts'
 import { markdownTable } from '../domain/doc-markdown.ts'
+import { foundationDocStarter } from '../domain/foundation-docs.ts'
 import { semanticColourEntries, semanticColourGroups, type SemanticGroupNames } from '../domain/semantic-colour-groups.ts'
 import type { Project } from '../domain/project.ts'
 import { DocsTemplate, type DocsDownload, type DocSectionsContent } from './docs-template.tsx'
@@ -67,9 +68,11 @@ export function colourDocIssues(workspace: WorkspaceDraft) {
   const { entries, data, reviewKey } = colourDocData(workspace.project, workspace.project.foundations.colours,
     workspace.semanticColourBindings ?? {}, workspace.semanticGroupNames ?? {}, workspace.excludedContrastPairs ?? [])
   const generated = { anatomy: data.palettes.length > 0, variants: entries.size > 0, applying: true, accessibility: true, related: true }
+  const hasGenerated = (id: typeof docSections[number]['id']) => Boolean(generated[id as keyof typeof generated])
+  const defaults = foundationDocStarter('Colours', colourDocStarter, hasGenerated)
   return docSections.flatMap(({ id, title }) => {
-    const { status } = docSectionReview(id, workspace.colourDocumentation ?? emptyDocs, colourDocStarter,
-      Object.hasOwn(generated, id) && generated[id as keyof typeof generated], id === 'accessibility' ? reviewKey : undefined)
+    const { status } = docSectionReview(id, workspace.colourDocumentation ?? emptyDocs, defaults,
+      hasGenerated(id), id === 'accessibility' ? reviewKey : undefined)
     if (status !== 'review' && status !== 'missing') return []
     return [{ id, title: id === 'anatomy' ? 'Scale' : id === 'variants' ? 'Tokens & modes' : title,
       status, href: `${coloursRoute}/docs/${id}` }]
@@ -114,19 +117,19 @@ export function ColoursDocs({ project, colours, bindings, names = {}, groups = {
     anatomy: { title: 'Scale', meta: `${data.palettes.length} palettes`, generatedEmpty: !data.palettes.length,
       description: 'Exact values to copy into a token store.',
       action: { label: 'Open Primitives', href: link('primitives') }, generated: [{
-        id: 'palettes', label: 'Primitive palettes', source: 'Palette data',
+        id: 'palettes', label: 'Primitive palettes', source: 'Palette data', reference: true,
         markdown: data.palettes.length ? markdownTable(['Palette', 'Base (500)', 'Shades'], data.palettes.map(({ id, shades }) =>
           [names[id] ?? displayPalette(id), shades[500]?.toUpperCase() ?? 'No base', Object.keys(shades).length])) : 'No primitive palettes yet.',
         body: data.palettes.length ? <ul className="doc-token-list">{data.palettes.map(({ id, shades }) =>
           <TokenRow key={id} name={names[id] ?? displayPalette(id)} colour={shades[500]}
             value={`${shades[500]?.toUpperCase() ?? 'No base'} · ${Object.keys(shades).length} shades`} />)}</ul>
           : <p>No primitive palettes yet.</p>,
-      }, { id: 'shades', label: 'Primitive shade reference', source: 'Palette data',
+      }, { id: 'shades', label: 'Primitive shade reference', source: 'Palette data', reference: true,
         ...docDataTable(['Token ID', 'Value (sRGB hex)'], shades, 'No primitive shades are defined.') }] },
     variants: { title: 'Tokens & modes', meta: `${entries.size} · 2 modes`, generatedEmpty: !entries.size,
       description: 'Semantic tokens and their resolved shades in Light and Dark.',
       action: { label: 'Open Semantic tokens', href: link('semantic') }, generated: [{
-        id: 'modes', label: 'Semantic colour reference', source: 'Resolved colour values',
+        id: 'modes', label: 'Semantic colour reference', source: 'Resolved colour values', reference: true,
         markdown: entries.size ? markdownTable(['Token ID', 'Light (sRGB hex)', 'Dark (sRGB hex)'], [...entries.keys()].map(token =>
           [colourId(token), data.light[token] ?? 'Unmapped', data.dark[token] ?? 'Unmapped'])) : 'No semantic tokens yet.',
         body: entries.size ? <ul className="doc-token-list">{[...entries.keys()].map(token =>
@@ -142,7 +145,7 @@ export function ColoursDocs({ project, colours, bindings, names = {}, groups = {
           'Assign background roles to surfaces and foreground roles to text, icons and borders. Give each interaction state its own role where the reference defines one. Resolve foreground and background from the same active appearance.',
           'Treat an Unmapped value as missing. Supply and validate a value for that appearance in your system before using the role.',
         ]) },
-      ...(example ? [{ id: 'colour-example', label: 'Worked example · applying a text and surface pair', source: 'Resolved colour values',
+      ...(example ? [{ id: 'colour-example', label: 'Worked example · applying a text and surface pair', source: 'Resolved colour values', reference: true,
         ...docDataTable(['Usage', 'Token ID', 'Light', 'Dark'], [
           ['Text foreground', colourId(example.foreground), data.light[example.foreground] ?? 'Unmapped', data.dark[example.foreground] ?? 'Unmapped'],
           ['Surface background', colourId(example.background), data.light[example.background] ?? 'Unmapped', data.dark[example.background] ?? 'Unmapped'],
@@ -154,9 +157,9 @@ export function ColoursDocs({ project, colours, bindings, names = {}, groups = {
       reviewKey,
       action: { label: 'Open Contrast Matrix', href: link('contrast') },
       generated: [
-        { id: 'contrast-summary', label: 'Contrast results for evaluated pairs', source: 'Contrast results',
+        { id: 'contrast-summary', label: 'Contrast results for evaluated pairs', source: 'Contrast results', reference: true,
           markdown: markdownTable(summaryHeaders, summaryRows), body: contrastTable },
-        { id: 'fails', label: 'Pairs below the required contrast', source: 'Contrast results',
+        { id: 'fails', label: 'Pairs below the required contrast', source: 'Contrast results', reference: true,
           markdown: fails.length ? markdownTable(['Foreground ID', 'Background ID', 'Measured ratio', 'Required ratio', 'Appearance'], fails.map(({ mode, pair }) =>
             [colourId(pair.foreground), colourId(pair.background), `${pair.ratios[mode]?.toFixed(2)}:1`,
               `${pair.threshold}:1`, matrixModes[mode]])) : noFailures,
@@ -164,7 +167,7 @@ export function ColoursDocs({ project, colours, bindings, names = {}, groups = {
             <code>{tokenPath(pair.foreground)} on {tokenPath(pair.background)}</code>
             <span>{pair.ratios[mode]?.toFixed(2)}:1 · {matrixModes[mode]} · {pair.usage.length ? 'in use' : 'declared, unused'}</span>
           </li>)}</ul> : <p>{noFailures}</p> },
-        ...(restricted.length ? [{ id: 'restricted', label: 'Pairings marked Not allowed', source: 'Pairing rules',
+        ...(restricted.length ? [{ id: 'restricted', label: 'Pairings marked Not allowed', source: 'Pairing rules', reference: true,
           ...docDataTable(['Foreground ID', 'Background ID'], restricted.map(pair =>
             [colourId(pair.foreground), colourId(pair.background)]), '') }] : []),
         { id: 'contrast-use', label: 'Validate contrast in the receiving system', source: 'Implementation guidance',

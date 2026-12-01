@@ -14,20 +14,6 @@ import layers from './assets/icon-layers.svg'
 
 export type ElevationColours = Readonly<Record<string, string | undefined>>
 
-export function ShadowNumberField({ label, unit, value, min, max, step = 'any', onValue }: {
-  label: string; unit: string; value: number; min?: number; max?: number; step?: number | 'any'; onValue: (value: number) => void
-}) {
-  const [editing, setEditing] = useState<string>()
-  return <NumberInput label={label} unit={unit} value={editing ?? value} min={min} max={max} step={step} error={undefined}
-    aria-valuetext={value + (unit === 'px' ? ' pixels' : unit)}
-    onFocus={event => setEditing(event.currentTarget.value)} onBlur={() => setEditing(undefined)}
-    onChange={event => {
-      setEditing(event.currentTarget.value)
-      const number = event.currentTarget.valueAsNumber
-      if (Number.isFinite(number)) onValue(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, number)))
-    }} />
-}
-
 export function ShadowLayerEditor({ layer, index, colours, removable, onChange, onDelete, onMove }: {
   layer: ShadowLayer; index: number; colours: ElevationColours; removable: boolean
   onChange: (layer: ShadowLayer) => void; onDelete: () => void; onMove: (from: number, to: number) => void
@@ -69,18 +55,18 @@ export function ShadowLayerEditor({ layer, index, colours, removable, onChange, 
         onClick={onDelete}><img src={trash} alt="" width="16" height="16" /></IconButton>
     </div>
     <div className="elevation-metrics">
-      {(['x', 'y', 'blur', 'spread'] as const).map(field => <ShadowNumberField key={field}
+      {(['x', 'y', 'blur', 'spread'] as const).map(field => <NumberInput key={field} error={undefined}
         label={field.length === 1 ? field.toUpperCase() : field[0]!.toUpperCase() + field.slice(1)}
         unit="px" {...(field === 'blur' ? { min: 0 } : {})} value={layer[field]}
-        onValue={value => onChange({ ...layer, [field]: value })} />)}
+        onValueChange={value => { if (value !== undefined) onChange({ ...layer, [field]: value }) }} />)}
     </div>
     {editColour && <div className="elevation-layer-colour">
       <SelectInput label="Shadow colour" value={layer.colour} onChange={event => onChange({ ...layer, colour: event.currentTarget.value })}>
         {!options.some(([id]) => id === layer.colour) && <option value={layer.colour}>{layer.colour} (imported)</option>}
         {options.map(([id]) => <option key={id} value={id}>{elevationSurfaceLabel(id)}</option>)}
       </SelectInput>
-      <ShadowNumberField label="Opacity" unit="%" min={0} max={100} value={layer.opacity}
-        onValue={opacity => onChange({ ...layer, opacity })} />
+      <NumberInput label="Opacity" unit="%" min={0} max={100} value={layer.opacity} error={undefined}
+        onValueChange={opacity => { if (opacity !== undefined) onChange({ ...layer, opacity }) }} />
     </div>}
   </fieldset>
 }

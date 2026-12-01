@@ -7,6 +7,7 @@ import type { Documentation } from './documentation.ts'
 import type { TypographySettings, TypographyVersion } from './typography.ts'
 import type { DimensionSettings, DimensionVersion } from './dimensions.ts'
 import type { ElevationVersion } from './elevation.ts'
+import type { SimpleFoundationHistories } from './foundation-publication.ts'
 
 export type WorkspaceDraft = {
   name: string
@@ -25,6 +26,7 @@ export type WorkspaceDraft = {
   dimensionsSettings?: DimensionSettings
   dimensionsHistory?: readonly DimensionVersion[]
   elevationHistory?: readonly ElevationVersion[]
+  simpleFoundationHistory?: SimpleFoundationHistories
   figmaImports?: readonly FigmaReport[]
   onboardingCompleted?: true
   firstTimeSetupCompleted?: true

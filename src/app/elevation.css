@@ -37,8 +37,11 @@
 .elevation-dark-fields { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 .elevation-editor .field { min-inline-size: 0; }
 .elevation-editor .field label { font-size: 14px; }
+.elevation-token { display: grid; gap: 6px; margin: 0; }
+.elevation-token dt { font-size: 14px; font-weight: 600; }
+.elevation-token dd { margin: 0; color: var(--polaris-color-text-secondary); overflow-wrap: anywhere; }
 .elevation-layer {
-  display: grid; gap: 6px; min-inline-size: 0; padding: 10px; margin: 0;
+  display: grid; container-type: inline-size; gap: 6px; min-inline-size: 0; padding: 10px; margin: 0;
   border: 1px solid var(--polaris-color-border-subtle); border-radius: var(--polaris-radius-md);
 }
 .elevation-layer[data-hidden] .elevation-metrics { opacity: .7; }
@@ -52,11 +55,13 @@
 }
 .elevation-colour-toggle code { overflow: hidden; text-overflow: ellipsis; max-inline-size: 100px; white-space: nowrap; color: var(--polaris-color-text-secondary); }
 .elevation-colour-toggle i { block-size: 13px; inline-size: 13px; flex: none; border: 1px solid var(--polaris-color-border-subtle); border-radius: 50%; }
-.elevation-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.elevation-metrics .field label { font-size: 12px; color: var(--polaris-color-text-secondary); }
-.elevation-metrics .field input { min-block-size: 32px; height: 32px; padding-inline: 6px 20px; font-family: monospace; font-size: 12px; }
-.elevation-metrics .field input::-webkit-inner-spin-button { appearance: none; }
-.elevation-metrics .editor-unit { inset-inline-end: 6px; font-size: 11px; }
+.elevation-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--polaris-spacing-sm); }
+@container (width >= 584px) {
+  .elevation-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (width < 272px) {
+  .elevation-metrics, .elevation-layer-colour { grid-template-columns: 1fr; }
+}
 .elevation-mode { display: grid; gap: 8px; min-inline-size: 0; }
 .elevation-samples {
   display: grid; gap: 20px; align-content: start; padding: clamp(10px, 1.4vw, 20px);
@@ -109,7 +114,4 @@
     background: var(--polaris-color-bg-surface); border-block-start: 1px solid var(--polaris-color-border-subtle);
   }
   .page-header:has(+ #elevation-panel) .page-header-actions .page-header-menu-panel { inset-block: auto calc(100% + 6px); }
-}
-@media (width < 410px) {
-  .elevation-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

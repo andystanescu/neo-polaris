@@ -1,0 +1,42 @@
+import { publishedColourVersions } from './colour-publication.ts'
+import { resolveSemanticColours } from './colours.ts'
+import { resolveDimensions } from './dimensions.ts'
+import { elevationColours, elevationDarkStyles, missingElevationColour, publishedElevation, shadowCss } from './elevation.ts'
+import type { WorkspaceDraft } from './first-time-setup.ts'
+import type { Foundations } from './foundations.ts'
+import type { Documentation } from './documentation.ts'
+
+export type SimpleFoundation = 'icons' | 'breakpoints'
+export type SimpleFoundationVersion<K extends SimpleFoundation> = {
+  savedAt: string; publishedAt?: string; values: NonNullable<Foundations[K]>; documentation?: Documentation
+}
+export type SimpleFoundationHistories = { [K in SimpleFoundation]?: readonly SimpleFoundationVersion<K>[] }
+
+export function publishedVersions<T extends { publishedAt?: string }>(history: readonly T[] = []) {
+  return history.filter(version => version.publishedAt)
+    .sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''))
+}
+
+export function publishedFoundationState(workspace: WorkspaceDraft) {
+  const colour = publishedColourVersions(workspace.colourHistory)[0]
+  const typography = publishedVersions(workspace.typographyHistory)[0]
+  const dimensions = publishedVersions(workspace.dimensionsHistory)[0]
+  const elevation = publishedElevation(workspace.elevationHistory)[0]
+  const bindings = colour?.settings?.bindings ?? {}
+  const foundations: Foundations = {
+    colours: resolveSemanticColours(colour?.colours ?? {}, bindings, 'light'),
+    typography: typography?.styles ?? {},
+    ...(dimensions ? resolveDimensions(dimensions.settings) : { spacing: {}, sizes: {}, radii: {} }),
+    breakpoints: publishedVersions(workspace.simpleFoundationHistory?.breakpoints)[0]?.values ?? {},
+    icons: publishedVersions(workspace.simpleFoundationHistory?.icons)[0]?.values ?? {},
+    elevation: elevation?.values ?? {},
+  }
+  // A published elevation snapshot owns its layer settings. Resolve named colours through the published colour release.
+  const darkElevation = elevationDarkStyles(foundations, bindings, elevation)
+  const colours = elevationColours(foundations)
+  return {
+    project: { ...workspace.project, foundations: elevation ? { ...foundations, elevation: Object.fromEntries(elevation.entries.map(entry =>
+      [entry.id, missingElevationColour(entry, colours) ? elevation.values?.[entry.id] ?? 'none' : shadowCss(entry, colours, 'light')])) } : foundations },
+    bindings, darkElevation, typography, dimensions, colour,
+  }
+}

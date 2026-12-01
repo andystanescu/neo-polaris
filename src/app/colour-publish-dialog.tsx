@@ -18,7 +18,7 @@ export function ColourPublishDialog({ dialog, label, review, onPublish, onClose 
       onClose()
     }}>
     <h2 id={id + '-title'}>Publish {label}?</h2>
-    <p id={id + '-summary'}>{ready ? 'The Library’s Colours documentation and React export will use this version.'
+    <p id={id + '-summary'}>{ready ? 'Components, other library items, the Colours documentation and React exports will use this version.'
       : 'Complete the semantic mappings and save the version before publishing.'}</p>
     {ready && failures.length > 0 && <section className="colour-publish-warning" aria-labelledby={id + '-warning'}>
       <h3 id={id + '-warning'}>{failures.length} semantic WCAG AA {failures.length === 1 ? 'warning' : 'warnings'}</h3>

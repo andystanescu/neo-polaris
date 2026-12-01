@@ -326,6 +326,8 @@ export function ColoursPage({ workspace, view, section, titleRef, onSave, persis
   const hasColourChanges = draft && JSON.stringify([draft.colours, draft.locks, methods, names, bindings, groups, excludedPairs]) !==
     JSON.stringify([saved, workspace.colourLocks ?? [], workspace.colourRampMethods ?? {}, savedNames, savedBindings,
       workspace.semanticGroupNames ?? {}, workspace.excludedContrastPairs ?? []])
+  const canSaveCurrent = Object.keys(saved).length > 0 &&
+    JSON.stringify([saved, savedBindings]) !== JSON.stringify([colourHistory[0]?.colours, colourHistory[0]?.settings?.bindings ?? {}])
   useEffect(() => {
     if (!justSaved) return
     const timer = window.setTimeout(() => setJustSaved(false), 5000)
@@ -408,10 +410,11 @@ export function ColoursPage({ workspace, view, section, titleRef, onSave, persis
   }
 
   function save(nextDraft?: ColourWorkingDraft) {
-    if (!draft) return false
-    const settings = { locks: draft.locks, methods, names, bindings, groups, excludedPairs, documentation }
+    if (!draft && !canSaveCurrent) return false
+    const settings = { locks: [...locks], methods, names, bindings, groups, excludedPairs, documentation }
     const savedColours = hasColourChanges ? colours : saved
-    const incomplete = Boolean(semanticData?.blockers.size)
+    const incomplete = Boolean((semanticData ?? semanticColourGroups(semanticEntries, colours, bindings, groups,
+      workspace.project, palettes, excludedPairs)).blockers.size)
     if (!onSave({ ...workspace, project: { ...workspace.project, foundations: { ...workspace.project.foundations, colours: savedColours } },
       colourLocks: settings.locks,
       colourRampMethods: settings.methods,
@@ -476,7 +479,7 @@ export function ColoursPage({ workspace, view, section, titleRef, onSave, persis
       status={draft ? <SaveStatus state={draft.restored ? 'restored' : 'unsaved'} draftStored={persistDraft ? draftStored : undefined} />
         : justSaved ? <SaveStatus state="saved" /> : undefined}
       editable={{
-        save: { onClick: () => save(), disabled: !draft, disabledReason: 'No unsaved changes to save.' },
+        save: { onClick: () => save(), disabled: !draft && !canSaveCurrent, disabledReason: 'No changes to save.' },
         discard: { disabled: !draft,
           disabledReason: 'No unsaved changes to discard.', opensDialog: confirmDiscard,
           onClick: () => { if (confirmDiscard) discardDialog.current?.showModal(); else discardDraft() } },

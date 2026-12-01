@@ -3,14 +3,15 @@ import { entityAreas } from '../domain/catalogue.ts'
 import { colourVersionLabel, type HistoryChange } from '../domain/colour-history.ts'
 import { changedDocSections, docRequirements, docSectionRequirement, type Documentation } from '../domain/documentation.ts'
 import { elevationChecks, elevationColours, elevationPath, elevationReactDownload, elevationSurfaceLabel, elevationUsers,
-  elevationValues, openElevation, publishedElevation, shadowCss, shadowLayer, surfaceOptions, type ElevationEntry, type ElevationVersion } from '../domain/elevation.ts'
+  elevationValues, missingElevationColour, openElevation, publishedElevation, shadowCss, shadowLayer, surfaceOptions, type ElevationEntry, type ElevationVersion } from '../domain/elevation.ts'
+import { publishedFoundationState } from '../domain/foundation-publication.ts'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import { downloadReact } from './download-file.ts'
-import { ElevationPreview, ShadowLayerEditor, ShadowNumberField, type ElevationColours } from './elevation-components.tsx'
+import { ElevationPreview, ShadowLayerEditor, type ElevationColours } from './elevation-components.tsx'
 import { ElevationDocs } from './elevation-docs.tsx'
 import type { DocsDownload } from './docs-template.tsx'
 import { FilterTag } from './filter-tag.tsx'
-import { SelectInput, TextInput } from './form-fields.tsx'
+import { NumberInput, SelectInput, TextInput } from './form-fields.tsx'
 import { formatHistoryDate, type HistoryVersion } from './history-components.tsx'
 import { PageHeader, SaveStatus } from './page-header.tsx'
 import { PaletteList, PaletteOption, PalettePanel } from './palette-panel.tsx'
@@ -114,7 +115,7 @@ function LevelEditor({ entry, colours, users, onChange, onRemove }: {
       <div className="elevation-fields">
         <TextInput label="Name" value={entry.name} error={!entry.name.trim() ? 'Enter a name.' : undefined}
           onChange={event => onChange({ ...entry, name: event.currentTarget.value })} />
-        <TextInput label="Token" value={elevationPath(entry.id)} error={undefined} readOnly />
+        <dl className="elevation-token"><dt>Token</dt><dd><code>{elevationPath(entry.id)}</code></dd></dl>
       </div>
       <div className="elevation-subhead"><div><h3>Shadow layers</h3>
         <p className="elevation-note">{isFlat && !layerCount ? 'No shadow · border only' : 'Painted top to bottom · ' + layerCount + (layerCount === 1 ? ' layer' : ' layers')}</p>
@@ -132,8 +133,8 @@ function LevelEditor({ entry, colours, users, onChange, onRemove }: {
           {!Object.hasOwn(surfaces, entry.darkSurface) && entry.darkSurface && <option value={entry.darkSurface}>{elevationSurfaceLabel(entry.darkSurface)} (missing)</option>}
           {Object.keys(surfaces).map(id => <option key={id} value={id}>{elevationSurfaceLabel(id)}</option>)}
         </SelectInput>
-        <ShadowNumberField label="Shadow opacity" unit="×" min={0} step={0.1} value={entry.darkOpacity}
-          onValue={darkOpacity => onChange({ ...entry, darkOpacity })} />
+        <NumberInput label="Shadow opacity" unit="×" min={0} step={0.1} value={entry.darkOpacity} error={undefined}
+          onValueChange={darkOpacity => { if (darkOpacity !== undefined) onChange({ ...entry, darkOpacity }) }} />
       </div>
       <div><h3>Used by</h3>{users.length ? <ul className="elevation-used">{users.map(user => <li key={user.id}>
         <a className="setup-badge" href={'#' + entityAreas[user.kind] + '/' + encodeURIComponent(user.id)}>{user.name}</a>
@@ -160,7 +161,8 @@ function elevationChanges(from: ElevationSnapshot | undefined, to: ElevationSnap
   for (const { id, title } of changedDocSections(from?.documentation, to.documentation)) {
     function describeDoc(docs: Documentation | undefined) {
       return { label: [docRequirements[docSectionRequirement(id, docs)], docs?.reviewed?.[id] && 'Review recorded',
-        docs?.written?.[id]?.map(block => block.label + '\n' + block.body).join('\n\n')].filter(Boolean).join('\n') }
+        [...(docs?.written?.[id] ?? []), ...(docs?.generatedEdits?.[id] ?? [])]
+          .map(block => block.label + '\n' + block.body).join('\n\n')].filter(Boolean).join('\n') }
     }
     changes.push({ id: 'docs:' + id, group: 'Documentation', title, kind: 'changed', before: describeDoc(from?.documentation),
       after: describeDoc(to.documentation), href: route + '/docs/' + id, openLabel: 'Open documentation' })
@@ -174,11 +176,12 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
   workspace: WorkspaceDraft; view: string | undefined; section: string | undefined; titleRef: Ref<HTMLHeadingElement>
   onSave: SaveWorkspace; persistDraft: boolean
 }) {
-  const { project, semanticColourBindings = {} } = workspace
+  const { project } = workspace
   const history = workspace.elevationHistory ?? emptyHistory
   const published = publishedElevation(history)
   const live = published[0]
-  const colours = useMemo(() => elevationColours(project.foundations, workspace.semanticColourBindings), [project.foundations, workspace.semanticColourBindings])
+  const release = useMemo(() => publishedFoundationState(workspace), [workspace])
+  const colours = useMemo(() => elevationColours(release.project.foundations, release.bindings), [release])
   const opened = useMemo(() => openElevation(project.foundations, history, live), [project.foundations, history, live])
   const saved = { entries: opened.saved, documentation: history[0]?.documentation ?? emptyDocumentation }
   const [draft, setDraft] = useState<ElevationSnapshot | undefined>(() => {
@@ -204,15 +207,13 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
   const requested = entries.find(entry => encodeURIComponent(entry.id) === section)
   const selected = requested ?? entries.find(entry => entry.id === selection) ?? entries.find(entry => entry.level === 3) ?? entries[0]
   const users = useMemo(() => Object.fromEntries(entries.map(entry => [entry.id, elevationUsers(project, entry.id)])), [entries, project])
-  const fresh = !history.length && saved.entries.some(entry => !Object.hasOwn(project.foundations.elevation ?? {}, entry.id))
+  const canSaveCurrent = saved.entries.length > 0 && JSON.stringify(saved.entries) !== JSON.stringify(history[0]?.entries)
   const dirty = Boolean(draft)
   const blocker = entryProblem(entries, colours, selected?.id)
   const versions: HistoryVersion[] = history.map((version, index) => ({
     id: version.savedAt, date: formatHistoryDate(version.publishedAt ?? version.savedAt), label: colourVersionLabel(index, history.length),
     status: version.publishedAt ? 'Published' : 'Saved', current: version === live,
   }))
-  const availableExport = live ?? history[0]
-  const exportEntries = availableExport?.entries ?? (opened.live.length ? opened.live : undefined)
   if (dirty) {
     if (!history.length) versions.push({ id: 'baseline', label: 'Starting values', status: 'Saved' })
     versions.unshift({ id: 'workspace', label: 'Working draft', status: 'Unsaved' })
@@ -274,28 +275,35 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
     return true
   }
   function missingUsers(next: readonly ElevationEntry[]) {
-    return [...new Set(Object.keys(project.foundations.elevation ?? {}).filter(id => !next.some(entry => entry.id === id))
+    return [...new Set(Object.keys(release.project.foundations.elevation ?? {}).filter(id => !next.some(entry => entry.id === id))
       .flatMap(id => elevationUsers(project, id).map(entity => entity.name)))]
   }
   function publish(version: ElevationVersion) {
-    const issue = entryProblem(version.entries, colours)
+    const issue = publicationProblem(version.entries)
     const references = missingUsers(version.entries)
     if (issue || references.length) {
       setMessage(issue ?? 'Move references in ' + references.join(', ') + ' before publishing.')
       return
     }
-    const values = elevationValues(version.entries, project.foundations)
+    const values = elevationValues(version.entries, release.project.foundations)
     const publishedAt = new Date().toISOString()
-    const next = { ...workspace, elevationHistory: history.map(item => item === version ? { ...item, publishedAt, values } : item),
-      project: { ...project, foundations: { ...project.foundations, elevation: values } } }
+    const next = { ...workspace, elevationHistory: history.map(item => item === version ? { ...item, publishedAt, values } : item) }
     if (!onSave(next, 'Elevation version published')) { setMessage('The version could not be published.'); return }
     setMessage('')
     setPending(undefined)
   }
+  function publicationProblem(entries: readonly ElevationEntry[]) {
+    for (const entry of entries) {
+      const missing = missingElevationColour(entry, colours) ??
+        (entry.darkSurface && !Object.hasOwn(surfaceOptions(colours), entry.darkSurface) ? entry.darkSurface : undefined)
+      if (missing) return 'Publish the colour token ' + elevationSurfaceLabel(missing) + ' before publishing Elevation.'
+    }
+    return entryProblem(entries, colours)
+  }
   const preview = <ElevationPreview entry={selected} entries={entries} colours={colours}
     usage={selected ? users[selected.id]?.length ?? 0 : 0} {...(tab === 'preview' ? { mode } : {})} />
   const removalUsers = pending?.action === 'remove' ? users[pending.entry.id] ?? [] : []
-  const publishBlocker = pending?.action === 'publish' ? entryProblem(pending.version.entries, colours) ??
+  const publishBlocker = pending?.action === 'publish' ? publicationProblem(pending.version.entries) ??
     (missingUsers(pending.version.entries).length ? 'Move these references before publishing: ' + missingUsers(pending.version.entries).join(', ') + '.' : undefined) : undefined
 
   return <>
@@ -306,10 +314,10 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
       editable={{
         discard: { onClick: discard, disabled: !dirty, disabledReason: 'No unsaved changes to discard.' },
         download: tab === 'docs' ? { label: 'Download Markdown', onClick: () => docsDownload.current?.download() }
-          : { label: 'Download React', disabled: !exportEntries, disabledReason: 'Save a version before downloading.',
-          onClick: () => { if (exportEntries) downloadReact(elevationReactDownload(exportEntries, project.foundations, semanticColourBindings)) } },
-        save: { label: 'Save version', onClick: () => save(), disabled: (!dirty && !fresh) || Boolean(blocker),
-          disabledReason: blocker ?? 'No unsaved changes to save.' },
+          : { label: 'Download React', disabled: !live, disabledReason: 'Publish Elevation before downloading.',
+          onClick: () => { if (live) downloadReact(elevationReactDownload(live.entries, release.project.foundations, release.bindings)) } },
+        save: { onClick: () => save(), disabled: (!dirty && !canSaveCurrent) || Boolean(blocker),
+          disabledReason: blocker ?? 'No changes to save.' },
       }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + tab} tabIndex={0}>
       {(message || (dirty && blocker)) && <p className="elevation-blocker" role="status">{message || blocker}</p>}

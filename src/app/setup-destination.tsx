@@ -1,9 +1,10 @@
 import { useRef, useState, type FormEvent, type Ref } from 'react'
 import { saveFirstSystemVersion, type WorkspaceDraft } from '../domain/first-time-setup.ts'
 import { emptyWorkspaceProject } from '../domain/workspace-import.ts'
+import { publishedFoundationState } from '../domain/foundation-publication.ts'
 import { workspaceReactDownload } from '../domain/react-export.ts'
 import type { SetupItem } from './first-time-setup-panel.tsx'
-import { TextInput } from './form-fields.tsx'
+import { NumberInput, TextInput } from './form-fields.tsx'
 import type { SaveWorkspace } from './preview-session.ts'
 import { PageHeader } from './page-header.tsx'
 import { downloadReact } from './download-file.ts'
@@ -19,6 +20,11 @@ export function SetupDestination({ item, workspace, onSave, titleRef }: {
   const version = workspace?.firstSystemVersion
   const complete = item.id === 'firstVersion' && Boolean(version)
   const foundations = workspace?.project.foundations ?? emptyWorkspaceProject.foundations
+  const release = workspace && publishedFoundationState(workspace)
+  const published = release?.project.foundations
+  const downloadReady = Boolean(published && (item.id === 'dimensions' ? release?.dimensions : item.id === 'typography'
+    ? release?.typography : item.id === 'colours' ? release?.colour : item.id === 'icons'
+      ? Object.keys(published.icons ?? {}).length : Object.values(published).some(group => Object.keys(group).length)))
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (saving || complete) return
@@ -61,9 +67,9 @@ export function SetupDestination({ item, workspace, onSave, titleRef }: {
     {...(!complete ? { editable: {
       discard: { onClick: () => { form.current?.reset(); setError(''); setDirty(false) }, disabled: !dirty || saving,
         disabledReason: saving ? 'The setup step is being saved.' : 'No unsaved changes to discard.' },
-      download: { label: 'Download React', onClick: () =>
-        downloadReact(workspaceReactDownload(item.id, foundations, workspace?.semanticColourBindings, workspace?.typographySettings)),
-        disabled: !workspace, disabledReason: 'Save the workspace before downloading.' },
+      download: { label: 'Download React', onClick: () => {
+        if (release) downloadReact(workspaceReactDownload(item.id, release.project.foundations, release.bindings, release.typography?.settings))
+      }, disabled: !downloadReady, disabledReason: 'Publish the foundation before downloading.' },
       save: { onClick: () => form.current?.requestSubmit(), disabled: saving, disabledReason: 'The setup step is being saved.' },
     } } : {})} />
   <form ref={form} className="onboarding-panel" onChange={() => setDirty(true)} onSubmit={submit}>
@@ -74,7 +80,8 @@ export function SetupDestination({ item, workspace, onSave, titleRef }: {
     {item.id === 'colours' && <TextInput name="colour" label="Colour" type="color" required error={undefined} />}
     {item.id === 'typography' && <TextInput name="family" label="Font family" required pattern={'.*\\S.*'} error={undefined} />}
     {item.id === 'dimensions' && ['Spacing', 'Size', 'Radius'].map(label =>
-      <TextInput key={label} name={label.toLowerCase()} label={label + ' (px)'} type="number" min="0" step="any" required error={undefined} />)}
+      <NumberInput key={label} name={label.toLowerCase()} label={label} unit="px" min={0} required error={undefined}
+        onValueChange={() => setDirty(true)} />)}
     {item.id === 'icons' && <TextInput name="icon" label="SVG icon" type="file" accept=".svg,image/svg+xml" required error={undefined} />}
     {item.id === 'firstVersion' && <p>{version ? 'First version saved on ' + new Date(version.savedAt).toLocaleDateString()
       : 'Save a snapshot of the system as it stands today.'}</p>}

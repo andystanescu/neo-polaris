@@ -20,7 +20,7 @@ export function ElevationDocs({ route, section, entries, colours, docs, history,
   const levels = ordered.filter(entry => entry.level !== undefined)
   const content: DocSectionsContent = {
     anatomy: { title: 'Scale', generated: [{
-      id: 'scale', label: 'Elevation levels', source: 'Level settings',
+      id: 'scale', label: 'Elevation levels', source: 'Level settings', reference: true,
       ...docDataTable(['Token', 'Level', 'Role', 'Visible layers', 'Dark surface', 'Dark shadow multiplier'],
         levels.map(entry => [elevationPath(entry.id), entry.level!, entry.name,
           entry.original && !entry.layers.length && entry.original !== 'none' ? 'See imported values' : entry.layers.filter(layer => !layer.hidden).length,
@@ -28,18 +28,18 @@ export function ElevationDocs({ route, section, entries, colours, docs, history,
           entry.darkOpacity + '×']), 'No ordered levels have been defined.'),
     }] },
     variants: { title: 'Tokens and modes', generated: [
-      { id: 'layers', label: 'Shadow layer values', source: 'Visible shadow layers',
+      { id: 'layers', label: 'Shadow layer values', source: 'Visible shadow layers', reference: true,
         ...docDataTable(['Token', 'Layer', 'Type', 'X', 'Y', 'Blur', 'Spread', 'Colour', 'Opacity'],
           ordered.flatMap(entry => entry.layers.filter(layer => !layer.hidden).map((layer, index) => [
             elevationPath(entry.id), index + 1, layer.inset ? 'Inner' : 'Outer', layer.x + ' px', layer.y + ' px',
             layer.blur + ' px', layer.spread + ' px', colours[layer.colour] ? elevationSurfaceLabel(layer.colour) + ' · ' + colours[layer.colour] : layer.colour, layer.opacity + '%',
           ])), 'No visible shadow layers have been defined.') },
-      { id: 'effects', label: 'Decorative effects', source: 'Effect settings',
+      { id: 'effects', label: 'Decorative effects', source: 'Effect settings', reference: true,
         ...docDataTable(['Token', 'Name', 'Dark surface override', 'Dark shadow multiplier'], ordered.filter(entry => entry.level === undefined)
           .map(entry => [elevationPath(entry.id), entry.name, entry.darkSurface ? darkSurfaceColor(entry, colours) : 'Use the surface’s own colour',
             entry.darkOpacity + '×']), 'No decorative effects have been defined.') },
       ...(ordered.some(entry => entry.original && !entry.layers.length && entry.original !== 'none') ? [{
-        id: 'imported', label: 'Imported shadow values', source: 'Imported tokens',
+        id: 'imported', label: 'Imported shadow values', source: 'Imported tokens', reference: true,
         ...docDataTable(['Token', 'Original notation'], ordered.flatMap(entry => entry.original && !entry.layers.length && entry.original !== 'none'
           ? [[elevationPath(entry.id), entry.original]] : []), ''),
       }] : []),

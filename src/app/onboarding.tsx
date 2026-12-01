@@ -26,6 +26,7 @@ import { FoundationEditor } from './foundation-editor.tsx'
 import { TypographyPage } from './typography-page.tsx'
 import { DimensionsPage } from './dimensions-page.tsx'
 import { ElevationPage } from './elevation-page.tsx'
+import { publishedFoundationState } from '../domain/foundation-publication.ts'
 import { dimensionLabels } from '../domain/dimensions.ts'
 import { PublishedTypographyDocs, typographyLibraryDoc } from './typography-docs.tsx'
 import { ColoursPage } from './colours-page.tsx'
@@ -35,7 +36,7 @@ import { WorkspaceCompleteness, WorkspaceProposals } from './workspace-review.ts
 import type { NavigatorProfile } from './user-menu.tsx'
 import { ImportAreaRow } from './import-rows.tsx'
 import { ImportProgress } from './import-progress.tsx'
-import { getDefaultJobs, getImportJobs, getReviewAreas } from './onboarding-import.ts'
+import { getDefaultJobs, getImportJobs, getReviewAreas, mapStarterColours } from './onboarding-import.ts'
 import type { ImportJob } from './onboarding-import.ts'
 import { phaseOneProject } from '../fixtures/phase-one.ts'
 import { emptyWorkspaceProject, mergeImportedColourBindings, rebaseColourDraftAfterImport, reconcileJsonTokenFiles, reviewImportedColourMappings } from '../domain/workspace-import.ts'
@@ -286,7 +287,7 @@ export function Onboarding({ navigator, onComplete, onSignOut, jsonImportWorkspa
           {!project && <Action primary={false} direction="back" onClick={() => setStep(start === 'json' ? 3 : 2)}>Cancel import</Action>}
           <Action disabled={!project} onClick={() => {
             if (!project) return
-            const next = { ...jsonImportWorkspace, name, madeBy, project,
+            const importedWorkspace = { ...jsonImportWorkspace, name, madeBy, project,
               ...(imported && start === 'json' ? {
                 semanticColourBindings: mergeImportedColourBindings(imported, included, jsonImportWorkspace?.semanticColourBindings,
                   jsonImportWorkspace?.project.foundations.colours, project.foundations.colours),
@@ -294,6 +295,10 @@ export function Onboarding({ navigator, onComplete, onSignOut, jsonImportWorkspa
                   jsonImportWorkspace.project.foundations.colours, jsonImportWorkspace.colourLocks,
                 ) } : {}),
               } : {}) }
+            const starterColourIds = reviewAreas.find(area => area.id === 'colours' && area.source === 'Polaris defaults')?.items
+              .filter(item => included.has(item.id)).map(item => item.id)
+            const next = start === 'defaults' ? mapStarterColours(importedWorkspace) : starterColourIds?.length
+              ? mapStarterColours(importedWorkspace, new Set(starterColourIds)) : importedWorkspace
             const draft = jsonImportWorkspace && rebaseColourDraftAfterImport(jsonImportWorkspace, next, readColourDraft(jsonImportWorkspace))
             onComplete(next, start === 'json' ? 'JSON tokens imported' : 'Workspace created', draft)
           }}>Go to Home</Action>
@@ -344,7 +349,7 @@ const areaDescriptions = {
   layouts: 'Browse the reusable layouts in this workspace.',
   components: 'Browse the reusable components in this workspace.',
   library: 'Browse the components, patterns, and layouts that make up this workspace.',
-  proposals: 'Review saved open decisions and suggest changes in Colours Docs.',
+  proposals: 'Review published open decisions and suggest changes in Colours Docs.',
   completeness: 'Review which components have accessibility guidance in their latest saved version.',
 }
 
@@ -363,9 +368,15 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const typographyLibrary = area.id === 'library' && item === 'typography-doc'
   const libraryDocument = typographyLibrary || area.id === 'library' && item === 'colours-doc'
   const isHome = area.id === 'home' && !setupItem
-  const docIssues = useMemo(() => isHome && workspace ? colourDocIssues(workspace) : [], [isHome, workspace])
-  const scan = useWorkspaceScan(isHome ? workspace?.project : undefined, isHome ? workspace?.semanticColourBindings : undefined,
-    isHome ? workspace?.colourDocumentation : undefined, docIssues, isHome ? workspace?.excludedContrastPairs : undefined)
+  const release = useMemo(() => workspace ? publishedFoundationState(workspace) : undefined, [workspace])
+  const publishedColourSettings = release?.colour?.settings
+  const docIssues = useMemo(() => isHome && workspace && release?.colour ? colourDocIssues({
+    ...workspace, project: release.project, semanticColourBindings: release.bindings,
+    semanticGroupNames: publishedColourSettings?.groups ?? {},
+    excludedContrastPairs: publishedColourSettings?.excludedPairs ?? [], colourDocumentation: publishedColourSettings?.documentation ?? {},
+  }) : [], [isHome, workspace, release, publishedColourSettings])
+  const scan = useWorkspaceScan(isHome ? release?.project : undefined, isHome ? release?.bindings : undefined,
+    isHome ? publishedColourSettings?.documentation : undefined, docIssues, isHome ? publishedColourSettings?.excludedPairs : undefined)
   const [healthArea, setHealthArea] = useState<string>()
   const findings = scan.result?.findings.filter(finding => !healthArea || finding.area === healthArea)
   const backgroundContrast = scan.result?.backgroundContrast
@@ -376,7 +387,8 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
     findings={findings} area={scan.result?.areas.find(entry => entry.id === healthArea)?.label} onClearArea={() => setHealthArea(undefined)}
     scanning={scan.state === 'loading'} failed={scan.state === 'error'}
     contrastSummary={showContrast && <BackgroundContrastSummary summary={backgroundContrast} />} />
-  const project = workspace?.project ?? emptyWorkspaceProject
+  const authoring = workspace?.project ?? emptyWorkspaceProject
+  const project = area.id === 'foundations' ? authoring : release?.project ?? emptyWorkspaceProject
   const content = useRef<HTMLElement>(null)
   useEffect(() => {
     if (!document.activeElement?.closest('.matrix-inspector')) title.current?.focus()
@@ -452,8 +464,8 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       },
     } : {}),
   } : undefined
-  const workbench = activeView === 'configure' && workspace && selectedEntity && version && entityHeader
-    ? <ComponentWorkbench key={selectedEntity.id} workspace={workspace} entity={selectedEntity} initial={version}
+  const workbench = activeView === 'configure' && workspace && release && selectedEntity && version && entityHeader
+    ? <ComponentWorkbench key={selectedEntity.id} workspace={workspace} release={release} entity={selectedEntity} initial={version}
         onSave={onSaveWorkspace} header={entityHeader} panelId={panelId} searchTarget={item} /> : null
   return <div className="onboarding workspace-shell">
     <header className="onboarding-header">
@@ -483,8 +495,9 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
           description={typographyLibrary ? 'Read the Typography documentation for the current published version.'
             : 'Read the Colours documentation for the current published version.'}
           ancestors={[{ label: 'Library', href: '#library' }]} />
-        : category ? workspace && category !== 'colours'
-          ? <FoundationEditor key={category} workspace={workspace} category={category} onSave={onSaveWorkspace} titleRef={title} />
+        : category ? workspace && (category === 'icons' || category === 'breakpoints')
+          ? <FoundationEditor key={category} workspace={workspace} category={category} view={view} section={section}
+            onSave={onSaveWorkspace} titleRef={title} persistDraft={!replayOnboarding} />
           : <><PageHeader title={categoryNames[category]} id="workspace-home" titleRef={title}
               ancestors={[{ label: 'Foundations', href: '#foundations' }]} />
             <FoundationDetails foundations={project.foundations} category={category} /></>
@@ -518,9 +531,11 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         {workspace.figmaImports.map((report, index) => <FigmaImportReport key={index} report={report} />)}
       </section> : null}
       {isHome && workspace && <HomeJumpIn />}
-      {workspace && area.id === 'proposals' && <WorkspaceProposals workspace={workspace} />}
+      {workspace && area.id === 'proposals' && <WorkspaceProposals docs={publishedColourSettings?.documentation} />}
       {workspace && area.id === 'completeness' && <WorkspaceCompleteness project={project} />}
-      {!setupItem && !category && !dimensionsPage && area.id === 'foundations' && <FoundationCards foundations={project.foundations} bindings={workspace?.semanticColourBindings}
+      {!setupItem && !category && !dimensionsPage && area.id === 'foundations' && <FoundationCards foundations={{
+        ...project.foundations, elevation: { ...release?.project.foundations.elevation, ...project.foundations.elevation },
+      }} bindings={workspace?.semanticColourBindings}
         dimensions={workspace?.dimensionsSettings}
         colourDraft={workspace && !replayOnboarding ? readColourDraft(workspace) : undefined} />}
       {selectedEntity && !workbench && (version ? <section className="onboarding-panel workspace-search-target" id={panelId} role="tabpanel"

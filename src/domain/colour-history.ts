@@ -135,7 +135,8 @@ export function compareColourHistory(before: ColourHistory | undefined, after: C
     const text = (revision: ColourHistory | undefined) => {
       if (!revision) return
       const docs = revision.settings?.documentation ?? {}
-      const written = docWrittenBlocks(section.id, docs, starter).map(block => `${block.label}\n${block.body}`).join('\n\n')
+      const written = [...docWrittenBlocks(section.id, docs, starter), ...(docs.generatedEdits?.[section.id] ?? [])]
+        .map(block => `${block.label}\n${block.body}`).join('\n\n')
       const detail = [requirementChanged && docRequirements[docSectionRequirement(section.id, docs)],
         docs.reviewed?.[section.id] && 'Review recorded'].filter(Boolean).join(' · ')
       return written || detail ? { label: written || 'No written blocks', detail: detail || undefined } : undefined

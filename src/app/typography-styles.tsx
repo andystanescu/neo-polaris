@@ -167,24 +167,21 @@ export function TypographyStyleEditor({ design, id, onChange }: {
       label={metric.label} min={'min' in metric ? metric.min : undefined} step="any" error={undefined}
       unit={metric.key === 'lineHeight' && !style.lineHeightUnit && style.lineHeight !== undefined ? '×'
         : metric.key === 'letterSpacing' && meta.trackingUnit ? '%' : metric.unit}
-      value={style[metric.key] ?? ''} onChange={event => {
-        const { value, valueAsNumber } = event.currentTarget
+      value={style[metric.key] ?? ''} onValueChange={value => {
         const next = { ...style }
-        if (value && Number.isFinite(valueAsNumber) && (!('min' in metric) || valueAsNumber >= metric.min)) {
-          next[metric.key] = valueAsNumber
+        if (value !== undefined) {
+          next[metric.key] = value
           if (metric.key === 'lineHeight' && style.lineHeight === undefined) next.lineHeightUnit = 'px'
-        } else if (!value) {
+        } else {
           delete next[metric.key]
           if (metric.key === 'lineHeight') delete next.lineHeightUnit
         }
         updateStyle(next, meta)
       }} />)}
       <NumberInput label="Paragraph gap" unit="px" min={0} step="any" error={undefined} value={meta.paragraphGap ?? ''}
-        onChange={event => {
+        onValueChange={gap => {
           const { paragraphGap: _gap, ...metadata } = meta
-          const gap = event.currentTarget.valueAsNumber
-          if (!event.currentTarget.value) updateStyle(style, metadata)
-          else if (Number.isFinite(gap) && gap >= 0) updateStyle(style, { ...metadata, paragraphGap: gap })
+          updateStyle(style, gap === undefined ? metadata : { ...metadata, paragraphGap: gap })
         }} />
     </div>
     <div className="type-editor-preview"><small>Preview</small>

@@ -204,6 +204,20 @@ test('exports generated Markdown with headings and table cells escaped', () => {
   assert.equal(markdown, '# Colours\n\n## Scale\n\n### Primitive palettes\n\n| Palette | Base |\n| --- | --- |\n| Brand \\| UI \\[\\*\\] | \\#121212 |\n')
 })
 
+test('treats edited generated blocks as reviewable content and restores them by section', () => {
+  const block = { id: 'modes', label: 'Colour reference', body: 'Custom token notes.' }
+  const docs = { generatedEdits: { variants: [block] } }
+  assert.equal(docSectionReview('variants', {}, {}, true).status, 'auto')
+  const review = docSectionReview('variants', docs, {}, false)
+  assert.equal(review.status, 'review')
+  assert.equal(docSectionReview('variants', { ...docs, reviewed: { variants: review.signature } }, {}, false).status, 'ready')
+  const draft = { ...settings, colours: originalColours, documentation: docs }
+  const comparison = compareColourHistory(first, { ...first, settings: draft }, workspace.project, {})
+  assert.equal(comparison.find(item => item.doc === 'variants').after.label, 'Colour reference\nCustom token notes.')
+  assert.deepEqual(changedDocSections(docs, restoreDocSection('variants', docs, {})).map(section => section.id), ['variants'])
+  assert.deepEqual(restoreDocSection('variants', {}, docs).generatedEdits.variants, [block])
+})
+
 test('updates the incomplete colour version until it is complete', () => {
   const incomplete = { ...first, savedAt: '2026-01-02T00:00:00Z', incomplete: true }
   const created = recordColourRevision([first], incomplete)

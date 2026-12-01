@@ -5,6 +5,7 @@ import { dimensionDownload, dimensionKinds, dimensionLabels, dimensionOrderIssue
   openDimensions, recoverDimensionsDraft, resolveDimensions, type DimensionKind, type DimensionSettings, type DimensionVersion } from '../domain/dimensions.ts'
 import { colourVersionLabel, type HistoryChange } from '../domain/colour-history.ts'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
+import { publishedVersions } from '../domain/foundation-publication.ts'
 import { DocsTemplate, type DocsDownload, type DocSectionsContent } from './docs-template.tsx'
 import { docDataTable, docGuidance } from './doc-generated-content.tsx'
 import { DimensionMappings, DimensionScale, dimensionStepError } from './dimensions-editor.tsx'
@@ -44,12 +45,13 @@ function DimensionsDocs({ settings, section, downloadRef, history, onChange }: {
 }) {
   const content: DocSectionsContent = {
     anatomy: { title: 'Scale', generated: [
-      { id: 'steps', label: 'Shared scale reference', source: 'Scale values',
+      { id: 'steps', label: 'Shared scale reference', source: 'Scale values', reference: true,
         ...docDataTable(['Step', 'Pixels', 'Rule'], settings.steps.map(step => [step.name, dimensionValue(step, settings.base),
           step.lockedValue === undefined ? 'Base × ' + step.factor : 'Fixed value']), 'No steps are defined.') },
     ] },
-    variants: { title: 'Token mappings', generated: dimensionKinds.map(kind => ({
-      id: kind, label: dimensionLabels[kind] + ' tokens', source: 'Resolved dimensions',
+    variants: { title: 'Token mappings', generatedEmpty: !dimensionKinds.some(kind => Object.keys(settings.mappings[kind]).length),
+      generated: dimensionKinds.map(kind => ({
+      id: kind, label: dimensionLabels[kind] + ' tokens', source: 'Resolved dimensions', reference: true,
       ...docDataTable(['Token', 'Scale step', 'Pixels'], Object.entries(settings.mappings[kind]).flatMap(([token, id]) => {
         const step = settings.steps.find(entry => entry.id === id)
         return step ? [[foundationTokenPrefixes[kind] + '/' + foundationTokenLabel(kind, token), step.name,
@@ -111,7 +113,8 @@ function dimensionChanges(before: DimensionSettings | undefined, after: Dimensio
     const describe = (settings: DimensionSettings | undefined) => settings && [
       docRequirements[docSectionRequirement(id, settings.documentation)],
       settings.documentation?.reviewed?.[id] && 'Review recorded',
-      settings.documentation?.written?.[id]?.map(block => block.label + '\n' + block.body).join('\n\n'),
+      [...(settings.documentation?.written?.[id] ?? []), ...(settings.documentation?.generatedEdits?.[id] ?? [])]
+        .map(block => block.label + '\n' + block.body).join('\n\n'),
     ].filter(Boolean).join('\n')
     add('Documentation', id, title, describe(before), describe(after), route + '/docs/' + id)
   }
@@ -134,16 +137,22 @@ export function DimensionsPage({ workspace, view, section, titleRef, onSave, per
   const [draftStored, setDraftStored] = useState(true)
   const [justSaved, setJustSaved] = useState(false)
   const [restore, setRestore] = useState<DimensionSettings>()
+  const [publishTarget, setPublishTarget] = useState<{ version: DimensionVersion; label: string }>()
   const docsDownload = useRef<DocsDownload>(null)
   const undo = useRef<number | null>(null)
   const toast = useToast()
   const settings = draft ?? saved
   const history = workspace.dimensionsHistory ?? emptyHistory
+  const published = publishedVersions(history)
+  const activeRelease = published[0]
+  const hasTokens = dimensionKinds.some(kind => Object.keys(saved.mappings[kind]).length > 0)
+  const canSaveCurrent = hasTokens && JSON.stringify(saved) !== JSON.stringify(history[0]?.settings)
   const tab = tabs.find(tab => tab.id === view)?.id ?? 'scale'
   const kind = kinds[tab as keyof typeof kinds]
   const blocker = dimensionOrderIssue(settings) ? 'Scale steps must increase in order.' : settings.steps.find(step => dimensionStepError(settings, step)) && 'Use a unique name for every scale step.'
   const versions: HistoryVersion[] = history.map((version, index) => ({ id: version.savedAt,
-    label: colourVersionLabel(index, history.length), status: 'Saved', date: formatHistoryDate(version.savedAt) }))
+    label: colourVersionLabel(index, history.length), status: version.publishedAt ? 'Published' : 'Saved',
+    current: version === activeRelease, date: formatHistoryDate(version.publishedAt ?? version.savedAt) }))
   if (draft) {
     if (!history.length) versions.push({ id: 'baseline', label: 'Current workspace values', status: 'Saved' })
     versions.unshift({ id: 'workspace', label: 'Working draft', status: 'Unsaved' })
@@ -167,10 +176,10 @@ export function DimensionsPage({ workspace, view, section, titleRef, onSave, per
       action: { label: 'Undo', onClick: () => setWorking(previous) } })
   }
   function save() {
-    if (!draft || blocker) return
-    const version = { savedAt: new Date().toISOString(), settings: draft }
-    if (!onSave({ ...workspace, dimensionsSettings: draft, dimensionsHistory: [version, ...history],
-      project: { ...project, foundations: { ...project.foundations, ...resolveDimensions(draft) } } }, 'Dimensions version saved')) return
+    if ((!draft && !canSaveCurrent) || blocker) return
+    const version = { savedAt: new Date().toISOString(), settings }
+    if (!onSave({ ...workspace, dimensionsSettings: settings, dimensionsHistory: [version, ...history],
+      project: { ...project, foundations: { ...project.foundations, ...resolveDimensions(settings) } } }, 'Dimensions version saved')) return
     setWorking(undefined)
     setJustSaved(true)
   }
@@ -183,15 +192,20 @@ export function DimensionsPage({ workspace, view, section, titleRef, onSave, per
       editable={{
         discard: { onClick: discard, disabled: !draft, disabledReason: 'No unsaved changes to discard.' },
         download: tab === 'docs' ? { label: 'Download Markdown', onClick: () => docsDownload.current?.download() }
-          : { label: 'Download React', onClick: () => downloadFile('polaris-dimensions.ts', dimensionDownload(saved), 'text/plain') },
-        save: { onClick: save, disabled: !draft || !!blocker, disabledReason: blocker || 'No unsaved changes to save.' },
+          : { label: 'Download React', disabled: !activeRelease, disabledReason: 'Publish Dimensions before downloading.',
+            onClick: () => { if (activeRelease) downloadFile('polaris-dimensions.ts', dimensionDownload(activeRelease.settings), 'text/plain') } },
+        save: { onClick: save, disabled: (!draft && !canSaveCurrent) || !!blocker, disabledReason: blocker || 'No changes to save.' },
       }} tabs={{ items: tabs, active: tab, panelId, label: 'Dimensions views' }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + tab} tabIndex={0}>
       {draft && blocker && <p role="status" className="dimension-blocker">{blocker}</p>}
       {tab === 'scale' && <DimensionScale key={section} target={section} settings={settings} project={project} onChange={setWorking} />}
       {kind && <DimensionMappings key={tab + (section ?? '')} kind={kind} target={section} settings={settings} project={project} onChange={setWorking} />}
       {tab === 'docs' && <DimensionsDocs settings={settings} section={section} downloadRef={docsDownload} history={history} onChange={setWorking} />}
-      {tab === 'history' && <VersionHistory versions={versions} groups={historyGroups} preferDraft getChanges={(from, to) => {
+      {tab === 'history' && <VersionHistory versions={versions} groups={historyGroups} preferDraft
+        publishedIds={published.map(version => version.savedAt)} onPublish={(id, label) => {
+          const version = history.find(entry => entry.savedAt === id)
+          if (version && !version.publishedAt) setPublishTarget({ version, label })
+        }} getChanges={(from, to) => {
         const current = snapshot(to)
         return current ? dimensionChanges(snapshot(from), current) : []
       }} onRestoreVersion={id => {
@@ -201,6 +215,17 @@ export function DimensionsPage({ workspace, view, section, titleRef, onSave, per
         else setWorking(version)
       }} />}
     </div>
+    {publishTarget && <TypographyDialog title={`Publish ${publishTarget.label}?`}
+      description="This version’s spacing, size, and radius tokens become available to the rest of Polaris." onClose={() => setPublishTarget(undefined)}>
+      <footer className="type-dialog-actions">
+        <button className="onboarding-button" type="button" onClick={() => setPublishTarget(undefined)}>Cancel</button>
+        <button className="onboarding-button" type="button" data-primary="true" onClick={() => {
+          const publishedAt = new Date().toISOString()
+          if (onSave({ ...workspace, dimensionsHistory: history.map(version =>
+            version === publishTarget.version ? { ...version, publishedAt } : version) }, 'Dimensions version published')) setPublishTarget(undefined)
+        }}>Publish</button>
+      </footer>
+    </TypographyDialog>}
     {restore && <TypographyDialog title="Restore this Dimensions version?" description="The saved version will replace the current working draft."
       onClose={() => setRestore(undefined)}>
       <footer className="type-dialog-actions">

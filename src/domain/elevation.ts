@@ -109,8 +109,7 @@ export function openElevation(foundations: Foundations, history: readonly Elevat
   const version = history[0]
   const starting = !imported.length ? starterElevation : imported.some(entry => entry.level !== undefined)
     ? imported : [...starterElevation.filter(entry => entry.level !== undefined), ...imported]
-  const saved = version && version !== published
-    ? mergeElevation(version.baseline, version.entries, imported) : version ? imported : starting
+  const saved = version ? mergeElevation(version.baseline, version.entries, imported) : starting
   return { saved, live: imported, ...(draft ? { draft: mergeElevation(draft.baseline, draft.entries, saved) } : {}) }
 }
 
@@ -210,10 +209,16 @@ export type DarkElevationStyles = Readonly<Record<string, { boxShadow: string; b
 
 export function elevationDarkStyles(foundations: Foundations, bindings: SemanticBindings, version?: ElevationVersion): DarkElevationStyles {
   const colours = elevationColours(foundations, bindings)
-  return Object.fromEntries((version?.entries ?? []).flatMap(entry =>
-    version?.values?.[entry.id] === foundations.elevation?.[entry.id] && Object.hasOwn(foundations.elevation ?? {}, entry.id)
-      ? [[entry.id, { boxShadow: shadowCss(entry, colours, 'dark'),
-        ...(entry.darkSurface ? { backgroundColor: darkSurfaceColor(entry, colours) } : {}) }]] : []))
+  return Object.fromEntries((version?.entries ?? []).flatMap(entry => {
+    const released = version?.values?.[entry.id]
+    return released !== undefined && released === foundations.elevation?.[entry.id]
+      ? [[entry.id, { boxShadow: missingElevationColour(entry, colours) ? released : shadowCss(entry, colours, 'dark'),
+        ...(entry.darkSurface ? { backgroundColor: darkSurfaceColor(entry, colours) } : {}) }]] : []
+  }))
+}
+
+export function missingElevationColour(entry: ElevationEntry, colours: Readonly<Record<string, string | undefined>>) {
+  return entry.layers.find(layer => !layer.hidden && layer.colour.startsWith('colour.') && !colours[layer.colour])?.colour
 }
 
 export function elevationSurfaceLabel(id: string) {
