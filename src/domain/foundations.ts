@@ -46,8 +46,9 @@ export type PropertyValue =
   | { readonly kind: 'radii'; readonly token: RadiusToken }
   | { readonly kind: 'sizes'; readonly token: SizeToken }
   | { readonly kind: 'elevation'; readonly token: string }
+  | { readonly kind: 'typography'; readonly token: string }
 
-export function listFoundationOptions(foundations: Foundations, kind: FoundationKind | 'sizes' | 'elevation') {
+export function listFoundationOptions(foundations: Foundations, kind: FoundationKind | 'sizes' | 'elevation' | 'typography') {
   return Object.entries(foundations[kind] ?? {}).map(([token, value]) => ({ token, value }))
 }
 
@@ -83,5 +84,7 @@ export function resolveProperty(foundations: Foundations, property: PropertyValu
       return resolveToken(foundations.sizes ?? {}, property.token)
     case 'elevation':
       return resolveToken(foundations.elevation ?? {}, property.token)
+    case 'typography':
+      return describeTypography(resolveToken(foundations.typography ?? {}, property.token))
   }
 }

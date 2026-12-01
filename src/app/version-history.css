@@ -95,10 +95,7 @@
   gap: 8px;
   align-items: center;
 }
-.history-pickers .field { min-width: 0; }
-.history-pickers select { width: 100%; }
-.history-pickers :is(label, select), .history-from-field { font-size: 12px; }
-.history-from-field { display: grid; gap: 4px; }
+.history-from-field { display: grid; gap: 4px; font-size: 12px; }
 .history-pickers > .history-arrow { align-self: end; margin-block-end: 14px; }
 .history-from {
   display: flex;

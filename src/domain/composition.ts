@@ -3,6 +3,8 @@ import type { Foundations } from './foundations.ts'
 import { resolveVersion } from './project.ts'
 import type { Arrangement, ComponentVersion, LayoutVersion, PatternVersion, Project, Reference, Region, Version } from './project.ts'
 import type { DarkElevationStyles } from './elevation.ts'
+import { buttonBindingEnabled, buttonFields, buttonPartEnabled, buttonPresentation, isButtonContract, type ButtonFocus } from './button-contract.ts'
+import { firstComponentCell, openComponent, selectedComponentVersion } from './component-editor.ts'
 
 type ResolvedArrangement = Omit<Arrangement, 'gap'> & { readonly gapPx: number }
 
@@ -12,6 +14,7 @@ type ResolvedElement = {
   readonly element: ComponentVersion['structure']['element']
   readonly content?: string
   readonly styles: ResolvedProperties
+  readonly focus?: ButtonFocus
   readonly icon?: { src: string; position: 'Leading' | 'Trailing' | 'Both'; size: number; colour?: string; label?: string }
 }
 
@@ -66,29 +69,34 @@ export function listRegionOptions(project: Project, owner: Reference<'pattern' |
 
 function resolveElement(version: ComponentVersion, properties: ResolvedProperties, project: Project, darkElevation?: DarkElevationStyles): ResolvedElement {
   const { element, content, styles } = version.structure
-  const resolvedStyles = Object.fromEntries(Object.entries(styles).map(([style, property]) => {
+  const button = isButtonContract(version)
+  const resolvedStyles = Object.fromEntries(Object.entries(styles).filter(([, property]) =>
+    !button || buttonBindingEnabled(version, property)).map(([style, property]) => {
     const value = Object.hasOwn(properties, property) ? properties[property] : undefined
     if (value === undefined) throw new Error(`Unknown style property "${version.entityId}/${property}"`)
     return [style, value]
   }))
-  const shadow = version.properties[styles.boxShadow ?? '']
+  const shadow = version.properties[button ? buttonFields(version).shadow : styles.boxShadow ?? '']
   if (shadow?.kind === 'elevation' && darkElevation && Object.hasOwn(darkElevation, shadow.token)) {
     const surface = darkElevation[shadow.token]?.backgroundColor
     if (surface) resolvedStyles.backgroundColor = surface
   }
-  if (content === undefined) return { element, styles: resolvedStyles }
-
-  const text = Object.hasOwn(properties, content) ? properties[content] : undefined
-  if (typeof text !== 'string' || version.properties[content]?.kind !== 'text') {
-    throw new Error(`Invalid content property "${version.entityId}/${content}"`)
+  if (!button && content === undefined) return { element, styles: resolvedStyles }
+  const contentKey = button && !buttonPartEnabled(version, 'label') ? undefined : content
+  const text = contentKey === undefined ? undefined : properties[contentKey]
+  if (contentKey !== undefined && (typeof text !== 'string' || version.properties[contentKey]?.kind !== 'text')) {
+    throw new Error(`Invalid content property "${version.entityId}/${contentKey}"`)
   }
+  const presentation = button ? buttonPresentation(version, properties, project.foundations, resolvedStyles) : undefined
   const iconToken = properties.icon
-  const icon = properties.showIcon === 'true' && typeof iconToken === 'string' && project.foundations.icons?.[iconToken]
+  const icon = (presentation?.showIcon ?? properties.showIcon === 'true') && typeof iconToken === 'string' && project.foundations.icons?.[iconToken]
   const details = typeof iconToken === 'string' ? project.iconDetails?.[iconToken] : undefined
   const originalSize = Number.parseFloat(String(properties.iconSize ?? '18')) || 18
-  return { element, content: text, styles: resolvedStyles,
+  const position = version.editor?.iconPosition ?? 'Leading'
+  return { element, ...(typeof text === 'string' ? { content: text } : {}), styles: presentation?.styles ?? resolvedStyles,
+    ...(presentation?.focus ? { focus: presentation.focus } : {}),
     ...(icon && version.editor?.parts.find(part => part.id === 'icon')?.status !== 'na' ? {
-      icon: { src: 'data:image/svg+xml,' + encodeURIComponent(icon), position: version.editor?.iconPosition ?? 'Leading',
+      icon: { src: 'data:image/svg+xml,' + encodeURIComponent(icon), position: button && position === 'Both' ? 'Leading' : position,
         size: details?.sizeOverrides?.[originalSize] ?? originalSize,
         ...(details && !details.decorative && details.label ? { label: details.label } : {}),
         ...(typeof properties.iconColour === 'string' ? { colour: properties.iconColour } : {}) },
@@ -97,13 +105,17 @@ function resolveElement(version: ComponentVersion, properties: ResolvedPropertie
 
 function resolveTree(project: Project, version: Version, darkElevation?: DarkElevationStyles): ResolvedComposition {
   const { foundations } = project
-  const properties = Object.fromEntries(Object.entries(version.properties).map(([name, value]) =>
+  const current = version.kind === 'component' && version.editor
+    ? selectedComponentVersion(version, firstComponentCell(openComponent(version))) : version
+  const properties = Object.fromEntries(Object.entries(current.properties).filter(([key]) =>
+    current.kind !== 'component' || !isButtonContract(current) || buttonBindingEnabled(current, key)).map(([name, value]) =>
     [name, value.kind === 'elevation' && darkElevation && Object.hasOwn(darkElevation, value.token)
       ? darkElevation[value.token]!.boxShadow : resolveProperty(foundations, value)],
   ))
 
   if (version.kind === 'component') {
-    return { kind: 'component', version, properties, element: resolveElement(version, properties, project, darkElevation) }
+    return { kind: 'component', version, properties, element: resolveElement(current.kind === 'component' ? current : version,
+      properties, project, darkElevation) }
   }
 
   const regions = version.regions.flatMap((region): ResolvedRegion[] => {

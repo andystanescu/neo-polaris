@@ -136,8 +136,9 @@ function IconInspector({ entry, details, rules, colours, onDetails, onRename, on
       <IconGlyph svg={entry.svg} size={20} tone={tone(role)} /></button>)}</div>
     <p className="icon-muted">Preview colour changes only this preview. The receiving component chooses the icon colour.</p>
     <h3>Accessibility</h3><Switch label="Decorative" checked={details.decorative} onChange={decorative => onDetails({ ...details, decorative })} />
-    <TextArea label="Name read by screen readers" rows={2} value={details.label} onChange={event => onDetails({ ...details, label: event.currentTarget.value })}
-      helper={details.decorative ? 'Decorative icons can leave this blank.' : 'Used when the icon appears without a visible label.'} />
+    {!details.decorative && <TextArea label="Name read by screen readers" rows={2} value={details.label}
+      onChange={event => onDetails({ ...details, label: event.currentTarget.value })}
+      helper="Used when the icon appears without a visible label." />}
     <h3>All checks</h3><IconChecks checks={entry.audit.checks} />
     <h3>Used by {entry.uses.length}</h3>
     <p className="icon-muted">{[...new Set(entry.uses.map(use => use.name))].join(', ') || 'No recorded placements.'}</p>

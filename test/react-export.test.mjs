@@ -38,7 +38,9 @@ test('downloads React compositions with proper elements, modes and responsive ar
     const { default: Composition } = await importReactDownload(file.source)
     const light = renderToStaticMarkup(createElement(Composition, { width: 480 }))
     const dark = renderToStaticMarkup(createElement(Composition, { width: 1000, mode: 'dark' }))
-    assert.match(light, /<button type="button" style="background-color:#f97316[^"]*">Get started<\/button>/)
+    assert.match(light, /<button type="button" data-polaris-focus="" style="background-color:#f97316[^"]*">Get started<\/button>/)
+    assert.match(light, /:focus-visible .*outline-offset: var\(--polaris-focus-offset\)/)
+    assert.match(light, /--polaris-focus-offset:0px/)
     assert.match(dark, /background-color:#223344/)
     if (kind !== 'component') {
       assert.match(light, /flex-direction:column/)

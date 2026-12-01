@@ -1,4 +1,4 @@
-import { componentCellLabel, componentCells, openComponent, selectedComponentVersion } from './component-editor.ts'
+import { componentCellLabel, componentCells, componentStateBehaviour, openComponent, selectedComponentVersion } from './component-editor.ts'
 import type { Kind, Project, Version } from './project.ts'
 
 export const iconCategories = ['Actions', 'Navigation', 'Status', 'Arrows', 'Versioning', 'Devices', 'People'] as const
@@ -66,9 +66,9 @@ export function iconPlacements(project: Project, details: IconSettings['details'
     if (!entity || !owner) continue
     for (const { version, path } of componentNodes(project, owner)) {
       const settings = openComponent(version)
-      if (settings.parts.find(part => part.id === 'icon')?.status === 'na') continue
       for (const cell of componentCells(settings)) {
         const current = selectedComponentVersion(version, cell)
+        if (openComponent(current).parts.find(part => part.id === 'icon')?.status === 'na') continue
         const show = current.properties.showIcon, icon = current.properties.icon, size = current.properties.iconSize
         if (show?.kind !== 'text' || show.value !== 'true' || !icon || icon.kind !== 'text' || !icon.value) continue
         const name = icon.value
@@ -80,7 +80,7 @@ export function iconPlacements(project: Project, details: IconSettings['details'
         const metadata = Object.hasOwn(details, name) ? details[name] : undefined
         const override = metadata?.sizeOverrides?.[naturalSize]
         entries.push({ id: path + '/' + variant, entity: entity.id, kind: entity.kind, name: entity.name, variant,
-          state: cell.state, size: override ?? naturalSize,
+          state: componentStateBehaviour(settings, cell.state), size: override ?? naturalSize,
           colour: colour?.kind === 'colours' ? colour.token : colour?.kind === 'text' && colour.value ? colour.value : 'Inherited',
           nameStatus: iconNameStatus(metadata, label?.kind === 'text' ? label.value : undefined),
           scaled: scaled?.kind === 'text' && scaled.value === 'scale' && !override })
@@ -100,9 +100,10 @@ export function iconConsumers(project: Project, name: string) {
   }
   const usesIcon = ({ version }: ReturnType<typeof componentNodes>[number]) => {
     const settings = openComponent(version)
-    if (settings.parts.find(part => part.id === 'icon')?.status === 'na') return false
     return componentCells(settings).some(cell => {
-      const { icon, showIcon } = selectedComponentVersion(version, cell).properties
+      const current = selectedComponentVersion(version, cell)
+      if (openComponent(current).parts.find(part => part.id === 'icon')?.status === 'na') return false
+      const { icon, showIcon } = current.properties
       return icon?.kind === 'text' && icon.value === name && showIcon?.kind === 'text' && showIcon.value === 'true'
     })
   }

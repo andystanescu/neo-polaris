@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import type { HistoryChange, HistoryDependency, HistoryValue } from '../domain/colour-history.ts'
 import { OptionChip } from './option-chip.tsx'
-import { VersionPicker } from './version-picker.tsx'
+import { VersionPicker, type VersionOption } from './version-picker.tsx'
 import workspaceNode from './assets/history-workspace-node.png'
 import versionNode from './assets/history-version-node.svg'
 import savedNode from './assets/history-saved-node.svg'
@@ -47,15 +47,19 @@ export function HistoryCompareBar({ versions, from, to, custom, releaseCompariso
   releaseComparison: boolean; onCompareReleases?: (() => void) | undefined
   onMode: (custom: boolean) => void; onFrom: (id: string) => void; onTo: (id: string) => void
 }) {
-  const options = versions.map(({ id, label, status, current }) => ({ id, label: `${label} · ${status}${current ? ' · Current' : ''}` }))
+  const latest = versions.find(entry => entry.status === 'Published' && entry.current) ?? versions.find(entry => entry.status === 'Published')
+  const options = versions.map(({ id, label, status, date }): VersionOption => ({ id, label,
+    status: status === 'Published' ? id === latest?.id ? 'Latest' : 'Older' : 'Draft',
+    meta: date ? `${status} · ${date}` : status === 'Unsaved' ? 'Working changes' : status,
+  }))
   return <div className="history-compare">
     <div className="history-pickers">
-      {custom ? <VersionPicker label="From version" versions={options.filter(entry => entry.id !== to.id)}
+      {custom ? <VersionPicker label="From version" size="small" versions={options.filter(entry => entry.id !== to.id)}
         selected={from?.id ?? ''} onChange={onFrom} /> : <div className="history-from-field"><span>From version</span><span className="history-from">
         {from ? <><strong>{from.label}</strong> <HistoryBadge tone={from.status}>{from.status}</HistoryBadge></> : 'First version'}
       </span></div>}
       <span className="history-arrow" aria-hidden="true" />
-      <VersionPicker label="To version" versions={options} selected={to.id} onChange={onTo} />
+      <VersionPicker label="To version" size="small" versions={options} selected={to.id} onChange={onTo} />
     </div>
     {versions.length > 1 && <div className="history-chips" role="group" aria-label="Comparison mode">
       {onCompareReleases && <OptionChip label="Published releases" selected={releaseComparison} onSelect={onCompareReleases} />}

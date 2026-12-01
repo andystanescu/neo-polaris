@@ -1,15 +1,19 @@
-import { useId, useMemo, useRef, useState, type FormEvent, type Ref } from 'react'
-import { addComponentAxis, changeComponentBinding, componentCellKey, componentCellLabel, componentCells, componentChecks,
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type FormEvent, type Ref } from 'react'
+import { addComponentAxis, changeComponentBinding, changeComponentCellDetails, componentCellKey, componentCellLabel, componentCells, componentChecks,
   componentConsumers, componentParts, componentTypes, firstComponentCell, makeComponentVersion, openComponent, publishedBindingOptions,
-  resolvedComponentBindings, selectedComponentVersion, type ComponentAxis, type ComponentCell, type ComponentEditorSettings,
+  removeComponentAxis, renameComponentAxis, resolvedComponentBindings, selectedComponentVersion,
+  type ComponentAxis, type ComponentCell, type ComponentCellDetails, type ComponentCheck, type ComponentEditorSettings,
   type ComponentType } from '../domain/component-editor.ts'
 import { entityAreas } from '../domain/catalogue.ts'
 import { compositionReactDownload } from '../domain/react-export.ts'
-import type { PropertyValue } from '../domain/foundations.ts'
+import { describeTypography, type PropertyValue } from '../domain/foundations.ts'
+import { buttonBindingRule, buttonColourOptions, buttonFields, isButtonContract } from '../domain/button-contract.ts'
 import type { ComponentVersion, Entity } from '../domain/project.ts'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import { PageHeader, SaveStatus } from './page-header.tsx'
-import { TextArea, TextInput, SelectInput } from './form-fields.tsx'
+import { NativeSelect, NumberInput, TextArea, TextInput, SelectInput } from './form-fields.tsx'
+import { IconButton } from './icon-button.tsx'
+import pencil from './assets/icon-pencil.svg'
 import { Switch } from './switch.tsx'
 import { readComponentDraft, writeComponentDraft, type ComponentWorkingDraft, type SaveWorkspace } from './preview-session.ts'
 import { TypographyDialog } from './typography-components.tsx'
@@ -73,12 +77,16 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
   const cell = componentCells(settings).find(item => componentCellKey(item) === componentCellKey(selection)) ?? firstComponentCell(settings)
   const [mode, setMode] = useState<PreviewMode>('light')
   const [measure, setMeasure] = useState(false)
+  const [showFocus, setShowFocus] = useState(false)
   const [zoom, setZoom] = useState('100%')
-  const [partKey, setPartKey] = useState('container')
+  const [expandedPartKey, setExpandedPartKey] = useState<string>()
   const [bindingKey, setBindingKey] = useState<string>()
-  const [scope, setScope] = useState<'cell' | 'states' | 'variants'>('cell')
+  const [fixTarget, setFixTarget] = useState<NonNullable<ComponentCheck['fix']>>()
+  const inlineSettings = useRef<HTMLDivElement>(null)
   const [criterion, setCriterion] = useState(criteria[0]!.check)
   const [modal, setModal] = useState<{ kind: 'axis'; axis: ComponentAxis } | { kind: 'property' | 'part' | 'warning' }
+    | { kind: 'removeAxis' | 'renameAxis'; axis: ComponentAxis; value: string }
+    | { kind: 'renameComponent' }
     | { kind: 'publish' | 'restore' | 'switch'; version: ComponentVersion } | { kind: 'type'; type: ComponentType }>()
   const [notice, setNotice] = useState('')
   const [dialogError, setDialogError] = useState('')
@@ -86,8 +94,24 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
   const docsDownload = useRef<DocsDownload>(null)
   const tab = tabs.find(tab => tab.toLowerCase() === view) ?? 'Editor'
   const tabId = tab.toLowerCase()
-  const part = settings.parts.find(item => item.id === partKey) ?? settings.parts[0]!
+  useEffect(() => {
+    if (!fixTarget || tab !== 'Editor' || !inlineSettings.current) return
+    const settings = inlineSettings.current
+    const field = fixTarget.reason ? settings.querySelector('[data-fix-reason]')
+      : fixTarget.property ? settings.querySelector('[data-binding-editor="' + CSS.escape(fixTarget.property) + '"]') : null
+    const control = field?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [role="switch"]')
+      ?? (field ? settings.querySelector<HTMLElement>('[aria-expanded="true"]') : null)
+      ?? settings.querySelector<HTMLElement>('.doc-add, [role="group"] button')
+    if (control) {
+      control.scrollIntoView({ block: 'nearest' })
+      control.focus({ preventScroll: true })
+    }
+    setFixTarget(undefined)
+  }, [fixTarget, tab])
   const current = selectedComponentVersion(version, cell)
+  const cellSettings = openComponent(current)
+  const part = cellSettings.parts.find(item => item.id === expandedPartKey) ?? cellSettings.parts[0]!
+  const button = isButtonContract(current) ? buttonFields(current) : undefined
   const values = resolvedComponentBindings(current, release.project.foundations, release.bindings, mode)
   const checks = useMemo(() => new Map(componentCells(openComponent(version)).map(item =>
     [componentCellKey(item), componentChecks(version, item, release.project.foundations, release.bindings)])), [version, release])
@@ -119,12 +143,24 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
   }
   function revise(next: ComponentVersion) { update({ version: next, name }) }
   function reviseSettings(next: ComponentEditorSettings) { revise({ ...version, editor: next }) }
+  function reviseCellDetails(next: ComponentCellDetails) { revise(changeComponentCellDetails(version, cell, next)) }
+  function selectCell(next: ComponentCell) {
+    if (componentCellKey(next) !== componentCellKey(cell)) setBindingKey(undefined)
+    setSelection(next)
+  }
+  function openCheckFix(target: NonNullable<ComponentCheck['fix']>) {
+    setExpandedPartKey(target.partId)
+    setBindingKey(target.property)
+    if (target.mode) setMode(target.mode)
+    setFixTarget({ ...target })
+    if (tab !== 'Editor') window.location.hash = route + '/editor'
+  }
   function bind(property: string, value: PropertyValue) {
-    const field = fallbackParts[property as keyof typeof fallbackParts]
+    const field = !button && fallbackParts[property as keyof typeof fallbackParts]
     const base = field && !version.structure.styles[field]
       ? { ...version, structure: { ...version.structure, styles: { ...version.structure.styles, [field]: property } },
         properties: { ...version.properties, [property]: { kind: 'text' as const, value: '' } } } : version
-    revise(changeComponentBinding(base, cell, property, value, scope))
+    revise(changeComponentBinding(base, cell, property, value))
   }
   function save() {
     if ((!dirty && versions.length) || !name.trim() || failure) return
@@ -159,26 +195,51 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
       const next = addComponentAxis(version, cell, modal.axis, label)
       if (next === version) { setDialogError('Enter a unique name.'); return }
       revise(next)
-      setSelection({ ...cell, [axisLabel[modal.axis]]: label })
+      selectCell({ ...cell, [axisLabel[modal.axis]]: label })
+    } else if (modal.kind === 'renameAxis') {
+      if (label !== modal.value) {
+        const next = renameComponentAxis(version, modal.axis, modal.value, label)
+        if (next === version) { setDialogError('Enter a unique name.'); return }
+        const field = axisLabel[modal.axis]
+        if (cell[field] === modal.value) setSelection({ ...cell, [field]: label })
+        revise(next)
+      }
+    } else if (modal.kind === 'renameComponent') {
+      if (!label) { setDialogError('Enter a component name.'); return }
+      if (label !== name) update({ name: label, version })
+    } else if (modal.kind === 'removeAxis') {
+      const next = removeComponentAxis(version, modal.axis, modal.value)
+      if (next === version) return
+      const field = axisLabel[modal.axis]
+      if (cell[field] === modal.value) {
+        const remaining = openComponent(next)[modal.axis]
+        const index = Math.min(settings[modal.axis].indexOf(modal.value), remaining.length - 1)
+        selectCell({ ...cell, [field]: remaining[index]! })
+      }
+      revise(next)
     } else if (modal.kind === 'part') {
       if (!label || settings.parts.some(part => part.label.toLowerCase() === label.toLowerCase())) { setDialogError('Enter a unique part name.'); return }
       const id = 'part-' + crypto.randomUUID()
       reviseSettings({ ...settings, parts: [...settings.parts, { id, label, properties: [] }] })
-      setPartKey(id)
+      setExpandedPartKey(id)
+      setBindingKey(undefined)
     } else if (modal.kind === 'property') {
-      if (!label || Object.hasOwn(version.properties, label)) { setDialogError('Enter a unique property name.'); return }
+      if (!label || Object.hasOwn(version.properties, label) || settings.parts.some(item => item.properties.includes(label))) {
+        setDialogError('Enter a unique property name.'); return
+      }
       const kind = String(data.get('kind')) as 'text' | 'boolean' | 'choice' | 'icon'
       const options = String(data.get('options') ?? '').split(',').map(value => value.trim()).filter(Boolean)
       if (kind === 'choice' && !options.length) { setDialogError('Enter at least one option.'); return }
-      revise({ ...version, editor: { ...settings, custom: [...(settings.custom ?? []), { name: label, kind, options }],
-        parts: settings.parts.map(item => item === part ? { ...item, properties: [...item.properties, label] } : item) },
-      properties: { ...version.properties, [label]: { kind: 'text', value: kind === 'boolean' ? 'false' : options[0] ?? '' } } })
+      const next = { ...version, editor: { ...settings, custom: [...(settings.custom ?? []), { name: label, kind, options }],
+        parts: settings.parts.map(item => item.id === part.id ? { ...item, properties: [...item.properties, label] } : item),
+      } }
+      revise(changeComponentBinding(next, cell, label, { kind: 'text', value: kind === 'boolean' ? 'false' : options[0] ?? '' }))
     } else if (modal.kind === 'warning' && warning?.signature) {
       if (!label) { setDialogError('Enter a reason for accepting this warning.'); return }
       reviseSettings({ ...settings, accepted: { ...settings.accepted, [warning.id]: { signature: warning.signature, reason: label } } })
     } else if (modal.kind === 'switch') selectVersion(modal.version)
     else if (modal.kind === 'restore') {
-      setSelection(firstComponentCell(openComponent(modal.version)))
+      selectCell(firstComponentCell(openComponent(modal.version)))
       revise(modal.version)
     } else if (modal.kind === 'publish') {
       const issue = componentCells(openComponent(modal.version)).flatMap(cell =>
@@ -200,36 +261,49 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
   }
   const editBinding = (property: string) => {
     const value = current.properties[property]
-    const kind = bindingKind(property, value, version)
-    const options = publishedBindingOptions(kind, release.project.foundations, release.bindings)
+    const rule = button && buttonBindingRule(current, property)
+    const kind = rule?.kind ?? bindingKind(property, value, version)
+    const options = rule?.role ? buttonColourOptions(release.project.foundations, release.bindings, rule.role)
+      : publishedBindingOptions(kind, release.project.foundations, release.bindings)
     const custom = settings.custom?.find(item => item.name === property)
     const raw = value?.kind === 'text'
     const resource = !['text', 'elevation'].includes(kind) && options.length > 0
-    return <div className="component-binding-editor">
-      {kind !== 'text' && options.length > 0 && <SelectInput label="Published token" value={raw ? '' : value?.token ?? ''}
+    const tokenOnly = Boolean(rule?.role || (rule && ['typography', 'spacing', 'radii'].includes(rule.kind)))
+    const numeric = button && [button.focusOffset, button.focusWidth, button.outlineWidth].includes(property)
+    const offset = numeric && property === button.focusOffset
+    const defaultMeasure = offset ? 0 : property === button?.focusWidth ? 2 : 1
+    const amount = Number.parseFloat(String(values[property] ?? ''))
+    const canPick = options.length > 0 || (tokenOnly && value && !raw)
+    const fallbackValue = property === button?.padding ? '12px' : property === button?.radius ? '8px' : ''
+    return <div className="component-binding-editor" data-binding-editor={property}>
+      {kind !== 'text' && canPick && <SelectInput label={kind === 'typography' ? 'Published type style' : 'Published token'} value={raw ? '' : value?.token ?? ''}
         onChange={event => {
           const token = event.currentTarget.value
           if (token) bind(property, { kind, token } as PropertyValue)
-          else bind(property, { kind: 'text', value: String(values[property] ?? '') })
+          else bind(property, { kind: 'text', value: tokenOnly ? fallbackValue : String(values[property] ?? '') })
         }}>
-        <option value="">Raw value</option>
-        {!raw && value && !options.some(([id]) => id === value.token) && <option value={value.token}>{tokenPath(value.token)} (unavailable)</option>}
-        {options.map(([id, value]) => <option key={id} value={id}>{tokenPath(id)} · {String(value)}</option>)}
+        <option value="" disabled={Boolean(rule?.role)}>{rule?.role ? 'Choose a colour token' : tokenOnly ? 'Use default' : 'Raw value'}</option>
+        {!raw && value && !options.some(([id]) => id === value.token) && <option value={value.token}>{tokenPath(value.token)} (current binding)</option>}
+        {options.map(([id, value]) => <option key={id} value={id}>{tokenPath(id)} · {typeof value === 'object' ? describeTypography(value) : String(value)}</option>)}
       </SelectInput>}
-      {(raw || !value || !options.length) && (custom?.kind === 'boolean' || property === 'showIcon' ?
+      {tokenOnly && !options.length && <p className="component-note">Publish a matching Foundation token to bind this property.</p>}
+      {numeric && <NumberInput label={rule?.label ?? itemLabel(property)} error={undefined} unit="px"
+        value={Number.isFinite(amount) ? amount : defaultMeasure} {...(!offset ? { min: property === button.focusWidth ? 1 : 0 } : {})}
+        {...(offset ? { helper: '0 sits on the edge. Negative values move inward and positive values move outward.' } : {})}
+        onValueChange={next => { if (next !== undefined) bind(property, { kind: 'text', value: next + 'px' }) }} />}
+      {!tokenOnly && !numeric && (raw || !value || !options.length) && (custom?.kind === 'boolean' || property === 'showIcon' ?
         <Switch label="Show icon" checked={values[property] === 'true'} onChange={next => bind(property, { kind: 'text', value: String(next) })} />
         : custom?.kind === 'choice' || custom?.kind === 'icon' || property === 'icon'
           ? <SelectInput label={itemLabel(property)} value={String(values[property] ?? '')} onChange={event =>
             bind(property, { kind: 'text', value: event.currentTarget.value })}>
-            <option value="">Default</option>
+            <option value="">{button && property === 'icon' ? 'Choose an icon' : 'Default'}</option>
+            {button && property === 'icon' && values[property] && !Object.hasOwn(release.project.foundations.icons ?? {}, values[property]!) &&
+              <option value={values[property]}>{values[property]} (unavailable)</option>}
             {(custom?.kind === 'choice' ? custom.options ?? [] : Object.keys(release.project.foundations.icons ?? {}))
               .map(option => <option key={option}>{option}</option>)}
           </SelectInput>
-          : <TextInput label={resource || kind !== 'text' ? 'Raw value' : itemLabel(property)} error={undefined}
+          : <TextInput label={resource || kind !== 'text' ? 'Raw value' : rule?.label ?? itemLabel(property)} error={undefined}
             value={raw ? value.value : ''} onChange={event => bind(property, { kind: 'text', value: event.currentTarget.value })} />)}
-      <SelectInput label="Apply changes to" value={scope} onChange={event => setScope(event.currentTarget.value as typeof scope)}>
-        <option value="cell">Selected cell</option><option value="states">All states in this variant</option><option value="variants">All variants in this state</option>
-      </SelectInput>
     </div>
   }
 
@@ -238,28 +312,34 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     : <p className="component-note">No patterns or layouts reference this component yet.</p>}</>
   const modeOptions = <EditorOptionGroup label="Appearance" options={['light', 'dark']} labels={appearanceLabels} value={mode} onChange={setMode} />
   const selectedTitle = componentCellLabel(cell)
-  const inspector = <EditorPanel title={part.label} badge={selectedTitle} className="component-inspector">
-    <p className="component-note">Bindings for the selected part in {appearanceLabels[mode]}.</p>
-    <EditorOptionGroup label="Part status" options={['provided', 'na']} labels={{ provided: 'Provided', na: 'Not applicable' }}
-      value={part.status ?? 'provided'} onChange={status => reviseSettings({ ...settings, parts: settings.parts.map(item => item === part ? { ...item, status } : item) })} />
-    {part.status === 'na' && part.required && <TextInput label="Reason" error={!part.reason?.trim() ? 'A reason is required.' : undefined}
-      value={part.reason ?? ''} onChange={event => {
-        const reason = event.currentTarget.value
-        reviseSettings({ ...settings, parts: settings.parts.map(item => item === part ? { ...item, reason } : item) })
-      }} />}
+  const partSettings = <>
+    <p className="component-note">Edits apply to {selectedTitle}. Previewing {appearanceLabels[mode]}.</p>
+    <EditorOptionGroup label="Part status" options={['provided', 'na']}
+      labels={button ? { provided: 'Enabled', na: 'Disabled' } : { provided: 'Provided', na: 'Not applicable' }}
+      value={part.status ?? 'provided'} onChange={status => reviseCellDetails({ parts: { [part.id]: { status } } })} />
+    {part.status === 'na' && part.required && <div data-fix-reason><TextInput label="Reason" error={!part.reason?.trim() ? 'A reason is required.' : undefined}
+      value={part.reason ?? ''} onChange={event => reviseCellDetails({ parts: { [part.id]: { reason: event.currentTarget.value } } })} /></div>}
     {part.status !== 'na' && <>
-      {part.id === 'icon' && <EditorOptionGroup label="Icon position" options={['Leading', 'Trailing', 'Both']}
-        value={settings.iconPosition ?? 'Leading'} onChange={iconPosition => reviseSettings({ ...settings, iconPosition })} />}
+      {part.id === 'icon' && <EditorOptionGroup label="Icon position" options={button ? ['Leading', 'Trailing'] : ['Leading', 'Trailing', 'Both']}
+        {...(button ? { labels: { Leading: 'Before label', Trailing: 'After label' } } : {})}
+        value={cellSettings.iconPosition ?? 'Leading'} onChange={iconPosition => reviseCellDetails({ iconPosition })} />}
       <h3>Bindings</h3>
       {part.properties.length ? part.properties.map(property => {
         const value = current.properties[property]
-        return <div key={property}><ComponentBindingRow title={itemLabel(property)}
-          token={value?.kind === 'text' ? 'Raw' : value ? tokenPath(value.token) : 'Unbound'} value={values[property]} open={bindingKey === property}
-          onClick={() => { setBindingKey(bindingKey === property ? undefined : property); setScope('cell') }} />
+        const rule = button && buttonBindingRule(current, property)
+        const defaultValue = property === button?.focusOffset ? '0px' : property === button?.focusWidth ? '2px'
+          : property === button?.outlineWidth ? '1px' : property === button?.iconGap ? '8px' : undefined
+        return <div key={property}><ComponentBindingRow title={rule?.label ?? itemLabel(property)}
+          token={value?.kind === 'text' && value.value ? 'Raw' : value?.kind && value.kind !== 'text' ? tokenPath(value.token)
+            : defaultValue ? 'Default' : 'Unbound'} value={values[property] || defaultValue} open={bindingKey === property}
+          onClick={() => setBindingKey(bindingKey === property ? undefined : property)} />
           {bindingKey === property && editBinding(property)}</div>
       }) : <p className="component-note">Add a property to bind it to this part.</p>}
+      <button type="button" className="doc-add" onClick={() => open({ kind: 'property' })}>+ Add property</button>
     </>}
-    <h3>Checks</h3><ComponentChecksList checks={selectedChecks} />
+  </>
+  const checksPanel = <EditorPanel title="Checks" badge={selectedTitle} className="component-inspector">
+    <ComponentChecksList checks={selectedChecks} onFix={openCheckFix} />
     {usedBy}
     <h3>Versions</h3><p className="component-note">Saving creates a draft version. Publish a saved version from History.</p>
     <a href={route + '/history'}>Compare in History</a>
@@ -275,7 +355,8 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
         : 'Edit properties, anatomy and token bindings for each variant and state.'}
       status={dirty || !versions.length ? <SaveStatus state="unsaved" draftStored={persistDraft && dirty ? draftStored : undefined} />
         : <SaveStatus state="saved" />}
-      control={<div className="component-version-field"><ComponentVersionField versions={versions} selected={saved.id} onSelect={id => {
+      control={<div className="component-version-field"><ComponentVersionField versions={versions} selected={saved.id} dirty={dirty}
+        heading={name + ' versions'} historyHref={route + '/history'} onSelect={id => {
         const next = versions.find(item => item.id === id)
         if (!next) return
         if (dirty) open({ kind: 'switch', version: next })
@@ -293,37 +374,33 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
       {(notice || failure) && <p className="elevation-blocker" role="status">{notice || 'Save blocked. ' + failure!.label + ': ' + failure!.value}</p>}
       {tab === 'Editor' && <div className="detailed-component-layout">
         <div className="component-editor-column">
-          <EditorPanel title={versions.length ? 'Properties' : 'Setup'} badge={3 + Object.keys(current.properties).length}>
-            <TextInput label="Component name" value={name} error={undefined} onChange={event => update({ name: event.currentTarget.value, version })} />
-            {entity?.figmaDraft && <a href={entity.figmaDraft.url} target="_blank" rel="noreferrer">Open source in Figma</a>}
-            <SelectInput label="Component type" value={settings.type} onChange={event => open({ kind: 'type', type: event.currentTarget.value as ComponentType })}>
-              {componentTypes.map(type => <option key={type}>{type}</option>)}
-            </SelectInput>
-            {(['variants', 'sizes', 'states'] as const).map(axis => <ComponentEditorRow key={axis} title={itemLabel(axisLabel[axis])}
-              badge="Variant" detail={settings[axis].join(' · ')} selected={false} onSelect={() => open({ kind: 'axis', axis })} />)}
-            {Object.entries(current.properties).filter(([id]) => current.properties[id]?.kind === 'text' &&
-              (id === current.structure.content || settings.custom?.some(item => item.name === id))).map(([id, value]) =>
-              <ComponentEditorRow key={id} title={itemLabel(id)} detail={value.kind === 'text' ? value.value : undefined}
-                badge="Property" selected={bindingKey === id} onSelect={() => {
-                  setPartKey(settings.parts.find(item => item.properties.includes(id))?.id ?? 'label')
-                  setBindingKey(id)
-                }} />)}
-            {['showIcon', 'icon'].map(id => <ComponentEditorRow key={id} title={itemLabel(id)}
-              detail={String(values[id] ?? (id === 'showIcon' ? 'false' : 'Default'))} badge={id === 'icon' ? 'Instance' : 'Boolean'}
-              selected={bindingKey === id} onSelect={() => { setPartKey('icon'); setBindingKey(id) }} />)}
-            <button type="button" className="doc-add" onClick={() => open({ kind: 'property' })}>+ Add property</button>
-          </EditorPanel>
-          <EditorPanel title="Anatomy" badge={settings.parts.length + ' parts'}>
-            {settings.parts.map(item => <ComponentEditorRow key={item.id} title={item.label} part={item.id}
-              detail={item.status === 'na' ? 'Not applicable' : item.properties.filter(property => current.properties[property]).length + ' bindings'}
-              selected={part.id === item.id} onSelect={() => { setPartKey(item.id); setBindingKey(undefined) }} />)}
+          <EditorPanel title={settings.type + ' contract'} badge={settings.parts.length + ' parts'}>
+            {cellSettings.parts.map(item => {
+              const expanded = expandedPartKey === item.id
+              return <Fragment key={item.id}>
+                <ComponentEditorRow title={item.label} part={item.id}
+                  detail={item.status === 'na' ? 'Not applicable' : item.properties.filter(property => current.properties[property]).length + ' bindings'}
+                  selected={expanded} expanded={expanded} onSelect={() => {
+                    setExpandedPartKey(expanded ? undefined : item.id)
+                    setBindingKey(undefined)
+                  }} />
+                {expanded && <div className="component-inline-settings" ref={inlineSettings}>{partSettings}</div>}
+              </Fragment>
+            })}
             <button type="button" className="doc-add" onClick={() => open({ kind: 'part' })}>+ Add custom part</button>
           </EditorPanel>
         </div>
         <div className="component-editor-column">
-          <EditorPanel title="Canvas" className="component-canvas-panel">
+          <EditorPanel title={name.trim() || 'New component'} className="component-canvas-panel"
+            titleAction={<IconButton variant="tertiary" label="Rename component" aria-haspopup="dialog"
+              onClick={() => open({ kind: 'renameComponent' })}><img src={pencil} alt="" width={16} height={16} /></IconButton>}
+            action={<NativeSelect aria-label="Component type" value={settings.type}
+              onChange={event => open({ kind: 'type', type: event.currentTarget.value as ComponentType })}>
+              {componentTypes.map(type => <option key={type}>{type}</option>)}
+            </NativeSelect>}>
             <div className="component-canvas-controls">{modeOptions}<div className="component-canvas-actions">
               <Switch label="Measure" checked={measure} onChange={setMeasure} />
+              {button && <Switch label="Show focus" checked={showFocus} onChange={setShowFocus} />}
               <SelectInput label="Zoom" value={zoom} onChange={event => setZoom(event.currentTarget.value)}>
                 {['75%', '100%', '125%', '150%'].map(value => <option key={value}>{value}</option>)}
               </SelectInput></div></div>
@@ -334,15 +411,17 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
                     const value = current.properties[property]
                     return <code key={style}>{values[property] ?? '—'} · {value && (value.kind === 'text' ? itemLabel(style) : tokenPath(value.token))}</code>
                   })}</div>}
-                <ComponentSpecimen version={version} cell={cell} release={release} mode={mode} />
+                <ComponentSpecimen version={version} cell={cell} release={release} mode={mode} showFocus={showFocus} />
               </div>
             </div>
             <p className="component-note">{selectedTitle} · {appearanceLabels[mode]}</p>
+            {entity?.figmaDraft && <a href={entity.figmaDraft.url} target="_blank" rel="noreferrer">Open source in Figma</a>}
           </EditorPanel>
-          <VariantMatrix title="Variants × states" {...{ version, cell, release, mode, checks }} onSelect={setSelection}
-            onAdd={axis => open({ kind: 'axis', axis })} />
+          <VariantMatrix title="Variants × states" {...{ version, cell, release, mode, checks }} onSelect={selectCell}
+            onAdd={axis => open({ kind: 'axis', axis })} onRename={(axis, value) => open({ kind: 'renameAxis', axis, value })}
+            onRemove={(axis, value) => open({ kind: 'removeAxis', axis, value })} />
         </div>
-        {inspector}
+        {checksPanel}
       </div>}
       {tab === 'Docs' && <ComponentDocs {...{ name, version, route, section, release, checks }} downloadRef={docsDownload}
         onChange={documentation => reviseSettings({ ...settings, documentation })} />}
@@ -356,8 +435,8 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
         </div>
         <div className="component-editor-column"><EditorPanel title="Appearance">{modeOptions}</EditorPanel>
           <VariantMatrix title={criteria.find(item => item.check === criterion)?.label ?? criterion}
-            {...{ version, cell, release, mode, checks, criterion }} onSelect={setSelection} /></div>
-        <EditorPanel title={selectedTitle}><h3>Checks</h3><ComponentChecksList checks={selectedChecks} />
+            {...{ version, cell, release, mode, checks, criterion }} onSelect={selectCell} /></div>
+        <EditorPanel title={selectedTitle}><h3>Checks</h3><ComponentChecksList checks={selectedChecks} onFix={openCheckFix} />
           <a className="onboarding-button" href={route + '/editor'}>Open in Editor</a>
           {warning && <button type="button" className="onboarding-button" onClick={() => open({ kind: 'warning' })}>Accept with a reason</button>}
         </EditorPanel>
@@ -372,16 +451,22 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
         }} onRestoreVersion={id => { const version = versions.find(item => item.id === id); if (version) open({ kind: 'restore', version }) }}
         onPublish={id => { const version = versions.find(item => item.id === id && !item.publishedAt); if (version) open({ kind: 'publish', version }) }} />}
     </div>
-    {modal && <TypographyDialog title={modal.kind === 'axis' ? 'Add ' + axisLabel[modal.axis] : modal.kind === 'warning' ? 'Accept this warning?'
+    {modal && <TypographyDialog title={modal.kind === 'axis' ? 'Add ' + axisLabel[modal.axis]
+      : modal.kind === 'renameAxis' ? 'Rename ' + axisLabel[modal.axis] : modal.kind === 'renameComponent' ? 'Rename component'
+      : modal.kind === 'removeAxis' ? 'Remove ' + axisLabel[modal.axis] + ' “' + modal.value + '”?' : modal.kind === 'warning' ? 'Accept this warning?'
       : modal.kind === 'switch' ? 'Switch versions?' : modal.kind === 'restore' ? 'Restore as draft?' : modal.kind === 'property' ? 'Add property'
       : modal.kind === 'part' ? 'Add custom part' : modal.kind === 'type' ? 'Change to ' + modal.type + '?' : 'Publish component version?'}
-      description={modal.kind === 'axis' ? 'The new cells will copy the selected cell.' : modal.kind === 'switch' || modal.kind === 'restore'
+      description={modal.kind === 'axis' ? 'The new cells will copy the selected cell.'
+        : modal.kind === 'removeAxis' ? 'This removes its cells and their edits from the working draft.'
+        : modal.kind === 'switch' || modal.kind === 'restore'
         ? 'This replaces the current working draft.' : modal.kind === 'type' ? 'Your existing parts and bindings will be kept.' : modal.kind === 'publish'
           ? 'The published version is available in the Library. Existing references stay pinned to their selected version.' : ''}
       onClose={() => setModal(undefined)}>
       <form className="reuse-editor" onSubmit={confirm}>
-        {(modal.kind === 'axis' || modal.kind === 'property' || modal.kind === 'part' || modal.kind === 'warning') &&
+        {(modal.kind === 'axis' || modal.kind === 'renameAxis' || modal.kind === 'renameComponent' ||
+          modal.kind === 'property' || modal.kind === 'part' || modal.kind === 'warning') &&
           <TextInput name="label" label={modal.kind === 'warning' ? 'Reason' : 'Name'} error={dialogError || undefined} required
+            defaultValue={modal.kind === 'renameAxis' ? modal.value : modal.kind === 'renameComponent' ? name : ''}
             {...(modal.kind === 'axis' && modal.axis === 'states' ? { list: panelId + '-suggestions' } : {})} autoFocus />}
         {modal.kind === 'axis' && modal.axis === 'states' && <datalist id={panelId + '-suggestions'}>{suggestedStates
           .filter(state => !settings.states.includes(state)).map(state => <option key={state} value={state} />)}</datalist>}
@@ -391,7 +476,9 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
         {dialogError && modal.kind === 'publish' && <p role="alert">{dialogError}</p>}
         <footer className="type-dialog-actions"><button type="button" className="onboarding-button" onClick={() => setModal(undefined)}>Cancel</button>
           <button className="onboarding-button" data-primary="true" type="submit">{modal.kind === 'publish' ? 'Publish' : modal.kind === 'warning'
-            ? 'Accept' : modal.kind === 'restore' ? 'Restore' : modal.kind === 'type' || modal.kind === 'switch' ? 'Continue' : 'Add'}</button></footer>
+            ? 'Accept' : modal.kind === 'restore' ? 'Restore' : modal.kind === 'removeAxis' ? 'Remove'
+              : modal.kind === 'renameAxis' || modal.kind === 'renameComponent' ? 'Rename'
+                : modal.kind === 'type' || modal.kind === 'switch' ? 'Continue' : 'Add'}</button></footer>
       </form>
     </TypographyDialog>}
   </>

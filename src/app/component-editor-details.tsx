@@ -22,6 +22,7 @@ export function ComponentDocs({ name, version, route, section, release, checks, 
   const settings = openComponent(version)
   const cells = componentCells(settings)
   const base = cells[0]!
+  const baseVersion = selectedComponentVersion(version, base)
   const starter: DocStarter = {
     overview: documentationBlocks('Purpose', version.contract.intendedUse || 'Describe the interaction or content this component supports.'),
     usage: documentationBlocks('Usage', version.contract.behaviour.join('\n\n') || 'Choose an available variant and state for the intended interaction.'),
@@ -31,16 +32,16 @@ export function ComponentDocs({ name, version, route, section, release, checks, 
       'Check keyboard operation, focus order, visible state changes and the accessible name in the receiving system.'),
     related: documentationBlocks('Related components', 'List components that can be used alongside this one, and explain how their roles differ.'),
   }
-  const parts = settings.parts.filter(part => part.status !== 'na')
+  const parts = openComponent(baseVersion).parts.filter(part => part.status !== 'na')
   const findings = cells.flatMap(cell => (checks.get(componentCellKey(cell)) ?? []).filter(check => check.result !== 'pass')
     .map(check => [componentCellLabel(cell), check.label, check.result, check.value]))
   return <DocsTemplate component name={name} route={route + '/docs'} section={section}
     docs={settings.documentation ?? {}} starter={starter} onChange={onChange} downloadRef={downloadRef} historyHref={route + '/history'}
     content={{
       anatomy: { specimen: <div className="component-doc-specimen"><ComponentSpecimen version={version} cell={base} release={release} mode="light" /></div>,
-        reviewKey: JSON.stringify([parts, version.properties]), generated: [{ id: 'bindings', label: 'Part bindings', source: 'Component anatomy', reference: true,
+        reviewKey: JSON.stringify([parts, baseVersion.properties]), generated: [{ id: 'bindings', label: 'Part bindings', source: 'Component anatomy', reference: true,
           ...docDataTable(['Part', 'Bindings'], parts.map(part => [part.label, part.properties
-            .flatMap(id => { const value = version.properties[id]; return value ? [id + ': ' + (value.kind === 'text' ? value.value : tokenPath(value.token))] : [] })
+            .flatMap(id => { const value = baseVersion.properties[id]; return value ? [id + ': ' + (value.kind === 'text' ? value.value : tokenPath(value.token))] : [] })
             .join(' · ') || 'None']), 'No parts are provided.') }] },
       variants: { title: 'Variants & states', generated: [{ id: 'cells', label: 'Variant matrix', source: 'Component configuration', reference: true,
         ...docDataTable(['Variant', 'Size', 'State', 'Label'], cells.map(cell => {
@@ -88,9 +89,10 @@ export function componentHistoryChanges(before: ComponentVersion | undefined, af
   for (const key of ['type', 'variants', 'sizes', 'states', 'parts', 'custom', 'iconPosition'] as const) {
     add('Component', key, key, old?.[key], settings[key], route + '/editor')
   }
-  for (const cell of componentCells(settings)) {
-    const key = componentCellKey(cell)
+  const comparisonCells = new Map([...componentCells(settings), ...(old ? componentCells(old) : [])].map(cell => [componentCellKey(cell), cell]))
+  for (const [key, cell] of comparisonCells) {
     add('Bindings', key, componentCellLabel(cell), old?.cells[key], settings.cells[key], route + '/editor')
+    add('Component', key, componentCellLabel(cell), old?.cellDetails?.[key], settings.cellDetails?.[key], route + '/editor')
   }
   for (const section of changedDocSections(old?.documentation, settings.documentation)) {
     const snapshot = (docs?: Documentation) => ({

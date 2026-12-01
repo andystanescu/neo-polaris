@@ -11,7 +11,7 @@ import type { SaveWorkspace } from './preview-session.ts'
 import { MissingFoundationToken, type PropertyValue, type SpacingToken } from '../domain/foundations.ts'
 import { CompositionPreview } from './catalogue.tsx'
 import { SelectInput, TextArea, TextInput } from './form-fields.tsx'
-import { VersionPicker } from './version-picker.tsx'
+import { savedVersionOptions, VersionPicker } from './version-picker.tsx'
 import { Switch } from './switch.tsx'
 import { ComplianceRow } from './compliance-row.tsx'
 import { tokenPath } from './token-mapping-row.tsx'
@@ -107,7 +107,7 @@ export function ComponentWorkbench({ workspace, release, entity, initial, onSave
     }} />
     <section className="onboarding-panel workspace-search-target reuse-editor" id={panelId} role="tabpanel"
       aria-labelledby={`${panelId}-configure`} data-search-target={searchTarget} tabIndex={0}>
-    {versions.length > 1 && <VersionPicker label="Version" versions={versions.map(entry => ({ id: entry.id, label: 'v' + entry.number }))}
+    {versions.length > 1 && <VersionPicker label="Version" heading={entity.name + ' versions'} versions={savedVersionOptions(versions)}
       selected={version.id} onChange={id => {
         setSelected(id)
         setDraft(undefined)

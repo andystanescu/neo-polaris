@@ -1,12 +1,13 @@
 import { useId, type ReactNode, type Ref } from 'react'
 
-export function PalettePanel({ title, action, className, children }: {
-  title: string; action?: ReactNode; className?: string; children: (headingId: string) => ReactNode
+export function PalettePanel({ title, titleAction, action, className, children }: {
+  title: string; titleAction?: ReactNode; action?: ReactNode; className?: string; children: (headingId: string) => ReactNode
 }) {
   const headingId = useId()
+  const heading = <h2 id={headingId}>{title}</h2>
   return <section className={`onboarding-panel palettes-panel${className ? ` ${className}` : ''}`} aria-labelledby={headingId}>
     <header className="palettes-heading">
-      <h2 id={headingId}>{title}</h2>
+      {titleAction ? <div className="palettes-heading-title">{heading}{titleAction}</div> : heading}
       {action}
     </header>
     {children(headingId)}

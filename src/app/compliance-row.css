@@ -34,6 +34,23 @@
 .compliance-row[data-size='compact'] { --compliance-icon-size: 16px; }
 .compliance-row[data-size='detail'] { --compliance-icon-size: 14px; }
 .compliance-row:is([data-size='compact'], [data-size='detail']) .compliance-row-body { font-size: 12px; line-height: 16px; }
-.compliance-row:is([data-size='compact'], [data-size='detail']) .compliance-row-body:not(a) { min-block-size: 16px; }
+.compliance-row:is([data-size='compact'], [data-size='detail']) .compliance-row-body:not(a, button) { min-block-size: 16px; }
+.compliance-row-open {
+  inline-size: 100%;
+  text-align: start;
+  border: 1px solid var(--polaris-color-border-subtle);
+  border-radius: var(--polaris-radius-sm);
+  padding: 4px 8px;
+  background: transparent;
+  cursor: pointer;
+}
+.compliance-row-open:hover { background: var(--polaris-color-bg-surface-hover); }
+.compliance-row-chevron {
+  flex: 0 0 12px;
+  block-size: 12px;
+  background: currentColor;
+  mask: url('./assets/icon-chevron-down.svg') center / contain no-repeat;
+  transform: rotate(-90deg);
+}
 .compliance-row[data-size='detail'] .compliance-row-body { gap: 6px; color: var(--polaris-color-text-secondary); }
 .compliance-row[data-size='compact'] .compliance-row-value { font: 400 12px/16px 'JetBrains Mono', ui-monospace, monospace; }
