@@ -115,16 +115,11 @@
   background: hsl(var(--picker-hue) 100% 50%); box-shadow: 0 1px 4px #0008;
 }
 .colour-picker-entry { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--polaris-spacing-sm); }
-.colour-picker-entry :is(select, input) {
+.colour-picker-entry input {
   min-block-size: 44px;
   border-radius: var(--polaris-radius-sm);
   padding-inline: 10px;
   color: inherit;
-}
-.colour-picker-entry select {
-  padding-inline-end: 44px;
-  background: var(--polaris-color-bg-canvas);
-  border: 0; font: inherit; font-size: 12px;
 }
 .colour-picker-entry input { border: 1px solid var(--polaris-color-border-control); background: var(--polaris-color-bg-surface); }
 .colour-picker-entry input:focus { outline: 2px solid var(--polaris-color-border-focus); outline-offset: -2px; }

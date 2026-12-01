@@ -53,6 +53,14 @@ export function useAppearance() {
   return useSyncExternalStore(subscribe, getAppearance)
 }
 
+function getTheme(): Theme {
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+}
+
+export function useTheme() {
+  return useSyncExternalStore(subscribe, getTheme)
+}
+
 export function setAppearance(appearance: Appearance) {
   preference = appearance === 'system' ? undefined : appearance
   try {

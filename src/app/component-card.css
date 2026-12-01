@@ -33,6 +33,17 @@
 .action-card strong { font-size: 16px; font-weight: 600; line-height: 24px; }
 .action-card-description { color: var(--polaris-color-text-secondary); font-size: 12px; line-height: 16px; }
 .component-card-preview { display: flex; align-items: center; justify-content: center; gap: 8px; height: 152px; padding: 16px; overflow: clip; background: var(--onboarding-tint); color: var(--polaris-color-text-secondary); contain: paint; }
+.catalogue-specimen-frame {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  inline-size: 100%;
+  block-size: 100%;
+  color: #101828;
+  color-scheme: light;
+}
+.catalogue-specimen-frame[data-mode='dark'] { color: #fff; color-scheme: dark; }
+.catalogue-specimen-sample { display: flex; inline-size: max-content; }
 .component-card-body { display: flex; flex-direction: column; gap: 8px; height: 128px; padding: 16px; }
 .component-card-heading { display: flex; align-items: baseline; gap: 8px; }
 .component-card-heading strong { flex: 1; font: 700 16px/24px var(--polaris-font-heading); }

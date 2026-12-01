@@ -1,38 +1,37 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
-import { fontLibrary, fontStack, typeFamily, typographyCssStyle, typographyRoles, type TypographyDesign, type TypographyFamily, type TypographyRole } from '../domain/typography.ts'
+import { fontLibrary, fontStack, typeFamily, typographyCssStyle, type TypographyDesign, type TypographyFamily, type TypographyRole } from '../domain/typography.ts'
 import { IconButton } from './icon-button.tsx'
-import { NativeSelect } from './form-fields.tsx'
 import close from './assets/icon-x.svg'
 import more from './assets/header-more.svg'
 import check from './assets/icon-check-circle.svg'
+import '@fontsource-variable/manrope'
+import '@fontsource-variable/inter'
+import '@fontsource-variable/inter/wght-italic.css'
+import '@fontsource-variable/jetbrains-mono'
+import '@fontsource-variable/jetbrains-mono/wght-italic.css'
+import '@fontsource-variable/ibm-plex-sans'
+import '@fontsource-variable/ibm-plex-sans/wght-italic.css'
+import '@fontsource-variable/dm-sans'
+import '@fontsource-variable/dm-sans/wght-italic.css'
+import '@fontsource-variable/source-serif-4'
+import '@fontsource-variable/source-serif-4/wght-italic.css'
+import '@fontsource-variable/fraunces'
+import '@fontsource-variable/fraunces/wght-italic.css'
+import '@fontsource-variable/geist-mono'
+import '@fontsource-variable/geist-mono/wght-italic.css'
 
-export function TypographyFonts({ families, design }: { families: readonly TypographyFamily[]; design?: TypographyDesign }) {
-  const definitions = families.filter(family => fontLibrary.some(font => font.name === family.name))
-  if (!definitions.length) return null
-  const query = definitions.map(({ name, weights, loaded }) => {
-    const usedWeights = design ? Object.entries(design.styles).filter(([id]) => typeFamily(design, id)?.name === name)
-      .map(([, style]) => style.fontWeight ?? 400) : []
-    const inUse = loaded && [...new Set([...loaded, ...usedWeights])].filter(weight => weights.includes(weight))
-    return 'family=' + name.replaceAll(' ', '+') + ':wght@' + (inUse?.length ? [...inUse].sort((a, b) => a - b) : weights).join(';')
-  }).join('&')
-  return <link rel="stylesheet" href={'https://fonts.googleapis.com/css2?' + query + '&display=swap'} />
+function previewFontStack(family: TypographyFamily | undefined) {
+  const stack = fontStack(family)
+  const bundled = fontLibrary.find(font => font.name.toLowerCase() === family?.name.toLowerCase())
+  return bundled ? JSON.stringify(bundled.name + ' Variable') + ', ' + stack : stack
 }
 
-export function RoleChip({ role, roles, label, options = typographyRoles, onChange }: {
-  role?: TypographyRole | undefined; roles?: TypographyDesign['settings']['roles']; label?: string
-  options?: readonly TypographyRole[]
-  onChange?: (role: TypographyRole | undefined) => void
-}) {
-  return onChange ? <span className="type-role" data-role={role ?? 'None'}>
-    <NativeSelect aria-label={label} value={role ?? ''} onChange={event => onChange(event.currentTarget.value as TypographyRole || undefined)}>
-      <option value="">No role</option>
-      {options.map(value => <option key={value} value={value}>{value}{roles?.[value] && value !== role ? ' · ' + roles[value] : ''}</option>)}
-    </NativeSelect>
-  </span> : <span className="type-role" data-role={role ?? 'None'}>{role ?? 'No role'}</span>
+export function RoleChip({ role }: { role?: TypographyRole | undefined }) {
+  return <span className="type-role" data-role={role ?? 'None'}>{role ?? 'No role'}</span>
 }
 
 export function FontSpecimen({ family }: { family: TypographyFamily }) {
-  return <span className="type-family-specimen" style={{ fontFamily: fontStack(family) }} aria-hidden="true">Aa</span>
+  return <span className="type-family-specimen" style={{ fontFamily: previewFontStack(family) }} aria-hidden="true">Aa</span>
 }
 
 export function FontCard({ family, selected, roles, disabled, onSelect }: {
@@ -40,7 +39,7 @@ export function FontCard({ family, selected, roles, disabled, onSelect }: {
 }) {
   return <button type="button" className="type-font-card" aria-pressed={selected} disabled={disabled} onClick={onSelect}>
     <FontSpecimen family={family} />
-    <span className="type-family-text"><strong>{family.name}</strong>
+    <span className="type-family-text"><strong style={{ fontFamily: previewFontStack(family) }}>{family.name}</strong>
       <small>{family.kind} · {family.weights.length ? family.weights.length + ' weights' : 'Imported'}</small>
       {roles.length > 0 && <span className="type-role-list">{roles.map(role => <RoleChip key={role} role={role} />)}</span>}
     </span>
@@ -50,12 +49,13 @@ export function FontCard({ family, selected, roles, disabled, onSelect }: {
 
 export function FamilyRow({ family, selected, detail, children, onSelect, onAction, deleteDisabled = false }: {
   family: TypographyFamily; selected?: boolean; detail: string; children?: ReactNode
-  onSelect?: () => void; onAction?: (action: 'edit' | 'role' | 'replace' | 'delete') => void
+  onSelect?: () => void; onAction?: (action: 'edit' | 'replace' | 'delete') => void
   deleteDisabled?: boolean
 }) {
   const actions = useRef<HTMLDetailsElement>(null)
-  const content = <><FontSpecimen family={family} /><span className="type-family-text"><strong>{family.name}</strong><small>{detail}</small></span></>
-  const items = { edit: 'Edit family…', role: 'Change role', replace: 'Replace with another family…', delete: 'Delete family…' } as const
+  const content = <><FontSpecimen family={family} /><span className="type-family-text">
+    <strong style={{ fontFamily: previewFontStack(family) }}>{family.name}</strong><small>{detail}</small></span></>
+  const items = { edit: 'Edit family…', replace: 'Replace with another family…', delete: 'Delete family…' } as const
   return <li className="type-family-row" data-selected={selected}>
     {onSelect ? <button type="button" className="type-family-select" aria-pressed={selected} onClick={onSelect}>{content}</button>
       : <div className="type-family-select">{content}</div>}
@@ -89,5 +89,5 @@ export function TypographyDialog({ title, description, wide = false, children, o
 
 export function TypographySample({ design, id, children }: { design: TypographyDesign; id: string; children: ReactNode }) {
   const style = typographyCssStyle(design, id)
-  return style ? <span className="type-sample" style={style}>{children}</span> : null
+  return style ? <span className="type-sample" style={{ ...style, fontFamily: previewFontStack(typeFamily(design, id)) }}>{children}</span> : null
 }

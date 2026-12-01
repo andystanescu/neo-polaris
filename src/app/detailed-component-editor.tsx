@@ -11,9 +11,10 @@ import { buttonBindingRule, buttonColourOptions, buttonFields, isButtonContract 
 import type { ComponentVersion, Entity } from '../domain/project.ts'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import { PageHeader, SaveStatus } from './page-header.tsx'
-import { NativeSelect, NumberInput, TextArea, TextInput, SelectInput } from './form-fields.tsx'
+import { NumberInput, SelectControl, TextArea, TextInput, SelectInput } from './form-fields.tsx'
 import { IconButton } from './icon-button.tsx'
 import pencil from './assets/icon-pencil.svg'
+import selectLayers from './assets/select-layers.svg'
 import { Switch } from './switch.tsx'
 import { readComponentDraft, writeComponentDraft, type ComponentWorkingDraft, type SaveWorkspace } from './preview-session.ts'
 import { TypographyDialog } from './typography-components.tsx'
@@ -25,9 +26,15 @@ import { tokenPath } from './token-mapping-row.tsx'
 import { appearanceLabels, ComponentBindingRow, ComponentChecksList, ComponentEditorRow, ComponentSpecimen, ComponentVersionField,
   EditorOptionGroup, EditorPanel, VariantMatrix, type FoundationRelease, type PreviewMode } from './component-editor-controls.tsx'
 import { ComponentDocs, ComponentManualChecks, componentHistoryChanges } from './component-editor-details.tsx'
-import './component-editor.css'
 
 const tabs = ['Editor', 'Docs', 'Accessibility', 'Code', 'History'] as const
+const componentTypeDescriptions: Record<ComponentType, string> = {
+  Button: 'Triggers an action',
+  'Text Input': 'Lets people enter text',
+  Switch: 'Turns a setting on or off',
+  'List Item': 'Displays an entry in a list',
+  Tag: 'Labels or categorises an item',
+}
 const groups = ['Bindings', 'Component', 'Documentation', 'Accessibility']
 const criteria = [
   { label: '1.4.3 Contrast (minimum)', check: 'Label on fill' },
@@ -394,10 +401,10 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
           <EditorPanel title={name.trim() || 'New component'} className="component-canvas-panel"
             titleAction={<IconButton variant="tertiary" label="Rename component" aria-haspopup="dialog"
               onClick={() => open({ kind: 'renameComponent' })}><img src={pencil} alt="" width={16} height={16} /></IconButton>}
-            action={<NativeSelect aria-label="Component type" value={settings.type}
+            action={<SelectControl aria-label="Component type" leadingIcon={selectLayers} value={settings.type}
               onChange={event => open({ kind: 'type', type: event.currentTarget.value as ComponentType })}>
-              {componentTypes.map(type => <option key={type}>{type}</option>)}
-            </NativeSelect>}>
+              {componentTypes.map(type => <option key={type} data-description={componentTypeDescriptions[type]}>{type}</option>)}
+            </SelectControl>}>
             <div className="component-canvas-controls">{modeOptions}<div className="component-canvas-actions">
               <Switch label="Measure" checked={measure} onChange={setMeasure} />
               {button && <Switch label="Show focus" checked={showFocus} onChange={setShowFocus} />}

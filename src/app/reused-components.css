@@ -1,26 +1,10 @@
 .editor-field { display: grid; gap: 4px; min-inline-size: 0; }
-.editor-field :is(select,textarea) {
+.editor-field textarea {
   min-inline-size: 0; inline-size: 100%; min-block-size: 44px; padding: 8px 12px;
   border: 1px solid var(--polaris-color-border-control); border-radius: var(--polaris-radius-md);
   font: inherit; color: inherit; background: var(--polaris-color-bg-surface);
 }
 .editor-field textarea { resize: vertical; min-block-size: 84px; }
-.select-control { display: grid; position: relative; min-inline-size: 0; border-radius: inherit; }
-.select-control select {
-  appearance: none; box-sizing: border-box; inline-size: 100%; min-inline-size: 44px; min-block-size: 44px;
-  padding-inline-end: 44px;
-}
-.select-chevron {
-  position: absolute; inset-block: 0; inset-inline-end: 0; inline-size: 44px;
-  display: grid; place-items: center; color: var(--polaris-color-text-secondary); pointer-events: none;
-}
-.select-chevron::before {
-  content: ''; inline-size: 16px; block-size: 16px; background: currentColor;
-  mask: url('./assets/icon-chevron-down.svg') center / contain no-repeat;
-}
-@media (forced-colors: active) {
-  .select-chevron::before { forced-color-adjust: none; background: ButtonText; }
-}
 .editor-field small { color: var(--polaris-color-text-secondary); }
 .field:has(.number-input-controls) {
   display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; gap: 6px;

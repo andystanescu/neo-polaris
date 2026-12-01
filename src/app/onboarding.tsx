@@ -28,6 +28,7 @@ import { TypographyPage } from './typography-page.tsx'
 import { DimensionsPage } from './dimensions-page.tsx'
 import { ElevationPage } from './elevation-page.tsx'
 import { publishedFoundationState } from '../domain/foundation-publication.ts'
+import { useTheme } from './theme.ts'
 import { dimensionLabels } from '../domain/dimensions.ts'
 import { PublishedTypographyDocs, typographyLibraryDoc } from './typography-docs.tsx'
 import { ColoursPage } from './colours-page.tsx'
@@ -375,6 +376,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const libraryFoundation = typographyLibrary ? 'Typography' : iconsLibrary ? 'Icons' : 'Colours'
   const isHome = area.id === 'home' && !setupItem
   const release = useMemo(() => workspace ? publishedFoundationState(workspace) : undefined, [workspace])
+  const theme = useTheme()
   const publishedColourSettings = release?.colour?.settings
   const homeColourDraft = useMemo(() => isHome && workspace && !replayOnboarding ? readColourDraft(workspace) : undefined,
     [isHome, workspace, replayOnboarding])
@@ -589,9 +591,9 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         <p><a href={typographyLibraryDoc}>Typography documentation</a></p>
         <p><a href={iconsLibraryDoc}>Icons documentation</a></p>
       </section>}
-      {!setupItem && !selectedEntity && !componentEditor && !libraryDocument && ['components','patterns','layouts','library'].includes(area.id) && (visibleEntities.length
+      {!setupItem && !selectedEntity && !componentEditor && !libraryDocument && ['components','patterns','layouts','library'].includes(area.id) && (release && visibleEntities.length
         ? <ul className="catalogue-grid" aria-label={area.label}>{visibleEntities.map(entity =>
-          <EntityCard key={entity.id} project={project} entity={entity} library={area.id === 'library' && entity.kind === 'component'} />)}</ul>
+          <EntityCard key={entity.id} release={release} entity={entity} mode={theme} library={area.id === 'library' && entity.kind === 'component'} />)}</ul>
         : <p>This workspace has no {area.id === 'library' ? 'library items' : area.id} yet.</p>)}
       {workspace && isHome && <WorkspaceImportDialog dialogRef={importDialog} workspace={workspace} initialFiles={returnToImport}
         onUpload={onImportJson} onImport={onSaveWorkspace} />}

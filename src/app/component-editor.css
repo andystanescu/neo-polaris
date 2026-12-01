@@ -9,7 +9,7 @@
 .component-version-field { inline-size: 260px; max-inline-size: 100%; margin-block-start: 12px; }
 .component-canvas-panel .palettes-heading-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .component-canvas-panel .palettes-heading-title h2 { overflow-wrap: anywhere; }
-.component-canvas-panel .palettes-heading > .select-control { width: min(100%, 9rem); margin-inline-start: auto; }
+.component-canvas-panel .palettes-heading > .select-control { width: min(100%, 12rem); margin-inline-start: auto; }
 .component-options, .component-canvas-actions, .component-matrix-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .component-canvas-controls { display: flex; align-items: end; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
 .component-canvas-actions { align-items: end; }

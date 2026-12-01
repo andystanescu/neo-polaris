@@ -42,16 +42,10 @@
 .type-role[data-role='None'] { background: var(--polaris-color-bg-surface); border-style: dashed; border-color: var(--polaris-color-border-control); }
 [data-theme='dark'] .type-role[data-role='Secondary'] { color: #9ed6e6; background: #193749; }
 [data-theme='dark'] .type-role[data-role='Accent'] { color: #ffce75; background: #443018; }
-.type-role:has(select) { padding: 0; }
 .type-chevron {
   content: ''; inline-size: 12px; block-size: 12px; background: currentColor;
   mask: url('./assets/icon-chevron-down.svg') center / contain no-repeat;
 }
-.type-role .select-chevron { color: inherit; }
-.type-role .select-control { max-inline-size: 138px; }
-.type-role select { color: inherit; font: inherit; border: 0; background: transparent; border-radius: inherit;
-  padding-inline: 8px 44px; cursor: pointer; }
-.type-role select option { background: var(--polaris-color-bg-surface); color: var(--polaris-color-text-primary); }
 .type-family-menu { grid-column: 3; grid-row: 1; }
 .type-family-menu summary, .type-remove-family {
   display: grid; place-items: center; list-style: none; cursor: pointer; inline-size: 30px; block-size: 32px;
@@ -136,6 +130,9 @@
 .type-font-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .type-font-card { min-block-size: 82px; inline-size: 100%; }
 .type-font-selected { margin-inline-start: auto; flex: none; }
+.type-role-assignments { display: grid; gap: 8px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.type-role-assignments legend { margin-block-end: 6px; padding: 0; font-weight: 600; }
+.type-role-assignments .field { min-inline-size: 0; }
 .type-edit-family fieldset { min-inline-size: 0; padding: 0; margin: 0; border: 0; }
 .type-edit-family legend { font-weight: 600; margin-block-end: 6px; }
 .type-weight { display: grid; grid-template-columns: 20px auto 1fr; gap: 8px; align-items: center; min-block-size: 36px; }

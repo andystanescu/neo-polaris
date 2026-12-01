@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ComponentPropsWithRef, ReactNode } from 'react'
+import { SelectControl, type SelectControlProps } from './select-control.tsx'
 import './reused-components.css'
+
+export { SelectControl } from './select-control.tsx'
 
 type FieldProps = ComponentPropsWithRef<'input'> & {
   label: string
@@ -50,19 +53,17 @@ export function PasswordInput({ revealed, onReveal, ...input }: Omit<FieldProps,
 
 type SupplementalField = { label: string; helper?: string; error?: string }
 
-export function NativeSelect(props: ComponentPropsWithRef<'select'>) {
-  return <span className="select-control">
-    <select {...props} />
-    <span className="select-chevron" aria-hidden="true" />
-  </span>
-}
-
-export function SelectInput({ label, helper, error, ...props }: ComponentPropsWithRef<'select'> & SupplementalField) {
-  const id = useId()
-  return <div className="field editor-field">
-    <label htmlFor={id}>{label}</label>
-    <NativeSelect {...props} id={id} aria-invalid={Boolean(error)} aria-describedby={error || helper ? id + '-detail' : undefined} />
-    {(error || helper) && <small id={id + '-detail'}>{error ?? helper}</small>}
+export function SelectInput({ label, helper, error, ...props }: SelectControlProps & SupplementalField) {
+  const fieldId = useId()
+  const id = props.id ?? fieldId
+  const description = error ?? helper
+  const describedBy = [props['aria-describedby'], description ? id + '-detail' : undefined].filter(Boolean).join(' ') || undefined
+  return <div className="field editor-field select-field">
+    <label htmlFor={id} id={id + '-label'}>{label}</label>
+    <SelectControl {...props} id={id} aria-invalid={error ? true : props['aria-invalid']} aria-describedby={describedBy}
+      aria-labelledby={props['aria-labelledby'] ?? (props['aria-label'] ? undefined : id + '-label')} />
+    {description && <small className="select-help" data-error={Boolean(error) || undefined} id={id + '-detail'}>
+      {error && <span className="select-icon" data-icon="alert" aria-hidden="true" />}{description}</small>}
   </div>
 }
 

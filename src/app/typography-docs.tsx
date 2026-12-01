@@ -6,7 +6,6 @@ import { typeCategory, typeFamily, typeStyleIds, typeStyleName, typographyRoles,
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import { DocsTemplate, type DocsDownload, type DocSectionsContent } from './docs-template.tsx'
 import { docDataTable, docGuidance } from './doc-generated-content.tsx'
-import { TypographyFonts } from './typography-components.tsx'
 import { typographyScaleChecks } from './typography-scale.tsx'
 import { typographyMetric } from './typography-styles.tsx'
 import './typography.css'
@@ -130,7 +129,7 @@ export function TypographyDocs({ design, section, onChange, lastChange, download
 export function PublishedTypographyDocs({ workspace, section }: { workspace: WorkspaceDraft; section: string | undefined }) {
   const version = workspace.typographyHistory?.filter(version => version.publishedAt)
     .sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''))[0]
-  return version ? <><TypographyFonts families={version.settings.families} design={version} /><TypographyDocs design={version} section={section} /></>
+  return version ? <TypographyDocs design={version} section={section} />
     : <section className="onboarding-panel"><h2>Typography documentation</h2><p>Publish a Typography version to make its documentation available here.</p>
       <p><a href={typographyRoute + '/history'}>Open Typography history</a></p></section>
 }

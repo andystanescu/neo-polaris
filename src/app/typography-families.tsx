@@ -3,10 +3,10 @@ import { fontLibrary, missingTypographyRoles, replaceTypographyFamily, typeCateg
   type FontKind, type TypographyDesign, type TypographyFamily, type TypographyRole } from '../domain/typography.ts'
 import { FilterTag } from './filter-tag.tsx'
 import { TextInput, SelectInput } from './form-fields.tsx'
-import { FamilyRow, FontCard, RoleChip, TypographyDialog, TypographyFonts } from './typography-components.tsx'
+import { FamilyRow, FontCard, RoleChip, TypographyDialog } from './typography-components.tsx'
 import plus from './assets/icon-plus.svg'
 
-type FamilyAction = 'edit' | 'role' | 'replace' | 'delete'
+type FamilyAction = 'edit' | 'replace' | 'delete'
 type PanelDialog = { kind: 'choose' } | { kind: FamilyAction; family: TypographyFamily }
 
 function heldRoles(design: TypographyDesign, name: string) {
@@ -17,10 +17,10 @@ function usedStyles(design: TypographyDesign, name: string) {
   return Object.keys(design.styles).filter(id => typeFamily(design, id)?.name === name)
 }
 
-function assignRole(design: TypographyDesign, family: string, oldRole: TypographyRole | undefined, role: TypographyRole | undefined) {
+function assignRole(design: TypographyDesign, role: TypographyRole, family: string) {
   const roles = { ...design.settings.roles }
-  if (oldRole) delete roles[oldRole]
-  if (role) roles[role] = family
+  if (family) roles[role] = family
+  else delete roles[role]
   return { ...design, settings: { ...design.settings, roles } }
 }
 
@@ -38,9 +38,8 @@ export function TypographyFamilies({ design, selected, onSelect, onChange, onDel
       selected={selected === family.name} onSelect={() => onSelect(selected === family.name ? undefined : family.name)}
       detail={family.kind + ' · ' + usedStyles(design, family.name).length + ' styles'}
       deleteDisabled={families.length <= 1} onAction={kind => setDialog({ kind, family })}>
-      {(heldRoles(design, family.name).length ? heldRoles(design, family.name) : [undefined]).map(role => <RoleChip key={role ?? 'none'}
-        role={role} roles={roles} label={(role ?? 'Assign role') + ' for ' + family.name}
-        onChange={next => onChange(assignRole(design, family.name, role, next))} />)}
+      {typographyRoles.filter(role => roles[role] === family.name).map(role => <RoleChip key={role} role={role} />)}
+      {!Object.values(roles).includes(family.name) && <RoleChip />}
     </FamilyRow>)}</ul> : <p className="type-note">Choose a family to start defining type styles.</p>}
     <div className="type-roles-summary">
       <h3>Roles · what each one styles</h3>
@@ -50,9 +49,9 @@ export function TypographyFamilies({ design, selected, onSelect, onChange, onDel
     </div>
     <button className="onboarding-button type-choose" type="button" aria-haspopup="dialog" onClick={() => setDialog({ kind: 'choose' })}>
       <img src={plus} width="16" height="16" alt="" />Choose families</button>
-    <p className="type-note">Change a role from its chip. Edit, replace or delete a family from its actions.</p>
+    <p className="type-note">Assign roles in Choose families. Edit, replace or delete a family from its actions.</p>
     {dialog?.kind === 'choose' && <ChooseFamilies design={design} onClose={dismiss} onCommit={commit} />}
-    {dialog && (dialog.kind === 'edit' || dialog.kind === 'role') && <EditFamily design={design} family={dialog.family} onClose={dismiss}
+    {dialog?.kind === 'edit' && <EditFamily design={design} family={dialog.family} onClose={dismiss}
       onCommit={commit} onAction={kind => setDialog({ kind, family: dialog.family })} />}
     {dialog && (dialog.kind === 'replace' || dialog.kind === 'delete') && <ReplaceFamily key={dialog.kind + dialog.family.name}
       design={design} family={dialog.family} replacing={dialog.kind === 'replace'} onClose={dismiss}
@@ -65,7 +64,6 @@ function ChooseFamilies({ design, onClose, onCommit }: { design: TypographyDesig
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState<FontKind[]>([])
   const { families, roles } = draft.settings
-  const availableRoles = typographyRoles.filter(role => !roles[role])
   const library = [...new Map([...fontLibrary, ...design.settings.families].map(family => [family.name, family])).values()]
   const matches = library.filter(family => family.name.toLowerCase().includes(query.trim().toLowerCase()) &&
     (!filters.length || filters.includes(family.kind)))
@@ -79,11 +77,10 @@ function ChooseFamilies({ design, onClose, onCommit }: { design: TypographyDesig
     if (families.length >= 4) return
     const next = { ...draft, settings: { ...draft.settings, families: [...families, family] } }
     const role = family.kind === 'Mono' && !roles.Mono ? 'Mono' : (['Primary', ...missing, 'Secondary', 'Mono'] as const).find(role => !roles[role])
-    setDraft(role ? assignRole(next, family.name, undefined, role) : next)
+    setDraft(role ? assignRole(next, role, family.name) : next)
   }
   return <TypographyDialog title="Choose families and roles" wide onClose={onClose}
     description="Pick up to four families and give each one a role. Categories follow the family assigned to their role.">
-    <TypographyFonts families={fontLibrary.map(family => ({ ...family, loaded: [400] }))} />
     <div className="type-library-layout">
       <div>
         <div className="type-library-filters">
@@ -106,13 +103,19 @@ function ChooseFamilies({ design, onClose, onCommit }: { design: TypographyDesig
         <p className="type-note">A family can hold more than one role. Each role has one family.</p>
         <ul className="type-family-list">{families.map(family => <FamilyRow key={family.name} family={family}
           detail={draft.settings.categories.filter(category => roles[category.role] === family.name).map(category => category.name).join(', ') || 'No categories use it'}>
-          {heldRoles(draft, family.name).map(role => <RoleChip key={role}
-            role={role} roles={roles} label={role + ' for ' + family.name}
-            onChange={next => setDraft(assignRole(draft, family.name, role, next))} />)}
-          {availableRoles.length > 0 && <RoleChip options={availableRoles} label={'Assign role for ' + family.name}
-            onChange={next => setDraft(assignRole(draft, family.name, undefined, next))} />}
           <button type="button" className="type-remove-family" aria-label={'Remove ' + family.name} onClick={() => toggle(family)}>×</button>
         </FamilyRow>)}</ul>
+        <fieldset className="type-role-assignments">
+          <legend>Role assignments</legend>
+          {typographyRoles.map(role => <SelectInput key={role} label={role} value={roles[role] ?? ''} disabled={!families.length}
+            onChange={event => {
+              const family = event.currentTarget.value
+              setDraft(previous => assignRole(previous, role, family))
+            }}>
+            <option value="">Unassigned</option>
+            {families.map(family => <option key={family.name} value={family.name}>{family.name}</option>)}
+          </SelectInput>)}
+        </fieldset>
         <p className="type-note" role="status">{missingOverrides ? 'Replace families used by style overrides from the Families panel.'
           : missing.length ? 'Assign a family to ' + missing.join(', ') + '.' : 'Every role in use has a family.'}</p>
       </aside>
@@ -128,24 +131,17 @@ function EditFamily({ design, family, onClose, onCommit, onAction }: {
   design: TypographyDesign; family: TypographyFamily; onClose: () => void; onCommit: (design: TypographyDesign) => void
   onAction: (kind: 'replace' | 'delete') => void
 }) {
-  const [draft, setDraft] = useState(design)
   const [fallback, setFallback] = useState(family.fallback ?? '')
   const [loaded, setLoaded] = useState(() => new Set(family.loaded ?? family.weights))
-  const styles = usedStyles(draft, family.name)
+  const styles = usedStyles(design, family.name)
   const usedByWeight = new Map<number, string[]>()
   for (const id of styles) {
-    const weight = draft.styles[id]?.fontWeight
+    const weight = design.styles[id]?.fontWeight
     if (weight !== undefined) usedByWeight.set(weight, [...usedByWeight.get(weight) ?? [], id])
   }
-  const missing = missingTypographyRoles(draft)
   const available = [...new Set([...family.weights, ...usedByWeight.keys()])].sort((a, b) => a - b)
   return <TypographyDialog title={'Edit ' + family.name} description={family.kind + ' · ' + styles.length + ' styles use it'} onClose={onClose}>
     <div className="type-edit-family">
-      <fieldset><legend>Roles</legend><div className="type-filter-tags">{typographyRoles.map(role => {
-        const assigned = draft.settings.roles[role] === family.name
-        return <FilterTag key={role} label={role} selected={assigned}
-          onClick={() => setDraft(assignRole(draft, family.name, assigned ? role : undefined, assigned ? undefined : role))} />
-      })}</div>{missing.length > 0 && <p className="type-note">Still needs a family: {missing.join(', ')}.</p>}</fieldset>
       <fieldset><legend>Weights to load</legend><p className="type-note">Weights used by a style stay selected.</p>
         {available.length ? available.map(weight => <label className="type-weight" key={weight}>
           <input type="checkbox" checked={loaded.has(weight) || usedByWeight.has(weight)} disabled={usedByWeight.has(weight)}
@@ -155,7 +151,7 @@ function EditFamily({ design, family, onClose, onCommit, onAction }: {
               else next.add(weight)
               return next
             })} />
-          <span>{weight}</span><small>{usedByWeight.get(weight)?.map(id => typeStyleName(draft, id)).join(', ') || 'Not used'}</small>
+          <span>{weight}</span><small>{usedByWeight.get(weight)?.map(id => typeStyleName(design, id)).join(', ') || 'Not used'}</small>
         </label>) : <p className="type-note">This imported family has no recorded weight inventory.</p>}
       </fieldset>
       <TextInput label="Fallback stack" value={fallback} placeholder="system-ui, sans-serif" error={undefined} onChange={event => setFallback(event.currentTarget.value)} />
@@ -167,7 +163,7 @@ function EditFamily({ design, family, onClose, onCommit, onAction }: {
       disabled={design.settings.families.length <= 1} onClick={() => onAction('delete')}>Delete family…</button>
       <button className="onboarding-button" type="button" onClick={onClose}>Cancel</button>
       <button className="onboarding-button" data-primary="true" type="button" onClick={() => onCommit({
-        ...draft, settings: { ...draft.settings, families: draft.settings.families.map(item => item.name === family.name
+        ...design, settings: { ...design.settings, families: design.settings.families.map(item => item.name === family.name
           ? { ...item, fallback: fallback.trim(), loaded: available.filter(weight => loaded.has(weight) || usedByWeight.has(weight)) } : item) },
       })}>Save changes</button>
     </footer>

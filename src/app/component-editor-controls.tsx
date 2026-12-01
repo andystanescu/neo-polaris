@@ -18,6 +18,7 @@ import focus from './assets/component-focus.svg'
 import book from './assets/icon-book-open.svg'
 import eye from './assets/eye.svg'
 import chevron from './assets/icon-chevron-down.svg'
+import './component-editor.css'
 
 export type FoundationRelease = ReturnType<typeof publishedFoundationState>
 export type PreviewMode = 'light' | 'dark'

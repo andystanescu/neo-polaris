@@ -1,9 +1,11 @@
-import type { CSSProperties } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { resolveComposition, type ResolvedComposition } from '../domain/composition.ts'
-import type { Entity, Project } from '../domain/project.ts'
+import type { ComponentVersion, Entity, Project } from '../domain/project.ts'
+import { firstComponentCell, openComponent } from '../domain/component-editor.ts'
 import { describeTypography, type Foundations, type FoundationValue } from '../domain/foundations.ts'
 import { paletteShadeSteps, splitColours, type Colours, type ColourWorkingDraft, type SemanticBindings } from '../domain/colours.ts'
 import { ComponentCard } from './component-card.tsx'
+import { ComponentSpecimen, type FoundationRelease, type PreviewMode } from './component-editor-controls.tsx'
 import { FoundationTokenGroups } from './foundation-token-groups.tsx'
 import { dimensionKinds, dimensionValue, openDimensions, type DimensionSettings } from '../domain/dimensions.ts'
 
@@ -41,13 +43,43 @@ export function CompositionPreview({ node, width }: { node: ResolvedComposition;
   })}</div>
 }
 
-export function EntityCard({ project, entity, library = false }: { project: Project; entity: Entity; library?: boolean }) {
+function ComponentCardSpecimen({ version, release, mode }: { version: ComponentVersion; release: FoundationRelease; mode: PreviewMode }) {
+  const frame = useRef<HTMLDivElement>(null)
+  const specimen = useRef<HTMLDivElement>(null)
+  const [scale, setScale] = useState(1)
+  useLayoutEffect(() => {
+    const available = frame.current
+    const sample = specimen.current
+    if (!available || !sample) return
+    const fit = () => {
+      if (!sample.offsetWidth || !sample.offsetHeight) return
+      setScale(Math.min(1, available.clientWidth / sample.offsetWidth, available.clientHeight / sample.offsetHeight))
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(available)
+    observer.observe(sample)
+    return () => observer.disconnect()
+  }, [])
+  return <div className="catalogue-specimen-frame" ref={frame} data-mode={mode}>
+    <div className="catalogue-specimen-sample" ref={specimen} style={{ scale }}>
+      <ComponentSpecimen version={version} cell={firstComponentCell(openComponent(version))} release={release} mode={mode} />
+    </div>
+  </div>
+}
+
+export function EntityCard({ release, entity, mode, library = false }: {
+  release: FoundationRelease; entity: Entity; mode: PreviewMode; library?: boolean
+}) {
+  const project = release.project
   const version = library ? libraryVersion(project, entity) : currentVersion(project, entity)
   let preview
   let invalid = false
   if (version) {
+    if (version.kind === 'component') preview = <ComponentCardSpecimen version={version} release={release} mode={mode} />
     try {
-      preview = <CompositionPreview node={resolveComposition(project, { kind: entity.kind, entityId: entity.id, versionId: version.id })} />
+      const composition = resolveComposition(project, { kind: entity.kind, entityId: entity.id, versionId: version.id })
+      if (version.kind !== 'component') preview = <CompositionPreview node={composition} />
     } catch { invalid = true }
   }
   return <ComponentCard title={entity.name} version={version?.number}

@@ -6,7 +6,7 @@ import { flattenTypography, missingTypographyRoles, openTypography, reconcileTyp
 import { PageHeader, SaveStatus } from './page-header.tsx'
 import { readTypographyDraft, writeTypographyDraft, type SaveWorkspace } from './preview-session.ts'
 import { useToast } from './toast.tsx'
-import { TypographyDialog, TypographyFonts } from './typography-components.tsx'
+import { TypographyDialog } from './typography-components.tsx'
 import { TypographyDocs, typographyRoute } from './typography-docs.tsx'
 import { TypographyFamilies } from './typography-families.tsx'
 import { TypographyHistory, restoreTypographyChange } from './typography-history.tsx'
@@ -106,7 +106,6 @@ export function TypographyPage({ workspace, view, section, titleRef, onSave, per
   }
   const storageStatus = persistDraft ? draftStored : undefined
   return <>
-    <TypographyFonts families={design.settings.families} design={design} />
     <PageHeader title="Typography" id="workspace-home" titleRef={titleRef} description={descriptions[tab]!}
       ancestors={[{ label: 'Foundations', href: '#foundations' }]}
       status={draft ? <SaveStatus state="unsaved" draftStored={storageStatus} /> : justSaved ? <SaveStatus state="saved" /> : undefined}
