@@ -424,7 +424,7 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
             <p className="component-note">{selectedTitle} · {appearanceLabels[mode]}</p>
             {entity?.figmaDraft && <a href={entity.figmaDraft.url} target="_blank" rel="noreferrer">Open source in Figma</a>}
           </EditorPanel>
-          <VariantMatrix title="Variants × states" {...{ version, cell, release, mode, checks }} onSelect={selectCell}
+          <VariantMatrix title="Variants & States" {...{ version, cell, release, mode, checks }} onSelect={selectCell}
             onAdd={axis => open({ kind: 'axis', axis })} onRename={(axis, value) => open({ kind: 'renameAxis', axis, value })}
             onRemove={(axis, value) => open({ kind: 'removeAxis', axis, value })} />
         </div>

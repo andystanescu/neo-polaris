@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import spinner from './assets/version-picker-spinner.svg'
+import { dropdownBounds, observeDropdownViewport, touchDropdownLayout } from './dropdown-viewport.ts'
 import './version-picker.css'
 
 export type VersionOption = { id: string; label: string; status: 'Latest' | 'Older' | 'Draft'; meta?: string; disabled?: boolean }
@@ -31,9 +32,10 @@ export function VersionPicker({ label, versions, selected, onChange, heading = '
   const [query, setQuery] = useState('')
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
-  const initialFocus = useRef<'selected' | 'first' | 'last'>('selected')
+  const initialFocus = useRef<'selected' | 'first' | 'last' | 'trigger'>('selected')
   const typeahead = useRef({ text: '', at: 0 })
   const id = useId()
   const current = versions.find(version => version.id === selected) ?? currentVersion ?? versions[0]
@@ -43,6 +45,22 @@ export function VersionPicker({ label, versions, selected, onChange, heading = '
     .sort((a, b) => Number(b.status === 'Draft') - Number(a.status === 'Draft'))
   const options = () => [...(list.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:not([aria-disabled="true"])') ?? [])]
 
+  useLayoutEffect(() => {
+    const button = trigger.current
+    const panel = menu.current
+    if (!open || !button || !panel) return
+    const positionMenu = () => {
+      const { left, top, bottom, width, maxHeight } = dropdownBounds(button, 338)
+      panel.style.setProperty('--version-menu-left', left)
+      panel.style.setProperty('--version-menu-top', top)
+      panel.style.setProperty('--version-menu-bottom', bottom)
+      panel.style.setProperty('--version-menu-width', width)
+      panel.style.setProperty('--version-menu-height', maxHeight)
+    }
+    positionMenu()
+    return observeDropdownViewport(panel, positionMenu)
+  }, [open])
+
   useEffect(() => {
     if (!open) return
     const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:not([aria-disabled="true"])') ?? [])]
@@ -50,7 +68,8 @@ export function VersionPicker({ label, versions, selected, onChange, heading = '
     const focused = start === 'last' ? buttons.at(-1) : start === 'first' ? buttons[0]
       : search.current ?? buttons.find(button => button.getAttribute('aria-selected') === 'true') ?? buttons[0]
     const focusTarget = focused ?? list.current
-    focusTarget?.focus()
+    if (start === 'trigger') trigger.current?.focus({ preventScroll: true })
+    else focusTarget?.focus()
     function dismiss(event: PointerEvent) {
       if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false)
     }
@@ -114,17 +133,17 @@ export function VersionPicker({ label, versions, selected, onChange, heading = '
   const drafts = choices.filter(version => version.status === 'Draft')
   const published = choices.filter(version => version.status !== 'Draft')
   return <div className="version-picker" data-size={size} ref={root} onKeyDown={navigate}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}>
+    onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}>
     {size === 'small' && <span className="version-picker-label">{label}</span>}
     {current ? <button className="version-picker-trigger" type="button" ref={trigger} disabled={disabled}
       aria-label={`${label} ${current.label}, ${current.status}`} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined}
-      onClick={() => open ? close() : show('selected')} onKeyDown={event => {
+      onClick={event => open ? close() : show(event.detail && window.matchMedia(touchDropdownLayout).matches ? 'trigger' : 'selected')} onKeyDown={event => {
         if (open || !['ArrowDown', 'ArrowUp'].includes(event.key)) return
         event.preventDefault()
         show(event.key === 'ArrowDown' ? 'first' : 'last')
       }}>{summary}<span className="version-picker-icon" data-icon="chevron" aria-hidden="true" /></button>
       : <div className="version-picker-trigger" data-new="true">{summary}</div>}
-    {open && current && <div className="version-picker-menu">
+    {open && current && <div className="version-picker-menu" ref={menu}>
       {long && <label className="version-picker-search"><span className="version-picker-icon" data-icon="search" aria-hidden="true" />
         <input ref={search} type="search" aria-label="Find a version" placeholder="Find a version" value={query} onChange={event => setQuery(event.target.value)} />
         <kbd aria-hidden="true">{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd>

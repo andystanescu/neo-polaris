@@ -130,11 +130,12 @@ export function VariantMatrix({ title, version, cell, release, mode, checks, onS
         {renameControl('sizes', cell.size)}
         {removeControl('sizes', cell.size)}
         {onAdd && <button type="button" className="doc-add" onClick={() => onAdd('sizes')}>+ Add size</button>}
+        {onAdd && <button type="button" className="doc-add" onClick={() => onAdd('variants')}>+ Add variant</button>}
       </div>}
     </div>
-    <div className="component-matrix-scroll"><table className="component-matrix">
-      <thead><tr><td></td>{settings.variants.map(name => <th key={name} scope="col">{axisHeading('variants', name)}</th>)}
-        {onAdd && <th scope="col"><button type="button" className="component-add-cell" onClick={() => onAdd('variants')}>+ Add variant</button></th>}</tr></thead>
+    <div className="component-matrix-scroll"><table className="component-matrix"
+      style={{ '--matrix-columns': settings.variants.length + 1 } as CSSProperties}>
+      <thead><tr><th scope="col">State</th>{settings.variants.map(name => <th key={name} scope="col">{axisHeading('variants', name)}</th>)}</tr></thead>
       <tbody>{settings.states.map(state => <tr key={state}><th scope="row">{axisHeading('states', state)}</th>
         {settings.variants.map(variant => {
           const candidate = { state, variant, size: cell.size }

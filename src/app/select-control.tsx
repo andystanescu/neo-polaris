@@ -1,6 +1,7 @@
-import { Children, Fragment, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Children, Fragment, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ComponentPropsWithRef, CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import spinner from './assets/version-picker-spinner.svg'
+import { dropdownBounds, observeDropdownViewport, touchDropdownLayout } from './dropdown-viewport.ts'
 import './select-control.css'
 
 type OptionState = { kind: 'loading' } | { kind: 'error'; retry?: () => void }
@@ -47,19 +48,9 @@ function readGroups(children: ReactNode) {
   return groups
 }
 
-const nativeQuery = '(width < 680px), (pointer: coarse)'
-function preferNative() {
-  return window.matchMedia(nativeQuery).matches || typeof HTMLElement.prototype.showPopover !== 'function'
-}
-function observeNative(notify: () => void) {
-  const query = window.matchMedia(nativeQuery)
-  query.addEventListener('change', notify)
-  return () => query.removeEventListener('change', notify)
-}
 
 export function SelectControl({ children, placeholder, density = 'medium', leadingIcon, loading = false, optionState, emptyAction,
   value, defaultValue, ref, onChange, onFocus, ...props }: SelectControlProps) {
-  const simpleDevice = useSyncExternalStore(observeNative, preferNative, () => true)
   const id = useId()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -75,7 +66,8 @@ export function SelectControl({ children, placeholder, density = 'medium', leadi
   const hasEmptyOption = options.some(option => option.value === '')
   const needsPlaceholder = placeholder !== undefined && !hasEmptyOption
   const hasSearch = options.filter(option => !option.disabled).length > 10
-  const custom = !simpleDevice && !props.multiple && !props.required && (props.size ?? 1) <= 1
+  const custom = typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function' &&
+    !props.multiple && !props.required && (props.size ?? 1) <= 1
   const selectedValue = value ?? nativeValue ?? defaultValue ?? options.find(option => !option.disabled)?.value
   const selected = options.find(option => option.value === String(selectedValue))
   const emptyValue = !selected || (selected.disabled && selected.value === '')
@@ -120,14 +112,9 @@ export function SelectControl({ children, placeholder, density = 'medium', leadi
     const button = trigger.current
     const panel = popup.current
     if (!button || !panel) return
-    const rect = button.getBoundingClientRect()
-    const fieldBottom = button.closest('.select-field')?.getBoundingClientRect().bottom ?? rect.bottom
-    const below = window.innerHeight - fieldBottom - 16
-    const above = rect.top - 16
-    const flip = below < 260 && above > below
-    Object.assign(panel.style, { left: rect.left + 'px', width: rect.width + 'px',
-      top: flip ? 'auto' : (fieldBottom + 8) + 'px', bottom: flip ? (window.innerHeight - rect.top + 8) + 'px' : 'auto',
-      maxHeight: Math.max(0, flip ? above : below) + 'px' })
+    const width = Math.max(button.getBoundingClientRect().width, window.matchMedia(touchDropdownLayout).matches ? 160 : 0)
+    const fieldBottom = button.closest('.select-field')?.getBoundingClientRect().bottom
+    Object.assign(panel.style, dropdownBounds(button, width, fieldBottom))
   }
 
   function show(keyboard = false, first?: 'first' | 'last') {
@@ -140,21 +127,13 @@ export function SelectControl({ children, placeholder, density = 'medium', leadi
     positionPopup()
     popup.current.showPopover()
     setOpen(true)
-    if (hasSearch && !optionState) searchInput.current?.focus()
+    if (hasSearch && !optionState && (keyboard || !window.matchMedia(touchDropdownLayout).matches)) {
+      searchInput.current?.focus({ preventScroll: true })
+    }
   }
 
   useEffect(() => {
-    if (!open || !custom) return
-    function reposition(event: Event) {
-      if (event.target instanceof Node && popup.current?.contains(event.target)) return
-      positionPopup()
-    }
-    window.addEventListener('resize', reposition)
-    window.addEventListener('scroll', reposition, true)
-    return () => {
-      window.removeEventListener('resize', reposition)
-      window.removeEventListener('scroll', reposition, true)
-    }
+    if (open && custom && popup.current) return observeDropdownViewport(popup.current, positionPopup)
   }, [open, custom])
 
   useEffect(() => {
@@ -233,8 +212,8 @@ export function SelectControl({ children, placeholder, density = 'medium', leadi
         title={props.title} tabIndex={props.tabIndex}
         ref={trigger} aria-label={props['aria-label']} aria-labelledby={props['aria-labelledby']} aria-describedby={props['aria-describedby']}
         aria-invalid={props['aria-invalid']} aria-expanded={open} aria-controls={menuId} aria-haspopup="listbox" aria-busy={loading || undefined}
-        aria-activedescendant={hasSearch ? undefined : activeId} disabled={disabled} data-placeholder={emptyValue || undefined}
-        onClick={() => open ? close() : show()} onKeyDown={event => navigate(event, false)}>
+        aria-activedescendant={activeId} disabled={disabled} data-placeholder={emptyValue || undefined}
+        onClick={event => open ? close() : show(event.detail === 0)} onKeyDown={event => navigate(event, false)}>
         {icon}<span className="select-value">{selectedText}</span>{chevron}
       </button>
       <div className="select-popup" popover="auto" ref={popup} onToggle={event => {

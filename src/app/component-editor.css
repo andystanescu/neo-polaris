@@ -114,20 +114,28 @@
 .component-inline-settings > h3, .component-inline-settings > p { margin: 0; }
 .component-matrix-controls { justify-content: space-between; }
 .component-matrix-scroll { overflow: auto; }
-.component-matrix { width: 100%; border-spacing: 6px; font-size: 12px; }
+.component-matrix {
+  table-layout: fixed;
+  width: max(calc(25% * min(4, var(--matrix-columns))), calc(3.75rem * var(--matrix-columns) + 4px));
+  border-spacing: 4px;
+  font-size: 12px;
+}
 .component-matrix th { text-align: start; font-weight: 600; overflow-wrap: anywhere; }
-.component-axis-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.component-axis-actions { display: flex; align-items: center; }
+.component-axis-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.component-axis-actions { display: flex; flex-wrap: wrap; align-items: center; }
 .component-variant-cell, .component-add-cell {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   align-content: center;
   width: 100%;
-  min-width: 6.5rem;
   min-height: 56px;
   padding: 4px;
   position: relative;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
+.component-variant-cell .component-specimen { min-width: 0; }
 .component-add-cell { border-style: dashed; min-height: 44px; }
 .component-cell-marker { position: absolute; inset: 5px 5px auto auto; }
 .component-variant-cell[data-result="fail"], .component-cell-marker[data-tone="fail"] { color: var(--polaris-color-text-danger, #d23645); }

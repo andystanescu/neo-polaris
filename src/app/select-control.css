@@ -134,7 +134,7 @@
 }
 .select-popup:popover-open { display: flex; flex-direction: column; gap: 2px; }
 .select-options, .select-option-group { display: grid; gap: 2px; }
-.select-options { min-block-size: 0; max-block-size: 334px; overflow: auto; scrollbar-width: thin; }
+.select-options { min-block-size: 0; max-block-size: 334px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .select-option {
   position: relative;
   display: flex;
@@ -188,6 +188,11 @@
 .select-message strong, .select-message-action { display: flex; align-items: center; gap: 8px; }
 .select-message-action { justify-self: start; padding: 4px 0; border: 0; background: none; color: var(--polaris-color-text-link); font-weight: 600; text-decoration: none; }
 .select-message-action:hover { text-decoration: underline; }
+@media (width < 680px), (pointer: coarse) {
+  .select-option, .select-message-action { min-block-size: 44px; }
+  .select-clear { inline-size: 44px; block-size: 44px; }
+  .select-search input { font-size: 16px; }
+}
 @media (forced-colors: active) {
   .select-chevron::before, .select-leading-icon::before, .select-icon { forced-color-adjust: none; background: ButtonText; }
   :is(.select-native, .select-trigger):is(:focus-visible, [aria-expanded='true']), .select-option[data-active] { outline: 2px solid Highlight; outline-offset: -2px; }
