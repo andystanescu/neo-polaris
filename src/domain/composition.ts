@@ -1,4 +1,6 @@
 import { resolveProperty, resolveToken } from './foundations.ts'
+import { segmentTypography } from './segmented-pattern.ts'
+import { filterPresentation, resolveFilterValues, type FilterPresentation } from './filter-tag-design.ts'
 import type { Foundations } from './foundations.ts'
 import { resolveVersion } from './project.ts'
 import type { Arrangement, ComponentVersion, LayoutVersion, PatternVersion, Project, Reference, Region, Version } from './project.ts'
@@ -17,6 +19,9 @@ type ResolvedElement = {
   readonly accessibleName?: string
   readonly styles: ResolvedProperties
   readonly focus?: ButtonFocus
+  readonly segment?: true
+  readonly segmentSelected?: boolean
+  readonly filter?: FilterPresentation
   readonly icon?: { src: string; position: 'Leading' | 'Trailing' | 'Both'; size: number; colour?: string; label?: string }
 }
 
@@ -29,9 +34,16 @@ type ResolvedRegion = {
 
 export type ResolvedComposition = { readonly properties: ResolvedProperties } & (
   | { readonly kind: 'component'; readonly version: ComponentVersion; readonly element: ResolvedElement }
-  | { readonly kind: 'pattern'; readonly version: PatternVersion; readonly regions: readonly ResolvedRegion[] }
+  | { readonly kind: 'pattern'; readonly version: PatternVersion; readonly regions: readonly ResolvedRegion[];
+    readonly segmented?: SegmentedPresentation; readonly filter?: FilterPresentation }
   | { readonly kind: 'layout'; readonly version: LayoutVersion; readonly regions: readonly ResolvedRegion[] }
 )
+
+export type SegmentedPresentation = {
+  label: string
+  track: ResolvedProperties
+  options: readonly { label: string; value: string; style: ResolvedProperties }[]
+}
 
 function resolveArrangement(foundations: Foundations, arrangement: Arrangement): ResolvedArrangement {
   return {
@@ -51,6 +63,10 @@ function regionAccepts(
   child: Version,
 ): child is ComponentVersion | PatternVersion {
   return child.kind !== 'layout' &&
+    (owner.kind !== 'pattern' || owner.presentation !== 'filter-tag-group' ||
+      (child.kind === 'component' && child.structure.presentation === 'filter-tag')) &&
+    (owner.kind !== 'pattern' || owner.presentation !== 'segmented-control' ||
+      (child.kind === 'component' && child.structure.presentation === 'segment')) &&
     (owner.kind === 'layout' || child.kind === 'component') &&
     region.accepts.kinds.includes(child.kind) &&
     region.accepts.purposes.includes(child.contract.purpose)
@@ -71,6 +87,9 @@ export function listRegionOptions(project: Project, owner: Reference<'pattern' |
 
 function resolveElement(version: ComponentVersion, properties: ResolvedProperties, project: Project, darkElevation?: DarkElevationStyles): ResolvedElement {
   const { element, content, styles } = version.structure
+  if (version.structure.presentation === 'filter-tag' || version.structure.presentation === 'filter-tag-group') {
+    return { element, styles: {}, filter: resolveFilterPresentation(version, project, properties) }
+  }
   const button = isButtonContract(version)
   const resolvedStyles = Object.fromEntries(Object.entries(styles).filter(([, property]) =>
     !button || buttonBindingEnabled(version, property)).map(([style, property]) => {
@@ -80,6 +99,10 @@ function resolveElement(version: ComponentVersion, properties: ResolvedPropertie
   }))
   const surface = componentDarkElevation(version, darkElevation)?.backgroundColor
   if (surface) resolvedStyles.backgroundColor = surface
+  if (version.structure.presentation === 'segment') {
+    return { element, segment: true, segmentSelected: properties.selected === 'true', content: String(properties[content ?? 'label'] ?? ''),
+      styles: segmentStyles(version, project.foundations, properties, resolvedStyles) }
+  }
   if (!button && content === undefined) return { element, styles: resolvedStyles }
   const contentKey = button && !buttonPartEnabled(version, 'label') ? undefined : content
   const text = contentKey === undefined ? undefined : properties[contentKey]
@@ -102,6 +125,26 @@ function resolveElement(version: ComponentVersion, properties: ResolvedPropertie
         ...(details && !details.decorative && details.label ? { label: details.label } : {}),
         ...(typeof properties.iconColour === 'string' ? { colour: properties.iconColour } : {}) },
     } : {}) }
+}
+
+export function resolveFilterPresentation(version: ComponentVersion, project: Project, properties: ResolvedProperties = resolveFilterValues(version, project.foundations)) {
+  const reference = version.structure.filterTag
+  const tag = reference ? resolveVersion(project, reference) : undefined
+  if (tag && (tag.kind !== 'component' || tag.structure.presentation !== 'filter-tag')) throw new Error('Filter Tag Group requires a Filter Tag version.')
+  const selectedTag = tag?.kind === 'component' ? selectedComponentVersion(tag, firstComponentCell(openComponent(tag))) : undefined
+  return filterPresentation(version, project.foundations, properties, selectedTag ? filterPresentation(selectedTag, project.foundations,
+    resolveFilterValues(selectedTag, project.foundations)) : undefined)
+}
+
+export function segmentStyles(version: ComponentVersion, foundations: Foundations, properties: ResolvedProperties, styles: ResolvedProperties) {
+  const typography = version.properties.typeStyle
+  return {
+    ...segmentTypography(typography?.kind === 'typography' ? foundations.typography?.[typography.token] : undefined),
+    ...styles, color: undefined, '--polaris-segment-rest-text': styles.color,
+    '--polaris-segment-fill': properties.selectedFill, '--polaris-segment-text': properties.selectedColour,
+    '--polaris-segment-border': properties.border, '--polaris-segment-focus': properties.focus, '--polaris-segment-shadow': properties.shadow,
+    '--polaris-segment-hover-fill': properties.hoverFill, '--polaris-segment-hover-border': properties.hoverBorder,
+  }
 }
 
 function resolveTree(project: Project, version: Version, darkElevation?: DarkElevationStyles): ResolvedComposition {
@@ -138,7 +181,9 @@ function resolveTree(project: Project, version: Version, darkElevation?: DarkEle
     return [{
       id,
       items: resolvedItems,
-      base: resolveArrangement(foundations, region.base),
+      base: version.kind === 'pattern' && version.presentation === 'segmented-control'
+        ? { flow: 'row', alignment: 'center', gapPx: 2 } : version.kind === 'pattern' && version.presentation === 'filter-tag-group'
+          ? { flow: 'row', alignment: 'start', gapPx: Number.parseFloat(String(properties.tagGap ?? 8)) } : resolveArrangement(foundations, region.base),
       responsive: region.responsive.map((rule) => ({
         ...resolveArrangement(foundations, rule),
         minWidthPx: resolveToken(foundations.breakpoints, rule.from),
@@ -146,6 +191,21 @@ function resolveTree(project: Project, version: Version, darkElevation?: DarkEle
     }]
   })
 
-  if (version.kind === 'pattern') return { kind: 'pattern', version, properties, regions }
+  if (version.kind === 'pattern') {
+    if (version.presentation === 'filter-tag-group') {
+      const child = regions[0]?.items[0]
+      return { kind: 'pattern', version, properties, regions,
+        filter: filterPresentation(version, foundations, properties, child?.kind === 'component' ? child.element.filter : undefined) }
+    }
+    const segmented = version.presentation === 'segmented-control' ? {
+      label: String(properties.label || 'Options'),
+      track: { backgroundColor: properties.fill, borderRadius: properties.radius },
+      options: regions.flatMap(region => region.items).flatMap((item, index) => item.kind === 'component' && item.element.segment ? [{
+        label: String(properties[index === 0 ? 'optionOne' : 'optionTwo'] ?? item.element.content),
+        value: String(index), style: item.element.styles,
+      }] : []),
+    } : undefined
+    return { kind: 'pattern', version, properties, regions, ...(segmented ? { segmented } : {}) }
+  }
   return { kind: 'layout', version, properties, regions }
 }

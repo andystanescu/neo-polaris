@@ -37,22 +37,32 @@
   padding: var(--polaris-spacing-xs, 4px) var(--polaris-spacing-sm, 8px);
   border: 1px solid transparent;
   border-radius: var(--polaris-radius-sm, 6px);
-  color: var(--polaris-color-text-secondary);
+  color: var(--polaris-segment-rest-text, var(--polaris-color-text-secondary));
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
   letter-spacing: .2px;
   text-align: center;
+  white-space: nowrap;
 }
-.segmented-control-option:hover > span { border-color: var(--polaris-color-border-subtle); }
-.segmented-control-option > input:checked + span {
-  border-color: var(--polaris-color-border-subtle);
-  background: var(--polaris-color-bg-surface);
-  color: var(--polaris-color-text-primary);
-  box-shadow: var(--polaris-elevation-card);
+.segmented-control-option:is(:hover, [data-preview-state='hover']) > span {
+  background: var(--polaris-segment-hover-fill, transparent);
+  color: var(--polaris-segment-text, var(--polaris-color-text-primary));
 }
-.segmented-control-option > input:focus-visible + span {
-  outline: 2px solid var(--polaris-color-border-focus);
+.segmented-control-option > input:checked + span,
+.segmented-control-option[data-selected='true'] > span {
+  border-color: var(--polaris-segment-border, var(--polaris-color-border-subtle));
+  background: var(--polaris-segment-fill, var(--polaris-color-bg-surface));
+  color: var(--polaris-segment-text, var(--polaris-color-text-primary));
+  box-shadow: var(--polaris-segment-shadow, var(--polaris-elevation-card));
+}
+.segmented-control-option:is(:hover, [data-preview-state='hover']) > input:checked + span,
+.segmented-control-option[data-selected='true']:is(:hover, [data-preview-state='hover']) > span {
+  border-color: var(--polaris-segment-hover-border, var(--polaris-color-border-subtle));
+}
+.segmented-control-option > input:focus-visible + span,
+.segmented-control-option[data-preview-state='focus'] > span {
+  outline: 2px solid var(--polaris-segment-focus, var(--polaris-color-border-focus));
 }
 @media (forced-colors: active) {
   .segmented-control-option > input:checked + span { border-color: Highlight; }

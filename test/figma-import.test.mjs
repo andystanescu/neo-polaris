@@ -2,6 +2,38 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parseFigmaLink } from '../src/domain/figma-link.ts'
 import { prepareFigmaImport } from '../src/domain/figma-import.ts'
+import { prepareFigmaLibraryImport } from '../src/domain/figma-library.ts'
+import { polarisFigmaLibrary } from '../src/fixtures/polaris-figma-library.ts'
+
+test('populates each library area without changing existing versions or foundation bindings', () => {
+  const sourceId = id => `figma-${polarisFigmaLibrary.key}-${id.replace(':', '-')}`
+  const button = { id: sourceId('6:302'), kind: 'component', name: 'My button' }
+  const customSelect = { id: 'custom-select', kind: 'component', name: 'Select' }
+  const oldLayout = { id: sourceId('11:350'), kind: 'component', name: 'Old layout import' }
+  const project = { schemaVersion: 1, foundations: {}, versions: { saved: { entityId: button.id } },
+    entities: { [button.id]: button, [customSelect.id]: customSelect, [oldLayout.id]: oldLayout } }
+  const bindings = { 'colour.action.primary': { light: 'colour.beacon.500' } }
+  const imported = prepareFigmaLibraryImport(project, polarisFigmaLibrary, bindings)
+  assert.equal(imported.report.components, 138)
+  assert.equal(imported.report.patterns, 11)
+  assert.equal(imported.report.layouts, 19)
+  assert.equal(imported.project.entities[button.id], button)
+  assert.equal(imported.project.entities[customSelect.id], customSelect)
+  assert.equal(imported.project.entities[sourceId('7:230')], undefined)
+  assert.equal(imported.project.entities[oldLayout.id], oldLayout)
+  assert.equal(imported.project.entities[oldLayout.id + '-layout'].kind, 'layout')
+  assert.equal(imported.project.versions, project.versions)
+  assert.equal(imported.project.foundations, project.foundations)
+  assert.equal(imported.semanticColourBindings, bindings)
+  const segment = imported.project.entities[sourceId('240:47')]
+  const track = imported.project.entities[sourceId('240:101')]
+  assert.equal(segment.figmaDraft.variantCount, 6)
+  assert.deepEqual(track.figmaDraft.references, [{ name: 'Segment', count: 2, url: segment.figmaDraft.url }])
+  const repeated = prepareFigmaLibraryImport(imported.project, polarisFigmaLibrary, bindings)
+  assert.deepEqual(repeated.project, imported.project)
+  assert.equal(repeated.report.retained, polarisFigmaLibrary.entries.length)
+  assert.equal(repeated.report.findings.length, 0)
+})
 
 test('Figma node import preserves imported data and existing workspace values', () => {
   const source = parseFigmaLink('https://www.figma.com/design/example1/Button?node-id=4-2')

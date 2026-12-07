@@ -16,8 +16,16 @@ export type Entity = {
   readonly id: string
   readonly kind: Kind
   readonly name: string
-  readonly figmaDraft?: { url: string; description: string; variants: string[];
-    properties: { name: string; type: string; options: string[]; defaultValue?: unknown }[] }
+  readonly figmaDraft?: FigmaDraft
+}
+
+export type FigmaDraft = {
+  url: string
+  description: string
+  variants: readonly string[]
+  variantCount?: number
+  properties: readonly { name: string; type: string; options: readonly string[]; defaultValue?: unknown }[]
+  references?: readonly { name: string; url: string; count: number }[]
 }
 
 type DesignContract = {
@@ -61,12 +69,15 @@ export type ComponentVersion = VersionRecord<'component'> & {
   readonly publishedAt?: string
   readonly structure: {
     readonly element: 'button' | 'span'
+    readonly presentation?: 'segment' | 'filter-tag' | 'filter-tag-group'
+    readonly filterTag?: Reference<'component'>
     readonly content?: string
     readonly styles: Readonly<Record<string, string>>
   }
 }
 
 export type PatternVersion = VersionRecord<'pattern'> & {
+  readonly presentation?: 'segmented-control' | 'filter-tag-group'
   readonly regions: readonly Region<'component'>[]
 }
 
@@ -96,10 +107,12 @@ export function entityDeletion(project: Project, entityId: string) {
     delete versions[key]
   }
   const affected = new Set<string>()
-  for (const kind of ['pattern', 'layout'] as const) {
+  for (const kind of ['component', 'pattern', 'layout'] as const) {
     for (const version of Object.values(versions)) {
-      if (version?.kind !== kind || !version.regions.some(region => region.items.some(
-        item => item.entityId === entityId || versionIds.has(item.versionId)))) continue
+      if (version?.kind !== kind) continue
+      const linked = version.kind === 'component' ? version.structure.filterTag?.entityId === entityId
+        : version.regions.some(region => region.items.some(item => item.entityId === entityId || versionIds.has(item.versionId)))
+      if (!linked) continue
       versionIds.add(version.id)
       affected.add(version.entityId)
     }

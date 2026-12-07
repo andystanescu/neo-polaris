@@ -5,6 +5,7 @@ import type { Foundations, FoundationValue } from './foundations.ts'
 import type { Entity, Project, Version } from './project.ts'
 import { openTypography, typographyReactSource, type TypographySettings } from './typography.ts'
 import type { DarkElevationStyles } from './elevation.ts'
+import { filterReactRuntime, filterTagReactSource, type FilterExportAssets } from './filter-tag-export.ts'
 
 export type ReactDownload = { name: string; source: string }
 type TokenCategory = Exclude<Category, 'colours' | 'typography'>
@@ -57,30 +58,53 @@ export function workspaceReactDownload(scope: string, foundations: Foundations, 
 }
 
 function exportNode(node: ResolvedComposition): object {
+  const filter = compositionFilter(node)
+  if (filter) return { filter }
   if (node.kind === 'component') return { ...node.element, entityId: node.version.entityId }
+  if (node.kind === 'pattern' && node.segmented) return { segmented: node.segmented }
   return { regions: node.regions.map(region => ({ ...region, items: region.items.map(exportNode) })) }
 }
 
+function compositionFilter(node: ResolvedComposition) {
+  return node.kind === 'component' ? node.element.filter : node.kind === 'pattern' ? node.filter : undefined
+}
+
+function hasCompositionFilter(node: ResolvedComposition): boolean {
+  return Boolean(compositionFilter(node)) || (node.kind !== 'component' && node.regions.some(region => region.items.some(hasCompositionFilter)))
+}
+
 export function compositionReactDownload(project: Project, version: Version, entity: Entity, bindings: SemanticBindings = {},
-  darkElevation?: DarkElevationStyles): ReactDownload {
+  darkElevation?: DarkElevationStyles, filterAssets?: FilterExportAssets): ReactDownload {
   const owner = { kind: version.kind, entityId: version.entityId, versionId: version.id }
-  const resolveMode = (mode: 'light' | 'dark') => exportNode(resolveComposition({
+  const resolveMode = (mode: 'light' | 'dark') => resolveComposition({
     ...project, foundations: { ...project.foundations, colours: resolveSemanticColours(project.foundations.colours, bindings, mode) },
-  }, owner, mode === 'dark' ? darkElevation : undefined))
-  const light = resolveMode('light')
+  }, owner, mode === 'dark' ? darkElevation : undefined)
+  const lightTree = resolveMode('light')
   const hasDark = Object.values(bindings).some(binding => binding?.dark || binding?.darkDirect) || Object.keys(darkElevation ?? {}).length > 0
-  const dark = hasDark ? resolveMode('dark') : light
+  const darkTree = hasDark ? resolveMode('dark') : lightTree
   const slug = entity.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || entity.kind
   const versionSlug = version.number.replace(/[^a-z0-9.-]/gi, '-') || '1'
+  const lightFilter = compositionFilter(lightTree)
+  const darkFilter = compositionFilter(darkTree)
+  const hasFilter = hasCompositionFilter(lightTree)
+  if (hasFilter && !filterAssets) throw new Error('Filter Tag export requires its stylesheet and icon assets.')
+  if (lightFilter && darkFilter) {
+    if (!filterAssets) throw new Error('Filter Tag export requires its stylesheet and icon assets.')
+    return { name: `${slug}-v${versionSlug}.tsx`, source: filterTagReactSource(lightFilter, darkFilter, filterAssets) }
+  }
+  const light = exportNode(lightTree)
+  const dark = hasDark ? exportNode(darkTree) : light
   const name = 'Polaris' + slug.split('-').map(part => part[0]?.toUpperCase() + part.slice(1)).join('')
   return {
     name: `${slug}-v${versionSlug}.tsx`,
     source: [
-      "import { createElement, Fragment, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'",
+      "import { createElement, Fragment, useId, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'",
       '',
+      ...(hasFilter && filterAssets ? ['const h = createElement', filterReactRuntime(filterAssets)] : []),
       "type Arrangement = { flow: 'row' | 'column'; alignment: CSSProperties['alignItems']; gapPx: number }",
       'type Region = { id: string; base: Arrangement; responsive: readonly (Arrangement & { minWidthPx: number })[]; items: readonly Node[] }',
-      "type Node = { element: 'button' | 'span'; content?: string; accessibleName?: string; styles: Record<string, string | number>; entityId: string; focus?: { colour: string; width: number; offset: number }; icon?: { src: string; position: 'Leading' | 'Trailing' | 'Both'; size: number; label?: string; colour?: string } } | { regions: readonly Region[] }",
+      'type SegmentOption = { label: string; value: string; style: Record<string, string | number> }',
+      "type Node = { element: 'button' | 'span'; content?: string; accessibleName?: string; segment?: true; segmentSelected?: boolean; styles: Record<string, string | number>; entityId: string; focus?: { colour: string; width: number; offset: number }; icon?: { src: string; position: 'Leading' | 'Trailing' | 'Both'; size: number; label?: string; colour?: string } } | { regions: readonly Region[] } | { segmented: { label: string; track: CSSProperties; options: readonly SegmentOption[] } }" + (hasFilter ? ' | { filter: Design }' : ''),
       '',
       'const light: Node = ' + JSON.stringify(light, null, 2),
       'const dark: Node = ' + (hasDark ? JSON.stringify(dark, null, 2) : 'light'),
@@ -90,8 +114,28 @@ export function compositionReactDownload(project: Project, version: Version, ent
       "  return () => window.removeEventListener('resize', listener)",
       '}',
       '',
-      'function renderNode(node: Node, width: number, onAction?: (entityId: string) => void, key?: string): ReactNode {',
+      'function SegmentGroup({ label, options, track, initial, value, state, onSelectionChange }: { label: string; options: readonly SegmentOption[]; track?: CSSProperties; initial: string; value?: string | undefined; state?: string | undefined; onSelectionChange?: ((value: string) => void) | undefined }) {',
+      '  const id = useId()',
+      '  const [selected, setSelected] = useState(initial)',
+      "  return createElement('div', { role: 'radiogroup', 'aria-label': label, style: { display: 'inline-flex', flexWrap: 'wrap', gap: 2, padding: track ? 2 : 0, ...track } },",
+      "    options.map(option => createElement('label', { key: option.value, 'data-polaris-segment': '', 'data-state': state },",
+      "      createElement('input', { type: 'radio', name: id, value: option.value, checked: (value ?? selected) === option.value,",
+      '        onChange: () => { setSelected(option.value); onSelectionChange?.(option.value) } }),',
+      "      createElement('span', { style: option.style as CSSProperties }, option.label))))",
+      '}',
+      '',
+      "const css = '[data-polaris-focus]:focus-visible { outline: var(--polaris-focus-width) solid var(--polaris-focus-colour); outline-offset: var(--polaris-focus-offset); }' +",
+      "  '[data-polaris-segment] { position: relative; display: flex; cursor: pointer; } [data-polaris-segment] > input { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }' +",
+      "  '[data-polaris-segment] > span { display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: 1px solid transparent; white-space: nowrap; color: var(--polaris-segment-rest-text); }' +",
+      "  '[data-polaris-segment]:is(:hover, [data-state=hover]) > span { background: var(--polaris-segment-hover-fill); color: var(--polaris-segment-text); } [data-polaris-segment] > input:checked + span { border-color: var(--polaris-segment-border); background: var(--polaris-segment-fill); color: var(--polaris-segment-text); box-shadow: var(--polaris-segment-shadow); }' +",
+      "  '[data-polaris-segment]:is(:hover, [data-state=hover]) > input:checked + span { border-color: var(--polaris-segment-hover-border); } [data-polaris-segment] > input:focus-visible + span, [data-polaris-segment][data-state=focus] > span { outline: 2px solid var(--polaris-segment-focus); }' +",
+      "  '@media (forced-colors: active) { [data-polaris-segment] > input:checked + span { border-color: Highlight; } [data-polaris-segment] > input:focus-visible + span { outline-color: Highlight; } }'",
+      '',
+      'function renderNode(node: Node, width: number, onAction?: (entityId: string) => void, key?: string, onSelectionChange?: (value: string) => void, segment?: { label?: string | undefined; selected?: boolean | undefined; state?: string | undefined }): ReactNode {',
+      ...(hasFilter ? ["  if ('filter' in node) return createElement(FilterDesign, { design: node.filter, key })"] : []),
+      "  if ('segmented' in node) return createElement(SegmentGroup, { ...node.segmented, initial: '0', key, onSelectionChange })",
       "  if ('element' in node) {",
+      "    if (node.segment) { const label = segment?.label || node.content || 'Segment'; const value = segment?.selected === undefined ? undefined : segment.selected ? 'selected' : ''; return createElement(SegmentGroup, { label, options: [{ label, value: 'selected', style: node.styles }], initial: node.segmentSelected ? 'selected' : '', value, state: segment?.state?.toLowerCase(), key, onSelectionChange }) }",
       "    const button = node.element === 'button' ? { type: 'button', onClick: () => onAction?.(node.entityId) } : {}",
       '    const icon = node.icon',
       "    const graphic = icon ? createElement('span', { 'aria-hidden': true, style: { display: 'inline-block', width: icon.size, height: icon.size, background: icon.colour ?? 'currentColor', mask: 'url(' + JSON.stringify(icon.src) + ') center / contain no-repeat' } }) : null",
@@ -102,17 +146,17 @@ export function compositionReactDownload(project: Project, version: Version, ent
       "  return createElement('div', { key }, node.regions.map(region => {",
       '    const arrangement = [...region.responsive].reverse().find(rule => width >= rule.minWidthPx) ?? region.base',
       "    return createElement('div', { key: region.id, style: { display: 'flex', flexDirection: arrangement.flow, alignItems: arrangement.alignment, gap: arrangement.gapPx } },",
-      '      region.items.map((item, index) => renderNode(item, width, onAction, String(index))))',
+      '      region.items.map((item, index) => renderNode(item, width, onAction, String(index), onSelectionChange)))',
       '  }))',
       '}',
       '',
-      "export type Props = { mode?: 'light' | 'dark'; width?: number; onAction?: (entityId: string) => void }",
+      "export type Props = { mode?: 'light' | 'dark'; width?: number; onAction?: (entityId: string) => void; onSelectionChange?: (value: string) => void; label?: string; selected?: boolean; state?: 'Default' | 'Hover' | 'Focus' }",
       '',
-      `export default function ${name}({ mode = 'light', width, onAction }: Props) {`,
+      `export default function ${name}({ mode = 'light', width, onAction, onSelectionChange, label, selected, state }: Props) {`,
       '  const viewportWidth = useSyncExternalStore(subscribeToResize, () => window.innerWidth, () => 0)',
       "  return createElement(Fragment, null,",
-      "    createElement('style', null, '[data-polaris-focus]:focus-visible { outline: var(--polaris-focus-width) solid var(--polaris-focus-colour); outline-offset: var(--polaris-focus-offset); }'),",
-      "    renderNode(mode === 'dark' ? dark : light, width ?? viewportWidth, onAction))",
+      "    createElement('style', null, css),",
+      "    renderNode(mode === 'dark' ? dark : light, width ?? viewportWidth, onAction, undefined, onSelectionChange, { label, selected, state }))",
       '}',
       '',
     ].join('\n'),

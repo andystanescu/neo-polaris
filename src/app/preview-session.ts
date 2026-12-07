@@ -9,6 +9,7 @@ import type { ComponentVersion } from '../domain/project.ts'
 import type { IconSettings } from '../domain/icon-library.ts'
 import type { NavigatorProfile } from './user-menu.tsx'
 import { cleanWorkspaceTokenNames, type StoredTokenDrafts } from '../domain/token-name-cleanup.ts'
+import { moveFilterTagGroupToPatterns } from '../domain/filter-tag-design.ts'
 
 export const previewNavigator: NavigatorProfile = {
   name: 'Navigator Admin',
@@ -53,7 +54,9 @@ export function readWorkspace(): WorkspaceDraft | undefined {
   let saved = readStoredWorkspace()
   if (!saved) return
   try {
-    const cleaned = cleanWorkspaceTokenNames(saved)
+    const normalized = cleanWorkspaceTokenNames(saved)
+    const project = moveFilterTagGroupToPatterns(normalized.project)
+    const cleaned = project === normalized.project ? normalized : { ...normalized, project }
     if (cleaned !== saved) {
       localStorage.setItem(workspaceKey, JSON.stringify(cleaned))
       saved = cleaned

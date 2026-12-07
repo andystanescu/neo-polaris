@@ -17,7 +17,7 @@ function documentationBlocks(title: string, body: string) {
 
 export function ComponentDocs({ name, version, route, section, release, checks, downloadRef, onChange }: {
   name: string; version: ComponentVersion; route: string; section: string | undefined; release: FoundationRelease
-  checks: ReadonlyMap<string, readonly ComponentCheck[]>; downloadRef: Ref<DocsDownload>; onChange: (docs: Documentation) => void
+  checks: ReadonlyMap<string, readonly ComponentCheck[]>; downloadRef: Ref<DocsDownload>; onChange?: (docs: Documentation) => void
 }) {
   const settings = openComponent(version)
   const cells = componentCells(settings)
@@ -36,7 +36,7 @@ export function ComponentDocs({ name, version, route, section, release, checks, 
   const findings = cells.flatMap(cell => (checks.get(componentCellKey(cell)) ?? []).filter(check => check.result !== 'pass')
     .map(check => [componentCellLabel(cell), check.label, check.result, check.value]))
   return <DocsTemplate component name={name} route={route + '/docs'} section={section}
-    docs={settings.documentation ?? {}} starter={starter} onChange={onChange} downloadRef={downloadRef} historyHref={route + '/history'}
+    docs={settings.documentation ?? {}} starter={starter} {...(onChange ? { onChange } : {})} downloadRef={downloadRef} historyHref={route + '/history'}
     content={{
       anatomy: { specimen: <div className="component-doc-specimen"><ComponentSpecimen version={version} cell={base} release={release} mode="light" /></div>,
         reviewKey: JSON.stringify([parts, baseVersion.properties]), generated: [{ id: 'bindings', label: 'Part bindings', source: 'Component anatomy', reference: true,
@@ -56,15 +56,15 @@ export function ComponentDocs({ name, version, route, section, release, checks, 
 }
 
 export function ComponentManualChecks({ version, onRecord }: {
-  version: ComponentVersion; onRecord: (name: string, result: 'pass' | 'fail') => void
+  version: ComponentVersion; onRecord?: (name: string, result: 'pass' | 'fail') => void
 }) {
   const manual = openComponent(version).manual ?? {}
   return <EditorPanel title="Manual checks" badge={Object.keys(manual).length + ' of ' + manualChecks.length}>
     <ul className="component-manual">{manualChecks.map(name => {
       const check = manual[name]
       return <li key={name}><strong>{name}</strong><small>{check ? `${check.result === 'pass' ? 'Pass' : 'Fail'} · ${check.by} · ${new Date(check.at).toLocaleDateString()}` : 'Not run'}</small>
-        <div><button type="button" className="history-text-button" onClick={() => onRecord(name, 'pass')}>Pass</button>
-          <button type="button" className="history-text-button" onClick={() => onRecord(name, 'fail')}>Fail</button></div></li>
+        {onRecord && <div><button type="button" className="history-text-button" onClick={() => onRecord(name, 'pass')}>Pass</button>
+          <button type="button" className="history-text-button" onClick={() => onRecord(name, 'fail')}>Fail</button></div>}</li>
     })}</ul>
   </EditorPanel>
 }

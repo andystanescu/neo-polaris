@@ -23,6 +23,10 @@ import book from './assets/icon-book-open.svg'
 import eye from './assets/eye.svg'
 import chevron from './assets/icon-chevron-down.svg'
 import { tokenPath } from './token-mapping-row.tsx'
+import { resolveFilterPresentation, segmentStyles } from '../domain/composition.ts'
+import { resolveSemanticColours } from '../domain/colours.ts'
+import { FilterTagPreview } from './filter-tag-preview.tsx'
+import { SegmentSpecimen } from './segmented-control.tsx'
 import './component-editor.css'
 
 export type FoundationRelease = ReturnType<typeof publishedFoundationState>
@@ -68,7 +72,18 @@ export function ComponentSpecimen({ version, cell, release, mode, compact = fals
   const settings = openComponent(current)
   const foundations = release.project.foundations
   const values = resolvedComponentBindings(current, foundations, release.bindings, mode)
+  if (current.structure.presentation === 'filter-tag' || current.structure.presentation === 'filter-tag-group') {
+    try {
+      const project = { ...release.project, foundations: { ...foundations, colours: resolveSemanticColours(foundations.colours, release.bindings, mode) } }
+      const design = resolveFilterPresentation(current, project)
+      return <FilterTagPreview key={cell.variant + ':' + cell.size} design={design} interactive={Boolean(interaction) && !compact}
+        state={componentStateBehaviour(settings, cell.state)} />
+    } catch (error) { return <span>{error instanceof Error ? error.message : 'Filter preview unavailable.'}</span> }
+  }
   const base = Object.fromEntries(Object.entries(current.structure.styles).map(([name, property]) => [name, values[property]]))
+  if (current.structure.presentation === 'segment') return <SegmentSpecimen label={String(values[current.structure.content ?? 'label'] ?? '')}
+    style={segmentStyles(current, foundations, values, base)} interactive={Boolean(interaction) && !compact}
+    key={cell.variant} selected={values.selected === 'true'} state={componentStateBehaviour(settings, cell.state)} />
   const isButton = isButtonContract(current)
   if (mode === 'dark') Object.assign(base, componentDarkElevation(current, release.darkElevation))
   const button = isButton ? buttonPresentation(current, values, foundations, base) : undefined
@@ -269,11 +284,12 @@ export function ComponentChecksList({ checks, onFix }: {
       {...(check.fix && onFix ? { onOpen: onFix.bind(null, check.fix) } : {})} />)}</ul>
 }
 
-export function ComponentVersionField({ versions, selected, dirty, heading, historyHref, onSelect }: {
+export function ComponentVersionField({ versions, selected, dirty, keptDraft = false, heading, historyHref, onSelect }: {
   versions: readonly ComponentVersion[]; selected: string; dirty: boolean; heading: string; historyHref: string; onSelect: (id: string) => void
+  keptDraft?: boolean
 }) {
   const options = savedVersionOptions(versions)
-  if (dirty && versions.length) options.unshift({ id: '', label: 'Working draft', status: 'Draft', meta: 'Unsaved changes' })
+  if ((dirty || keptDraft) && versions.length) options.unshift({ id: '', label: 'Working draft', status: 'Draft', meta: 'Unsaved changes' })
   return <VersionPicker label="Version" heading={heading} selected={dirty ? '' : selected} onChange={onSelect}
     historyHref={historyHref} versions={options} />
 }

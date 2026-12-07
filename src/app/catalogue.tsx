@@ -5,6 +5,8 @@ import { firstComponentCell, openComponent } from '../domain/component-editor.ts
 import { describeTypography, type Foundations, type FoundationValue } from '../domain/foundations.ts'
 import { paletteShadeSteps, splitColours, type Colours, type ColourWorkingDraft, type SemanticBindings } from '../domain/colours.ts'
 import { ComponentCard } from './component-card.tsx'
+import { SegmentedPatternPreview } from './segmented-control.tsx'
+import { FilterTagPreview } from './filter-tag-preview.tsx'
 import { ComponentSpecimen, InteractiveCompositionSpecimen, type FoundationRelease, type PreviewMode } from './component-editor-controls.tsx'
 import { FoundationTokenGroups } from './foundation-token-groups.tsx'
 import { dimensionKinds, dimensionValue, openDimensions, type DimensionSettings } from '../domain/dimensions.ts'
@@ -26,7 +28,10 @@ export function libraryVersion(project: Project, entity: Entity) {
 export function CompositionPreview({ node, width, interactive }: {
   node: ResolvedComposition; width?: number; interactive?: { release: FoundationRelease; mode: PreviewMode }
 }) {
+  if (node.kind === 'pattern' && node.segmented) return <SegmentedPatternPreview presentation={node.segmented} interactive={Boolean(interactive)} />
+  if (node.kind === 'pattern' && node.filter) return <FilterTagPreview design={node.filter} interactive={Boolean(interactive)} />
   if (node.kind === 'component') {
+    if (node.element.filter) return <FilterTagPreview design={node.element.filter} interactive={Boolean(interactive)} />
     const type = node.version.editor?.type
     if (interactive && (type ? type === 'Button' || type === 'Switch' || type === 'Text Input' : node.element.element === 'button')) {
       return <InteractiveCompositionSpecimen key={node.version.id} version={node.version} {...interactive} />

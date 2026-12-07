@@ -1,6 +1,8 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { lockedShadeTokens } from '../domain/colours.ts'
-import { prepareFigmaImport } from '../domain/figma-import.ts'
+import { prepareFigmaImport, type FigmaSnapshot } from '../domain/figma-import.ts'
+import { prepareFigmaLibraryImport, type FigmaLibrarySnapshot } from '../domain/figma-library.ts'
+import { parseFigmaLink } from '../domain/figma-link.ts'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import { readColourDraft, type SaveWorkspace } from './preview-session.ts'
 import { rebaseColourDraftAfterImport, reconcileJsonTokenFiles, type ReviewedJsonFile, type ReviewedJsonImport } from '../domain/workspace-import.ts'
@@ -24,10 +26,14 @@ export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUp
   const [path, setPath] = useState<ImportPath>('file')
   const [link, setLink] = useState('')
   const [error, setError] = useState<string>()
-  const [snapshot, setSnapshot] = useState<Parameters<typeof prepareFigmaImport>[1]>()
+  const [snapshot, setSnapshot] = useState<FigmaSnapshot | FigmaLibrarySnapshot>()
   const [busy, setBusy] = useState(false)
   const request = useRef<AbortController>(null)
-  const prepared = snapshot ? prepareFigmaImport(workspace.project, snapshot, workspace.semanticColourBindings) : undefined
+  const library = snapshot && 'entries' in snapshot ? snapshot : undefined
+  const prepared = snapshot ? 'entries' in snapshot
+    ? prepareFigmaLibraryImport(workspace.project, snapshot, workspace.semanticColourBindings ?? {})
+    : prepareFigmaImport(workspace.project, snapshot, workspace.semanticColourBindings) : undefined
+  const hasDrafts = Boolean(prepared && (prepared.report.tokens || prepared.report.components || prepared.report.patterns || prepared.report.layouts))
 
   function reset() {
     request.current?.abort()
@@ -45,6 +51,12 @@ export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUp
     setBusy(true)
     setError(undefined)
     try {
+      const source = parseFigmaLink(link)
+      const { polarisFigmaLibrary } = await import('../fixtures/polaris-figma-library.ts')
+      if (source.key === polarisFigmaLibrary.key && source.nodeId === polarisFigmaLibrary.nodeId) {
+        if (!controller.signal.aborted) setSnapshot(polarisFigmaLibrary)
+        return
+      }
       const response = await fetch('/api/import/figma', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: link }), signal: controller.signal,
@@ -93,6 +105,14 @@ export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUp
             onUpload({ files, result })
           }}>Review files</button> : prepared ?
           <button className="onboarding-button" data-primary="true" type="button" onClick={event => {
+            if (library) {
+              if (!hasDrafts) { dialogRef.current?.close(); return }
+              const next = { ...workspace, project: prepared.project, figmaImports: [prepared.report, ...(workspace.figmaImports ?? [])] }
+              if (onImport(next, 'Figma library drafts imported', undefined, undefined, { requirePersistence: true })) {
+                dialogRef.current?.close()
+              } else setError('The library could not be saved. Try again.')
+              return
+            }
             const next = { ...workspace, project: prepared.project, semanticColourBindings: prepared.semanticColourBindings,
               colourLocks: lockedShadeTokens(workspace.project.foundations.colours, workspace.colourLocks),
               figmaImports: [prepared.report, ...(workspace.figmaImports ?? [])] }
@@ -100,7 +120,7 @@ export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUp
             if (onImport(next, prepared.report.tokens || prepared.report.components ? 'Figma drafts imported' : 'Import findings saved', draft)) {
               event.currentTarget.closest('dialog')?.close()
             }
-          }}>{prepared.report.tokens || prepared.report.components ? 'Import drafts' : 'Save import findings'}</button>
+          }}>{hasDrafts ? 'Import drafts' : library ? 'Done' : 'Save import findings'}</button>
           : <button className="onboarding-button" data-primary="true" type="submit" disabled={busy}>Read Figma link</button>}
       </div>
     </form>

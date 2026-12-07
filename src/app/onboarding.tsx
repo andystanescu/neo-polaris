@@ -8,6 +8,7 @@ import { FloatingNavigation, PolarisIsland } from './floating-navigation.tsx'
 import { Stepper } from './stepper.tsx'
 import { UserMenu } from './user-menu.tsx'
 import { FigmaImportReport } from './figma-import-report.tsx'
+import { FigmaDraftDetails } from './figma-draft-details.tsx'
 import { WorkspaceImportDialog } from './workspace-import-dialog.tsx'
 import { JsonFileUpload } from './json-file-upload.tsx'
 import { WorkspaceSearch } from './workspace-search.tsx'
@@ -48,6 +49,8 @@ import { emptyWorkspaceProject, mergeImportedColourBindings, rebaseColourDraftAf
 import { lockedShadeTokens } from '../domain/colours.ts'
 import type { JsonImportReview, ReviewedJsonFile, ReviewedJsonImport } from '../domain/workspace-import.ts'
 import { entityDeletion, type Project, type Version } from '../domain/project.ts'
+import { figmaSegmentId, figmaSegmentedControlId, prepareSegmentedPattern } from '../domain/segmented-pattern.ts'
+import { configureFilterTagLibrary, figmaFilterTagGroupId, figmaFilterTagId } from '../domain/filter-tag-design.ts'
 import arrowLeft from './assets/icon-arrow-left.svg'
 import arrowRight from './assets/icon-arrow-right.svg'
 import check from './assets/icon-check.svg'
@@ -457,6 +460,11 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const entities = Object.values(project.entities).filter(entity => entity !== undefined)
   const visibleEntities = entities.filter(entity => area.id === 'library' || area.id === entityAreas[entity.kind])
   const selectedEntity = !setupItem && !libraryDocument ? visibleEntities.find(entity => encodeURIComponent(entity.id) === item) : undefined
+  useEffect(() => {
+    if (area.id === 'components' && item === figmaFilterTagGroupId && workspace?.project.entities[figmaFilterTagGroupId]?.kind === 'pattern') {
+      window.location.hash = `patterns/${figmaFilterTagGroupId}/${view === 'docs' || view === 'accessibility' ? view : 'configure'}`
+    }
+  }, [area.id, item, view, workspace])
   const componentEditor = workspace && release && area.id === 'components' && (selectedEntity?.kind === 'component' || item === 'new')
   const canDelete = workspace && selectedEntity && area.id === entityAreas[selectedEntity.kind]
   const compositionVersions = canDelete && selectedEntity.kind !== 'component'
@@ -465,6 +473,23 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const pickedVersion = versionSelection?.entityId === selectedEntity?.id &&
     compositionVersions.find(entry => entry.id === versionSelection?.versionId)
   const version = pickedVersion || (selectedEntity && (area.id === 'library' ? libraryVersion(project, selectedEntity) : currentVersion(project, selectedEntity)))
+  const segmentedSetup = workspace && release && canDelete &&
+    (selectedEntity.id === figmaSegmentId || selectedEntity.id === figmaSegmentedControlId)
+    ? prepareSegmentedPattern(workspace.project, release.project.foundations, new Date().toISOString()) : undefined
+  const configureSegmentedControl = segmentedSetup && workspace ? () => {
+    if (onSaveWorkspace({ ...workspace, project: segmentedSetup }, 'Segment and Segmented Control configured')) {
+      setVersionSelection(undefined)
+      window.location.hash = `patterns/${figmaSegmentedControlId}/configure`
+    }
+  } : undefined
+  const setupFilterTags = workspace && release && canDelete && (selectedEntity.id === figmaFilterTagId || selectedEntity.id === figmaFilterTagGroupId)
+    ? configureFilterTagLibrary(workspace.project, release.project.foundations, new Date().toISOString()) : undefined
+  const componentSetup = configureSegmentedControl ? { label: 'Set up Segmented Control', onClick: configureSegmentedControl }
+    : workspace && setupFilterTags ? { label: 'Set up Filter Tags', onClick: () => {
+      if (onSaveWorkspace({ ...workspace, project: setupFilterTags }, 'Filter Tag and Filter Tag Group configured') && item === figmaFilterTagGroupId) {
+        window.location.hash = `patterns/${figmaFilterTagGroupId}/configure`
+      }
+    } } : undefined
   const deleteLabel = selectedEntity && `Delete ${selectedEntity.kind}`
   const deleteAction = canDelete && <button type="button" aria-haspopup="dialog" className="onboarding-button entity-delete-button"
     onClick={() => {
@@ -500,7 +525,8 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const selectedView = view ?? (selectedEntity ? rememberedComponentView(selectedEntity.id) : null)
   const libraryComponent = area.id === 'library' && selectedEntity?.kind === 'component'
   const availableViews = libraryComponent ? componentViews.filter(tab => tab.id !== 'configure') : componentViews
-  const activeView = availableViews.find(tab => tab.id === selectedView)?.id ?? 'overview'
+  const activeView = availableViews.find(tab => tab.id === selectedView)?.id ??
+    (version?.kind === 'pattern' && version.presentation === 'filter-tag-group' && area.id !== 'library' ? 'configure' : 'overview')
   useEffect(() => {
     if (!selectedEntity || view !== activeView) return
     try { sessionStorage.setItem(`polaris.component-view.${selectedEntity.id}`, activeView) } catch { /* Keep the view in the URL. */ }
@@ -516,6 +542,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       {deleteAction}
     </div> } : {}),
     ...(libraryComponent ? { secondary: { label: 'Open editor', href: '#components/' + item } } : {}),
+    ...(componentSetup && !componentEditor ? (version ? { secondary: componentSetup } : { primary: componentSetup }) : {}),
     ...(version ? {
       description: version.contract.intendedUse,
       version: version.number,
@@ -571,7 +598,8 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
           ancestors={[{ label: 'Library', href: '#library' }]} />
         : componentEditor ? <DetailedComponentEditor key={selectedEntity?.id ?? 'new'} workspace={workspace} release={release}
           {...(selectedEntity ? { entity: selectedEntity } : {})} view={view} section={section}
-          onSave={onSaveWorkspace} titleRef={title} persistDraft={!replayOnboarding} deleteAction={deleteAction} />
+          onSave={onSaveWorkspace} titleRef={title} persistDraft={!replayOnboarding} deleteAction={deleteAction}
+          setupAction={componentSetup} />
         : category ? workspace && category === 'icons'
           ? <FoundationEditor key={category} workspace={workspace} view={view ?? (item !== 'icons' ? item : undefined)} section={section}
             onSave={onSaveWorkspace} titleRef={title} persistDraft={!replayOnboarding} />
@@ -625,18 +653,8 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
           ? <ul>{version.contract.accessibility.map(note => <li key={note}>{note}</li>)}</ul> : <p>No accessibility guidance yet.</p>}</>}
       </section> : <section className="onboarding-panel" data-search-target={item} tabIndex={-1}>{selectedEntity.figmaDraft ? <>
         <h2>Figma draft</h2>
-        {selectedEntity.figmaDraft.description && <p>{selectedEntity.figmaDraft.description}</p>}
         <p>Review the imported design before defining its Polaris structure and behaviour.</p>
-        <p><a href={selectedEntity.figmaDraft.url} target="_blank" rel="noreferrer">Open component in Figma</a></p>
-        {selectedEntity.figmaDraft.variants.length > 0 && <div><h3>Variants</h3><ul>
-          {selectedEntity.figmaDraft.variants.map((name, index) => <li key={index}>{name}</li>)}
-        </ul></div>}
-        {selectedEntity.figmaDraft.properties.length > 0 && <div><h3>Properties</h3><dl>
-          {selectedEntity.figmaDraft.properties.map(property => <div key={property.name}>
-            <dt>{property.name}</dt><dd>{property.type}{property.options.length ? ' · ' + property.options.join(', ') : ''}
-              {property.defaultValue !== undefined && ' · Default ' + JSON.stringify(property.defaultValue)}</dd>
-          </div>)}
-        </dl></div>}
+        <FigmaDraftDetails source={selectedEntity.figmaDraft} />
       </> : <p>No version details yet.</p>}</section>)}
       {libraryDocument && workspace && release && (typographyLibrary ? <PublishedTypographyDocs workspace={workspace} section={view} />
         : iconsLibrary ? <PublishedIconsDocs workspace={workspace} section={view} />

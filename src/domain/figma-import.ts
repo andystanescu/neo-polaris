@@ -27,7 +27,8 @@ export type FigmaSnapshot = {
   variableWarning?: string
 }
 export type FigmaFinding = { severity: 'Warning' | 'Error'; message: string }
-export type FigmaReport = { name: string; url: string; tokens: number; components: number; findings: FigmaFinding[] }
+export type FigmaReport = { name: string; url: string; tokens: number; components: number; patterns?: number; layouts?: number;
+  retained?: number; findings: FigmaFinding[] }
 
 function tokenName(name: string) {
   return name.trim().toLowerCase().replace(/\s*\/\s*/g, '.').replace(/[^a-z0-9._-]+/g, '-')

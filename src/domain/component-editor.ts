@@ -6,7 +6,10 @@ import type { DarkElevationStyles } from './elevation.ts'
 import { buttonAccessibleName, buttonDimensionValue, buttonDimensions, buttonFields, buttonIconVisible, buttonLabel, buttonParts,
   isButtonContract } from './button-contract.ts'
 
-export const componentTypes = ['Button', 'Text Input', 'Switch', 'List Item', 'Tag'] as const
+import { makeSegmentVersion } from './segmented-pattern.ts'
+import { makeFilterDesignVersion } from './filter-tag-design.ts'
+
+export const componentTypes = ['Button', 'Text Input', 'Switch', 'List Item', 'Tag', 'Segment', 'Filter Tag'] as const
 const interactiveComponentStates = ['Default', 'Hover', 'Pressed', 'Focus', 'Disabled'] as const
 const activeComponentStates = ['Active', 'Active + Hover', 'Active + Focus'] as const
 const componentStateOrder = ['default', 'hover', 'focus', 'active', 'disabled', 'active + hover', 'active + focus']
@@ -59,14 +62,19 @@ export function showsComponentFocus(settings: ComponentEditorSettings, state: st
 }
 
 export function componentStateRows(settings: ComponentEditorSettings) {
+  const order = settings.type === 'Filter Tag' ? ['default', 'hover', 'focus', 'pressed', 'disabled'] : componentStateOrder
   const rank = (state: string) => {
-    const index = componentStateOrder.indexOf(componentStateBehaviour(settings, state))
-    return index === -1 ? componentStateOrder.length : index
+    const index = order.indexOf(componentStateBehaviour(settings, state))
+    return index === -1 ? order.length : index
   }
   return [...settings.states].sort((a, b) => rank(a) - rank(b))
 }
 
 function stateAppliesToVariant(settings: ComponentEditorSettings, state: string, variant: string) {
+  if (settings.type === 'Filter Tag' && componentStateBehaviour(settings, state) === 'disabled') {
+    const kind = settings.cells[componentCellKey({ variant, size: settings.sizes[0]!, state: settings.states[0]! })]?.kind
+    return kind?.kind !== 'text' || kind.value !== 'more'
+  }
   return settings.type !== 'Button' || !isActiveState(settings, state) || hasPersistentActiveState(settings, variant)
 }
 
@@ -160,6 +168,9 @@ export function openComponent(version: ComponentVersion): ComponentEditorSetting
 }
 
 export function makeComponentVersion(entityId: string, name: string, type: ComponentType = 'Button'): ComponentVersion {
+  if (type === 'Segment') return makeSegmentVersion(entityId, name, { colours: {}, spacing: {}, radii: {}, breakpoints: {} })
+  if (type === 'Filter Tag') return makeFilterDesignVersion(entityId, name,
+    { colours: {}, spacing: {}, radii: {}, breakpoints: {} }, false)
   const version: ComponentVersion = { id: '', entityId, number: '1.0', kind: 'component',
     contract: { purpose: type === 'Button' || type === 'Switch' ? 'action' : 'display', intendedUse: '', behaviour: [], accessibility: [] },
     properties: { label: { kind: 'text', value: name }, fill: { kind: 'text', value: type === 'Button' ? '' : '#f97316' },
@@ -440,6 +451,9 @@ export function componentChecks(version: ComponentVersion, cell: ComponentCell, 
 export function componentConsumers(project: Project, entityId: string) {
   const versions = Object.values(project.versions).filter(item => item !== undefined)
   const linked = new Set(versions.filter(item => item.entityId === entityId).map(item => item.id))
+  for (const version of versions) {
+    if (version.kind === 'component' && version.structure.filterTag?.entityId === entityId) linked.add(version.id)
+  }
   for (const kind of ['pattern', 'layout'] as const) for (const version of versions) {
     if (version.kind === kind && version.regions.some(region => region.items.some(item => linked.has(item.versionId)))) linked.add(version.id)
   }
