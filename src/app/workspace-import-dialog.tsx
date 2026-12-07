@@ -77,7 +77,7 @@ export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUp
           onChange={() => { setReading(false); setPath('link') }} />
       </RadioButtonGroup>
       {path === 'file' ? <JsonFileUpload key={uploadSession} files={files} onChange={setFiles} onReadingChange={setReading}
-        existingColours={workspace.project.foundations.colours} existingBindings={workspace.semanticColourBindings} /> : <>
+        existingFoundations={workspace.project.foundations} existingBindings={workspace.semanticColourBindings} /> : <>
         <TextInput type="url" label="Figma file or component link" name="figma-link" required value={link}
           onChange={event => { reset(); setLink(event.currentTarget.value) }} error={error}
           helper="Paste a link to a Figma design file or a specific node." />
@@ -88,7 +88,7 @@ export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUp
         <button className="onboarding-button" type="button" onClick={event => event.currentTarget.closest('dialog')?.close()}>Cancel</button>
         {path === 'file' ? <button className="onboarding-button" data-primary="true" type="button" disabled={reading || !files.length}
           onClick={() => {
-            const result = reconcileJsonTokenFiles(files, workspace.project.foundations.colours, workspace.colourLocks)
+            const result = reconcileJsonTokenFiles(files, workspace.project.foundations.colours, workspace.colourLocks, workspace.project.foundations)
             dialogRef.current?.close()
             onUpload({ files, result })
           }}>Review files</button> : prepared ?

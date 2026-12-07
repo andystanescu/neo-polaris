@@ -71,7 +71,7 @@ test('onboarding starter colour bindings validate for explicit publication witho
   const draft = mapStarterColours(workspace)
   const version = { savedAt: date, colours: draft.project.foundations.colours,
     settings: { ...colourSettings, bindings: draft.semanticColourBindings } }
-  assert.equal(reviewColourPublication(version, project).ready, true)
+  assert.equal(reviewColourPublication(version, project).incomplete, false)
   assert.equal(draft.project.foundations.colours['colour.action.fill'], project.foundations.colours['colour.action.fill'])
   assert.equal(publishedFoundationState(draft).project.foundations.colours['colour.action.fill'], undefined)
 })

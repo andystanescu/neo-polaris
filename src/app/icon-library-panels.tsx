@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react'
-import { defaultIconDetails, iconCategories, iconColourRoles, iconNamePattern, iconSizes, type IconCategory, type IconDetails,
+import { defaultIconDetails, iconCategories, iconColourRoles, iconNamePattern, iconSizes, iconUsageByEntity, type IconCategory, type IconDetails,
   type IconRules, type IconSettings } from '../domain/icon-library.ts'
 import { PaletteList, PaletteOption } from './palette-panel.tsx'
 import { TextArea, TextInput, SelectInput } from './form-fields.tsx'
 import { FilterTag } from './filter-tag.tsx'
 import { Switch } from './switch.tsx'
-import { IconChecks, FileUpload, IconGlyph, IconIssues, IconKeyline, IconPanel, IconTile, type IconIssue } from './icon-library-components.tsx'
+import { IconChecks, FileUpload, IconDrawingOverrides, IconGlyph, IconIssues, IconKeyline, IconPanel, IconTile, type IconIssue } from './icon-library-components.tsx'
 import { issueCount, type IconAuditEntry } from './icon-library-audits.tsx'
 import { previewIconAtSize } from './icon-svg.ts'
 
@@ -43,14 +43,17 @@ export function IconLibraryPanels({ entries, selected, settings, onSelect, onDet
     ...(counts.name ? [issue('name', counts.name === 1 ? '1 icon has no default accessible name' : counts.name + ' icons have no default accessible name',
       'A meaningful icon used on its own needs a name.', 'Add a screen reader name to provide a default.', 'Review names')] : []),
   ]
-  const tiles = !visible.length ? <p className="icon-muted">{entries.length ? 'No icons match these filters.' : 'Add SVG files to start your icon library.'}</p>
+  const tiles = !visible.length ? <p className="icon-muted">{entries.length ? 'No icons match these filters.' : 'Add SVG or icon JSON files to start your icon library.'}</p>
     : iconCategories.map(group => {
       const icons = visible.filter(entry => categoryOf(entry.name) === group)
       return icons.length > 0 && <section className="icon-tile-group" key={group}>
         <h3>{group} <small>{icons.length}</small></h3>
-        <div className="icon-tile-grid">{icons.map(entry => <IconTile key={entry.name} {...entry}
-          status={newIcons.has(entry.name) ? 'New' : issueCount(entry) ? 'Needs fix' : entry.uses.length ? entry.uses.length + ' uses' : 'Unused'}
-          selected={entry === selected} onSelect={() => onSelect(entry.name)} />)}</div>
+        <div className="icon-tile-grid">{icons.map(entry => {
+          const count = iconUsageByEntity(entry.uses).size
+          return <IconTile key={entry.name} {...entry}
+            status={newIcons.has(entry.name) ? 'New' : issueCount(entry) ? 'Needs fix' : count ? count + (count === 1 ? ' use' : ' uses') : 'Unused'}
+            selected={entry === selected} onSelect={() => onSelect(entry.name)} />
+        })}</div>
       </section>
     })
   return <div className="icons-layout">
@@ -73,8 +76,8 @@ export function IconLibraryPanels({ entries, selected, settings, onSelect, onDet
     </IconPanel>
     {review ? review(tiles) : <>
       <IconPanel title={category} badge={visible.length}>
-        <IconIssues issues={issues} /><FileUpload onFiles={onFiles} busy={busy} accept=".svg,image/svg+xml"
-          title="Drop SVG files here to add icons" hint="Each file is checked against the Style rules. Review the results before adding it to the library." />{tiles}
+        <IconIssues issues={issues} /><FileUpload onFiles={onFiles} busy={busy} accept=".svg,image/svg+xml,.json,application/json"
+          title="Drop SVG or icon JSON files here" hint="Icons are checked against the Style rules. Review the results before adding them to the library." />{tiles}
       </IconPanel>
       {selected ? <IconInspector key={selected.name} entry={selected} details={settings.details[selected.name] ?? defaultIconDetails(selected.name)}
         rules={settings.rules} onDetails={details => onDetails(selected.name, details)} onRename={next => onRename(selected.name, next)}
@@ -92,13 +95,13 @@ function IconInspector({ entry, details, rules, colours, onDetails, onRename, on
   const [error, setError] = useState<string>()
   const [tag, setTag] = useState<string>()
   const [preview, setPreview] = useState('default')
+  const items = [...iconUsageByEntity(entry.uses).values()].map(group => group[0]!)
   const warning = entry.audit.checks.find(check => check.result === 'fail') ?? entry.audit.checks.find(check => check.result === 'warning')
   const tone = (role: string) => colours['colour.icon.' + role] ?? colours['colour.icon/' + role] ?? 'var(--polaris-color-text-' +
     (role === 'default' ? 'primary' : role) + ', var(--polaris-color-text-primary))'
   return <IconPanel title={entry.name} badge={warning ? issueCount(entry) + ' to fix' : 'OK'}>
-    <p className="icon-muted">{entry.uses.length} recorded {entry.uses.length === 1 ? 'placement' : 'placements'} across components, patterns and layouts.</p>
     {warning && <div className="icon-alert"><strong>{warning.label}</strong><p>{warning.value}</p>
-      {entry.audit.checks.some(check => check.fix) && <button type="button" className="onboarding-button" onClick={onFix}>Apply suggested fixes</button>}</div>}
+      {entry.audit.checks.some(check => check.fix) && <button type="button" className="onboarding-button" onClick={onFix}>Apply fixes to this icon</button>}</div>}
     <form className="icon-name-form" onSubmit={event => {
       event.preventDefault()
       setError(!iconNamePattern.test(name) ? 'Use lowercase letters and dashes.' : onRename(name))
@@ -124,10 +127,10 @@ function IconInspector({ entry, details, rules, colours, onDetails, onRename, on
       <TextInput label="New tag" value={tag} error={undefined} onChange={event => setTag(event.currentTarget.value)} />
       <button type="submit" className="onboarding-button">Add</button>
     </form>}
-    <h3>Does it fit the grid?</h3><IconKeyline svg={entry.svg} canvas={rules.canvas} margin={rules.margin} />
+    <h3>Does it fit the grid?</h3><IconKeyline svg={entry.svg} canvas={entry.canvas} margin={entry.margin} />
     <h3>At the sizes components use</h3>
     <div className="icon-size-samples">{iconSizes.map(size => <div key={size}>
-      <IconGlyph svg={previewIconAtSize(entry.svg, size, rules.smaller === 'keep')} size={size} tone={tone(preview)} /><small>{size}</small></div>)}</div>
+      <IconGlyph svg={previewIconAtSize(entry.svg, size, entry.smaller === 'keep')} size={size} tone={tone(preview)} /><small>{size}</small></div>)}</div>
     <SelectInput label="Preview colour" value={preview} onChange={event => setPreview(event.currentTarget.value)}>
       {iconColourRoles.map(role => <option value={role} key={role}>icon/{role}</option>)}
     </SelectInput>
@@ -139,8 +142,9 @@ function IconInspector({ entry, details, rules, colours, onDetails, onRename, on
     {!details.decorative && <TextArea label="Name read by screen readers" rows={2} value={details.label}
       onChange={event => onDetails({ ...details, label: event.currentTarget.value })}
       helper="Used when the icon appears without a visible label." />}
+    <IconDrawingOverrides name={entry.name} rules={rules} details={details} onChange={onDetails} />
     <h3>All checks</h3><IconChecks checks={entry.audit.checks} />
-    <h3>Used by {entry.uses.length}</h3>
-    <p className="icon-muted">{[...new Set(entry.uses.map(use => use.name))].join(', ') || 'No recorded placements.'}</p>
+    <h3>Used by {items.length}</h3>
+    <p className="icon-muted">{items.map(use => use.name).join(', ') || 'No recorded uses.'}</p>
   </IconPanel>
 }

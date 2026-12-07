@@ -1,8 +1,12 @@
-import type { CSSProperties, ReactNode } from 'react'
-import { componentCellKey, componentCellLabel, componentStateBehaviour, openComponent, resolvedComponentBindings, selectedComponentVersion,
+import { useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
+import { availableComponentStates, canRemoveComponentState, componentCellKey, componentCellLabel, componentStateBehaviour,
+  componentDarkElevation, componentStateLabel, componentStateRows, firstComponentCell, openComponent, componentCells, hasPersistentActiveState, isActiveState,
+  resolvedComponentBindings, selectedComponentVersion, showsComponentFocus, variantComponentStates,
   type ComponentAxis, type ComponentCell, type ComponentCheck } from '../domain/component-editor.ts'
 import type { ComponentVersion } from '../domain/project.ts'
-import { buttonFields, buttonPartEnabled, buttonPresentation, isButtonContract } from '../domain/button-contract.ts'
+import { buttonAccessibleName, buttonDimensions, buttonDimensionValue, buttonFields, buttonIconVisible, buttonLabel, buttonPresentation,
+  isButtonContract } from '../domain/button-contract.ts'
+import { ComponentMeasurements, type ComponentMeasurement } from './component-measurements.tsx'
 import type { publishedFoundationState } from '../domain/foundation-publication.ts'
 import { FilterTag } from './filter-tag.tsx'
 import { PalettePanel } from './palette-panel.tsx'
@@ -18,6 +22,7 @@ import focus from './assets/component-focus.svg'
 import book from './assets/icon-book-open.svg'
 import eye from './assets/eye.svg'
 import chevron from './assets/icon-chevron-down.svg'
+import { tokenPath } from './token-mapping-row.tsx'
 import './component-editor.css'
 
 export type FoundationRelease = ReturnType<typeof publishedFoundationState>
@@ -55,19 +60,9 @@ export function ComponentEditorRow({ title, detail, badge, selected, onSelect, p
   </button>
 }
 
-export function ComponentBindingRow({ title, token, value, tone, open, onClick }: {
-  title: string; token: string; value?: string | number | undefined; tone?: string | undefined; open?: boolean; onClick: () => void
-}) {
-  return <button type="button" className="component-binding-row" aria-expanded={open} onClick={onClick}>
-    <span>{title}</span><span className="component-binding-data">
-      {typeof value === 'string' && /^#[a-f\d]{3,8}$/i.test(value) && <i aria-hidden="true" style={{ backgroundColor: value }} />}
-      <code>{token}</code><small data-tone={tone}>{value ?? 'Unresolved'}</small>
-    </span>
-  </button>
-}
-
-export function ComponentSpecimen({ version, cell, release, mode, compact = false, showFocus = false }: {
-  version: ComponentVersion; cell: ComponentCell; release: FoundationRelease; mode: PreviewMode; compact?: boolean; showFocus?: boolean
+export function ComponentSpecimen({ version, cell, release, mode, compact = false, keyboardFocused = false, measured = false, interaction }: {
+  version: ComponentVersion; cell: ComponentCell; release: FoundationRelease; mode: PreviewMode; compact?: boolean
+  keyboardFocused?: boolean; measured?: boolean; interaction?: HTMLAttributes<HTMLElement>
 }) {
   const current = selectedComponentVersion(version, cell)
   const settings = openComponent(current)
@@ -75,34 +70,125 @@ export function ComponentSpecimen({ version, cell, release, mode, compact = fals
   const values = resolvedComponentBindings(current, foundations, release.bindings, mode)
   const base = Object.fromEntries(Object.entries(current.structure.styles).map(([name, property]) => [name, values[property]]))
   const isButton = isButtonContract(current)
-  const shadow = current.properties[isButton ? buttonFields(current).shadow : current.structure.styles.boxShadow ?? '']
-  if (mode === 'dark' && shadow?.kind === 'elevation') {
-    const dark = release.darkElevation[shadow.token]
-    if (dark) Object.assign(base, dark)
-  }
+  if (mode === 'dark') Object.assign(base, componentDarkElevation(current, release.darkElevation))
   const button = isButton ? buttonPresentation(current, values, foundations, base) : undefined
   const styles = (button?.styles ?? base) as CSSProperties
   const state = componentStateBehaviour(settings, cell.state)
-  const focused = showFocus || state === 'focus'
+  const focused = showsComponentFocus(settings, cell.state, state !== 'disabled' && keyboardFocused)
   if (button?.focus && focused) Object.assign(styles, {
     outline: button.focus.width + 'px solid ' + button.focus.colour, outlineOffset: button.focus.offset,
   })
-  if (!button && focused) styles.outlineColor = String(values.focus ?? styles.outlineColor ?? '')
+  if (!button && focused) {
+    styles.outline = '2px solid ' + String(values.focus || styles.outlineColor || 'currentColor')
+    styles.outlineOffset = 2
+  }
   const iconChoice = typeof values.icon === 'string' ? foundations.icons?.[values.icon] : undefined
   const iconDetails = typeof values.icon === 'string' ? release.project.iconDetails?.[values.icon] : undefined
   const originalSize = Number.parseFloat(String(values.iconSize ?? '18')) || 18
   const iconSize = iconDetails?.sizeOverrides?.[originalSize] ?? originalSize
-  const icon = (button ? button.showIcon && iconChoice : values.showIcon === 'true') && settings.parts.find(part => part.id === 'icon')?.status !== 'na' &&
+  const icon = (button ? button.showIcon && iconChoice : values.showIcon === 'true' && settings.parts.find(part => part.id === 'icon')?.status !== 'na') &&
     <span className="component-specimen-icon" aria-hidden="true" style={{
       '--part-icon': 'url("' + (iconChoice ? 'data:image/svg+xml,' + encodeURIComponent(iconChoice) : previewSend) + '")',
       width: iconSize, height: iconSize, ...(values.iconColour ? { color: values.iconColour } : {}),
     } as CSSProperties} />
-  const title = button ? buttonPartEnabled(current, 'label') && (values[buttonFields(current).label] ?? '')
-    : values[current.structure.content ?? ''] ?? 'Component'
-  return <span className="component-specimen" style={styles} data-compact={compact} data-state={state}
-    data-type={settings.type} data-size={cell.size}>
-    {settings.iconPosition !== 'Trailing' && icon}{title}{settings.iconPosition && settings.iconPosition !== 'Leading' && icon}
-  </span>
+  const title = button ? buttonLabel(current, values) : values[current.structure.content ?? ''] ?? 'Component'
+  const accessibleName = !compact && button ? buttonAccessibleName(current, values) : ''
+  const props = { className: 'component-specimen', style: styles, 'data-compact': compact, 'data-state': state,
+    'data-focus-ring': focused || undefined,
+    'data-type': settings.type, 'data-size': cell.size, 'data-interactive': Boolean(interaction),
+    'aria-label': accessibleName || undefined }
+  const content = <>{settings.iconPosition !== 'Trailing' && icon}
+    {measured && title ? <span className="component-measured-label">{title}</span> : title}
+    {settings.iconPosition && settings.iconPosition !== 'Leading' && icon}</>
+  if (!interaction || settings.type === 'Tag' || settings.type === 'List Item') {
+    return <span {...props} {...interaction} role={accessibleName ? 'img' : undefined}>{content}</span>
+  }
+  const disabled = state === 'disabled'
+  if (settings.type === 'Text Input') return <input {...props} {...interaction} type="text" disabled={disabled}
+    placeholder={String(title)} aria-label={String(title || 'Preview input')} />
+  return <button {...props} {...interaction} type="button" disabled={disabled}
+    aria-label={props['aria-label'] || (String(title).trim() ? undefined : settings.type + ' preview')}>{content}</button>
+}
+
+function usePreviewInteraction(version: ComponentVersion, cell: ComponentCell, previewState: string) {
+  const [hovered, setHovered] = useState(false)
+  const [pressed, setPressed] = useState(false)
+  const [active, setActive] = useState(false)
+  const [keyboardFocus, setKeyboardFocus] = useState(false)
+  const settings = openComponent(version)
+  const persistentActive = hasPersistentActiveState(settings, cell.variant)
+  const states = variantComponentStates(settings, cell.variant)
+  const stateFor = (behaviour: string) => states.find(state => state.trim().toLowerCase() === behaviour) ??
+    states.find(state => componentStateBehaviour(settings, state) === behaviour)
+  const manualState = states.find(state => state === previewState)
+  const activeState = persistentActive && active && ((keyboardFocus && stateFor('active + focus')) ||
+    (hovered && stateFor('active + hover')) || stateFor('active'))
+  const state = manualState || (pressed && stateFor('pressed')) || activeState || (keyboardFocus && stateFor('focus')) ||
+    (hovered && stateFor('hover')) || stateFor('default') ||
+    states.find(state => componentStateBehaviour(settings, state) !== 'disabled' && !isActiveState(settings, state)) || cell.state
+  const releasePress = () => setPressed(false)
+  const interaction: HTMLAttributes<HTMLElement> = {
+    ...(persistentActive ? { 'aria-pressed': manualState ? isActiveState(settings, manualState) : active,
+      onClick: () => { if (!manualState) setActive(current => !current) } } : {}),
+    onPointerEnter: event => { if (event.pointerType !== 'touch') setHovered(true) },
+    onPointerLeave: () => { setHovered(false); releasePress() },
+    onPointerDown: event => { if (event.button === 0) { setKeyboardFocus(false); setPressed(true) } },
+    onPointerUp: releasePress,
+    onPointerCancel: releasePress,
+    onFocus: event => setKeyboardFocus(event.currentTarget.matches(':focus-visible')),
+    onBlur: () => { setKeyboardFocus(false); releasePress() },
+    onKeyDown: event => {
+      setKeyboardFocus(event.currentTarget.matches(':focus-visible'))
+      if (event.currentTarget.tagName === 'BUTTON' && (event.key === ' ' || event.key === 'Enter')) setPressed(true)
+    },
+    onKeyUp: releasePress,
+  }
+  return { previewCell: { ...cell, state }, keyboardFocused: !manualState && keyboardFocus, interaction }
+}
+
+export function InteractiveCompositionSpecimen({ version, release, mode }: {
+  version: ComponentVersion; release: FoundationRelease; mode: PreviewMode
+}) {
+  const cell = firstComponentCell(openComponent(version))
+  const { previewCell, keyboardFocused, interaction } = usePreviewInteraction(version, cell, '')
+  return <ComponentSpecimen version={version} cell={previewCell} release={release} mode={mode}
+    keyboardFocused={keyboardFocused} interaction={interaction} />
+}
+
+export function InteractiveComponentPreview({ version, cell, release, mode, previewState, zoom, measure }: {
+  version: ComponentVersion; cell: ComponentCell; release: FoundationRelease; mode: PreviewMode
+  previewState: string; zoom: number; measure: boolean
+}) {
+  const { previewCell, keyboardFocused, interaction } = usePreviewInteraction(version, cell, previewState)
+  const current = selectedComponentVersion(version, previewCell)
+  const dimensions = isButtonContract(current) ? buttonDimensions(current) : []
+  const values = measure ? resolvedComponentBindings(current, release.project.foundations, release.bindings, mode) : {}
+  const measurements: ComponentMeasurement[] = measure ? dimensions.map(field => {
+    const value = buttonDimensionValue(current, values, field)
+    return { style: field.style, label: field.label, value: typeof value === 'number' ? value + 'px' : value }
+  }) : []
+  if (measure && dimensions.length && buttonIconVisible(current) && buttonLabel(current, values).trim() &&
+    typeof values.icon === 'string' && release.project.foundations.icons?.[values.icon]) {
+    const value = values[buttonFields(current).iconGap]
+    measurements.push({ style: 'gap', label: 'Icon spacing', value: typeof value === 'number' ? value + 'px' : value || '8px' })
+  }
+  if (measure && !dimensions.length) for (const [style, property] of Object.entries(current.structure.styles)) {
+    if (!/padding|radius|height|gap/i.test(style)) continue
+    const binding = current.properties[property]
+    const label = binding && binding.kind !== 'text' ? tokenPath(binding.token) : style.replace(/([a-z])([A-Z])/g, '$1 $2')
+    const value = values[property]
+    measurements.push({ style, label, value: typeof value === 'number' ? value + 'px' : value ?? '—' })
+  }
+  const specimen = <ComponentSpecimen version={version} cell={previewCell} release={release} mode={mode}
+    keyboardFocused={keyboardFocused} measured={measurements.length > 0} interaction={interaction} />
+  return <>
+    <div className="component-canvas" data-mode={mode} tabIndex={0} role="group" aria-label="Component preview canvas">
+      <div className="component-canvas-specimen" style={{ scale: zoom / 100 }}>
+        {measurements.length ? <ComponentMeasurements measurements={measurements}>{specimen}</ComponentMeasurements> : specimen}
+      </div>
+    </div>
+    <p className="component-note">Previewing {componentCellLabel(previewCell)} · {appearanceLabels[mode]}</p>
+  </>
 }
 
 export function VariantMatrix({ title, version, cell, release, mode, checks, onSelect, onAdd, onRename, onRemove, criterion }: {
@@ -112,18 +198,20 @@ export function VariantMatrix({ title, version, cell, release, mode, checks, onS
   onRemove?: (axis: ComponentAxis, name: string) => void; criterion?: string
 }) {
   const settings = openComponent(version)
-  const renameControl = (axis: ComponentAxis, name: string) => onRename &&
-    <IconButton variant="tertiary" label={`Rename ${axis.slice(0, -1)} ${name}`} aria-haspopup="dialog"
-      onClick={() => onRename(axis, name)}><img src={pencil} alt="" width={16} height={16} /></IconButton>
-  const removeControl = (axis: ComponentAxis, name: string) => onRemove && settings[axis].length > 1 &&
-    <IconButton variant="tertiary" label={`Remove ${axis.slice(0, -1)} ${name}`}
+  const statesByVariant = new Map(settings.variants.map(variant => [variant, variantComponentStates(settings, variant)]))
+  const stateRows = componentStateRows(settings)
+  const renameControl = (axis: ComponentAxis, name: string) => {
+    const verb = axis === 'states' ? 'Change' : axis === 'variants' && settings.type === 'Button' ? 'Edit' : 'Rename'
+    return onRename && (axis !== 'states' || availableComponentStates(settings, name).length > 0) &&
+      <IconButton variant="tertiary" label={`${verb} ${axis.slice(0, -1)} ${axis === 'states' ? componentStateLabel(name) : name}`} aria-haspopup="dialog"
+        onClick={() => onRename(axis, name)}><img src={pencil} alt="" width={16} height={16} /></IconButton>
+  }
+  const removeControl = (axis: ComponentAxis, name: string) => onRemove &&
+    (axis === 'states' ? canRemoveComponentState(settings, name) : settings[axis].length > 1) &&
+    <IconButton variant="tertiary" label={`Remove ${axis.slice(0, -1)} ${axis === 'states' ? componentStateLabel(name) : name}`} aria-haspopup="dialog"
       onClick={() => onRemove(axis, name)}><img src={trash} alt="" width={16} height={16} /></IconButton>
-  const axisHeading = (axis: 'variants' | 'states', name: string) => <div className="component-axis-heading">
-    <span>{name}</span>
-    {(onRename || onRemove) && <div className="component-axis-actions">{renameControl(axis, name)}{removeControl(axis, name)}</div>}
-  </div>
-  return <EditorPanel title={title} badge={settings.variants.length * settings.states.length + ' of ' +
-      settings.variants.length * settings.states.length * settings.sizes.length} className="component-matrix-panel">
+  const count = componentCells(settings).length
+  return <EditorPanel title={title} badge={`${count / settings.sizes.length} of ${count}`} className="component-matrix-panel">
     <div className="component-matrix-controls">
       <EditorOptionGroup label="Size" options={settings.sizes} value={cell.size} onChange={size => onSelect({ ...cell, size })} />
       {(onAdd || onRename || onRemove) && <div className="component-options">
@@ -133,11 +221,20 @@ export function VariantMatrix({ title, version, cell, release, mode, checks, onS
         {onAdd && <button type="button" className="doc-add" onClick={() => onAdd('variants')}>+ Add variant</button>}
       </div>}
     </div>
-    <div className="component-matrix-scroll"><table className="component-matrix"
-      style={{ '--matrix-columns': settings.variants.length + 1 } as CSSProperties}>
-      <thead><tr><th scope="col">State</th>{settings.variants.map(name => <th key={name} scope="col">{axisHeading('variants', name)}</th>)}</tr></thead>
-      <tbody>{settings.states.map(state => <tr key={state}><th scope="row">{axisHeading('states', state)}</th>
+    <div className="component-matrix-scroll" style={{ '--matrix-columns': settings.variants.length + 1 } as CSSProperties}>
+      <table className="component-matrix">
+      <thead><tr><th scope="col">State</th>{settings.variants.map(name => <th key={name} scope="col">
+        <div className="component-axis-heading"><span>{name}</span>
+          {(onRename || onRemove) && <div className="component-axis-actions">{renameControl('variants', name)}{removeControl('variants', name)}</div>}
+        </div>
+      </th>)}</tr></thead>
+      <tbody>{stateRows.map(state => <tr key={state}><th scope="row">
+        <div className="component-axis-heading"><span>{componentStateLabel(state)}</span>
+          {(onRename || onRemove) && <div className="component-axis-actions">{renameControl('states', state)}{removeControl('states', state)}</div>}
+        </div>
+      </th>
         {settings.variants.map(variant => {
+          if (!statesByVariant.get(variant)?.includes(state)) return <td key={variant} />
           const candidate = { state, variant, size: cell.size }
           const key = componentCellKey(candidate)
           const results = checks.get(key) ?? []
@@ -154,11 +251,13 @@ export function VariantMatrix({ title, version, cell, release, mode, checks, onS
           </button></td>
         })}
       </tr>)}
-        {onAdd && <tr><td></td><td><button type="button" className="component-add-cell" onClick={() => onAdd('states')}>+ Add state</button></td></tr>}
+        {onAdd && availableComponentStates(settings).length > 0 && <tr><td></td><td colSpan={settings.variants.length}>
+          <button type="button" className="component-add-cell" onClick={() => onAdd('states')}>+ Add state</button>
+        </td></tr>}
       </tbody>
     </table></div>
     <p className="component-note">{criterion ? 'Use the selected cell to inspect its result and bindings.' :
-      'Dots flag failures and warnings. Select a cell to edit its bindings. New cells copy the selected cell.'}</p>
+      'Dots flag failures and warnings. Select a cell to edit its bindings.'}</p>
   </EditorPanel>
 }
 

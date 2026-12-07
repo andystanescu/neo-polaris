@@ -14,13 +14,12 @@ export function reviewColourPublication(revision: ColourHistory, project: Projec
   const data = semanticColourGroups(semanticColourEntries(semantic, colours, bindings), colours, bindings,
     settings?.groups ?? {}, project, palettes, settings?.excludedPairs)
   const { failures } = summariseBackgroundContrast(data.backgroundChecks)
-  return { ready: !revision.incomplete && data.blockers.size === 0, failures }
+  return { incomplete: Boolean(revision.incomplete || data.blockers.size), unresolved: [...data.blockers], failures }
 }
 
 export function publishColourVersion(history: readonly ColourHistory[], id: string, project: Project, at: string) {
   const revision = history.find(entry => entry.savedAt === id)
   if (!revision || revision.publication) return
-  const { ready, failures } = reviewColourPublication(revision, project)
-  if (!ready) return
+  const { failures } = reviewColourPublication(revision, project)
   return history.map(entry => entry === revision ? { ...entry, publication: { at, acknowledgedFailures: failures.length } } : entry)
 }

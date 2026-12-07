@@ -126,7 +126,7 @@
 .doc-data-table { inline-size: 100%; border-collapse: collapse; }
 .doc-data-table :is(th, td) { padding: 8px; text-align: start; border-block-end: 1px solid var(--polaris-color-border-subtle); }
 .doc-data-table tbody tr:last-child > * { border-block-end: 0; }
-@media (width < 1440px) {
+@media (width < 1200px) {
   .docs-layout {
     --docs-outline-width: calc((100% - var(--docs-column-gap)) / 4);
     grid-template-columns: var(--docs-outline-width) minmax(0, 1fr);

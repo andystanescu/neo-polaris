@@ -1,10 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type Ref } from 'react'
 import { colourReactSource, displayPalette, normaliseHex, recordColourRevision, restoreColourRevision, generateRamp, isShadeLocked, paletteShadeSteps, paletteTokens, primitiveShadeSteps, shadeSteps, splitColours,
   type ColourHistory, type ColourWorkingDraft, type Colours, type RampMethod, type Shade, type SemanticBindings } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import { PaletteContext } from './palette-context.tsx'
 import type { Project } from '../domain/project.ts'
-import { removeSemanticColours, semanticColourEntries, semanticColourGroups, type BackgroundContrastCheck, type SemanticGroupNames } from '../domain/semantic-colour-groups.ts'
+import { removeSemanticColours, semanticColourEntries, semanticColourGroups, summariseBackgroundContrast, type BackgroundContrastCheck, type SemanticGroupNames } from '../domain/semantic-colour-groups.ts'
 import { ColourRamp } from './colour-ramp.tsx'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import { readColourDraft, writeColourDraft, type SaveWorkspace } from './preview-session.ts'
@@ -26,6 +26,7 @@ import { ColourPublishDialog } from './colour-publish-dialog.tsx'
 import { ColourInput } from './colour-input.tsx'
 import { IconButton } from './icon-button.tsx'
 import { SelectInput, TextInput } from './form-fields.tsx'
+import { VersionIssues } from './version-issues.tsx'
 import './colours-page.css'
 
 const route = '#foundations/colours'
@@ -318,11 +319,12 @@ export function ColoursPage({ workspace, view, section, titleRef, onSave, persis
     ...draft, excludedPairs, documentation,
   })
   const confirmDiscard = Boolean(discardChanges && discardChanges.palettes.length >= 2)
-  const { semantic, palettes } = splitColours(colours)
-  const semanticEntries = semanticColourEntries(semantic, colours, bindings)
+  const { semantic, palettes } = useMemo(() => splitColours(colours), [colours])
+  const semanticEntries = useMemo(() => semanticColourEntries(semantic, colours, bindings), [semantic, colours, bindings])
   const active = tabs.find(tab => tab.id === view)?.id ?? ([...semanticEntries.keys()].some(key => encodeURIComponent(key) === view) ? 'semantic' : 'primitives')
-  const semanticData = draft || active === 'semantic' || active === 'primitives' || active === 'contrast'
-    ? semanticColourGroups(semanticEntries, colours, bindings, groups, workspace.project, palettes, excludedPairs) : undefined
+  const semanticData = useMemo(() => semanticColourGroups(semanticEntries, colours, bindings, groups, workspace.project, palettes, excludedPairs),
+    [semanticEntries, colours, bindings, groups, workspace.project, palettes, excludedPairs])
+  const semanticWarnings = summariseBackgroundContrast(semanticData.backgroundChecks).failures.length
   const hasColourChanges = draft && JSON.stringify([draft.colours, draft.locks, methods, names, bindings, groups, excludedPairs]) !==
     JSON.stringify([saved, workspace.colourLocks ?? [], workspace.colourRampMethods ?? {}, savedNames, savedBindings,
       workspace.semanticGroupNames ?? {}, workspace.excludedContrastPairs ?? []])
@@ -413,8 +415,7 @@ export function ColoursPage({ workspace, view, section, titleRef, onSave, persis
     if (!draft && !canSaveCurrent) return false
     const settings = { locks: [...locks], methods, names, bindings, groups, excludedPairs, documentation }
     const savedColours = hasColourChanges ? colours : saved
-    const incomplete = Boolean((semanticData ?? semanticColourGroups(semanticEntries, colours, bindings, groups,
-      workspace.project, palettes, excludedPairs)).blockers.size)
+    const incomplete = Boolean(semanticData.blockers.size)
     if (!onSave({ ...workspace, project: { ...workspace.project, foundations: { ...workspace.project.foundations, colours: savedColours } },
       colourLocks: settings.locks,
       colourRampMethods: settings.methods,
@@ -489,17 +490,21 @@ export function ColoursPage({ workspace, view, section, titleRef, onSave, persis
       }}
       tabs={{ items: tabs, active, panelId, label: 'Colour views' }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + active} tabIndex={0}>
-      {active === 'primitives' && semanticData && <PaletteEditor project={workspace.project} key={view && !tabs.some(tab => tab.id === view) ? view : 'primitives'}
+      <VersionIssues issues={[
+        semanticData.blockers.size ? `${semanticData.blockers.size} semantic ${semanticData.blockers.size === 1 ? 'token has' : 'tokens have'} incomplete mappings. Review the mappings in Semantic.` : undefined,
+        semanticWarnings ? `${semanticWarnings} semantic colour ${semanticWarnings === 1 ? 'pairing fails' : 'pairings fail'} WCAG AA. Review the pairings in Contrast Matrix.` : undefined,
+      ]} />
+      {active === 'primitives' && <PaletteEditor project={workspace.project} key={view && !tabs.some(tab => tab.id === view) ? view : 'primitives'}
         target={view} colours={colours} saved={saved} locks={locks} methods={methods} names={names} savedNames={savedNames}
         bindings={bindings} semanticTokens={[...semanticEntries.keys()]} backgroundChecks={semanticData.backgroundChecks} onDelete={deletePalette}
         onRename={names => updateDraft({ colours, locks, bindings, methods, names, groups })}
         onChange={(colours, locks, methods) => updateDraft({ colours, locks, bindings, methods, names, groups })} />}
-      {active === 'semantic' && semanticData && <SemanticColourEditor key={view} colours={colours} bindings={bindings}
+      {active === 'semantic' && <SemanticColourEditor key={view} colours={colours} bindings={bindings}
         saved={saved} savedBindings={savedBindings} data={semanticData} paletteNames={names}
         project={workspace.project} target={view} onDelete={deleteSemanticTokens}
         onAddGroup={(prefix, name) => updateDraft({ colours, locks, bindings, methods, names, groups: { ...groups, [prefix]: name } })}
         onChange={(colours, bindings) => updateDraft({ colours, locks, bindings, methods, names, groups })} />}
-      {active === 'contrast' && semanticData && <ContrastMatrix key={section} pairLocation={section} project={workspace.project} data={semanticData} bindings={bindings}
+      {active === 'contrast' && <ContrastMatrix key={section} pairLocation={section} project={workspace.project} data={semanticData} bindings={bindings}
         exclusions={excludedPairs} onMap={(foreground, mode, shade) => {
           const mapping = { ...bindings[foreground], [mode]: shade }
           if (mode === 'light') delete mapping.direct

@@ -147,6 +147,107 @@ test('resolves dot aliases to flat slash paths in the same JSON file', async () 
     { light: 'colour.brand.500', dark: 'colour.brand.500' })
 })
 
+test('collapses repeated colour namespaces and resolves aliases across their spellings', async () => {
+  const { reviewed, errors } = await read([
+    json('theme-light.json', {
+      'Colours/Color/brand/500': colour('#123456'),
+      colour: { color: { icon: { default: colour('{color.brand.500}') } } },
+      'color.icon.default': colour('#123456'),
+      'colour/text/color/accent': colour('#456789'),
+    }),
+    json('theme-dark.json', { 'color/colours/colour/icon/default': colour('#fedcba') }),
+  ])
+  assert.deepEqual(errors, [])
+  const review = reconcileJsonTokenFiles(reviewed)
+  assert.deepEqual(review.unsupported, [])
+  assert.deepEqual(review.conflicts, [])
+  assert.deepEqual(review.foundations.colours, {
+    'colour.brand.500': '#123456', 'colour.icon.default': '#123456', 'colour.text.color.accent': '#456789',
+  })
+  assert.deepEqual(review.colourModes['colour.icon.default'], { light: '#123456', dark: '#fedcba' })
+  assert.equal(review.colourSources['colour.icon.default'].light.reference, 'colour.brand.500')
+})
+
+test('reports different values for duplicate colour names within the same file', async () => {
+  const { reviewed } = await read([json('tokens.json', {
+    'colour.color.icon.default': colour('#fff'),
+    'color/icon/default': colour('#000'),
+    colour: { color: { icon: { default: colour('#222') } } },
+    'colour/icon/other': colour('#123456'),
+    'colour/icon/alias': colour('{color/icon/default}'),
+  })])
+  const result = reconcileJsonTokenFiles(reviewed)
+  assert.deepEqual(result.conflicts, [{ token: 'colour.icon.default', files: ['tokens.json'] }])
+  assert.deepEqual(result.foundations.colours, { 'colour.icon.other': '#123456' })
+  assert.match(result.unsupported[0]?.reason, /Cannot resolve the reference/)
+})
+
+test('normalizes and resolves equivalent aliases for every non-colour category', async () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M1 1h2"/></svg>'
+  const { reviewed, errors } = await read([json('all.json', {
+    'spacing/Spacing/layout/tight': dimension(8),
+    'spacing/layout/tight': { $type: 'dimension', $value: { value: 6, unit: 'pt' } },
+    'spacing/layout/alias': { $value: '{spacing.spacing.layout.tight}' },
+    'size/sizes/control/compact': dimension(32),
+    'size/control/alias': '{sizes.sizes.control.compact}',
+    'radius/radii/control/small': dimension(4),
+    'radius/control/alias': '{radius.control.small}',
+    'breakpoints/breakpoint/tablet': dimension(768),
+    'breakpoint/alias': '{breakpoints.tablet}',
+    'typography/typography/body/size': { $type: 'fontSize', $value: 14 },
+    'typography/body/label': { $type: 'typography', $value: { fontSize: '{typography.body.size}' } },
+    'shadow/elevation/card': { $type: 'shadow', $value: '0 2px 4px #000' },
+    'elevation/alias': '{shadows.card}',
+    'icon/icons/arrow': svg,
+    'icons/alias': '{icons.icons.arrow}',
+  })])
+  assert.deepEqual(errors, [])
+  const result = reconcileJsonTokenFiles(reviewed)
+  assert.deepEqual(result.unsupported, [])
+  assert.deepEqual(result.conflicts, [])
+  assert.deepEqual(result.foundations.spacing, { 'spacing.layout.tight': 8, 'spacing.layout.alias': 8 })
+  assert.deepEqual(result.foundations.sizes, { 'size.control.compact': 32, 'size.control.alias': 32 })
+  assert.deepEqual(result.foundations.radii, { 'radius.control.small': 4, 'radius.control.alias': 4 })
+  assert.deepEqual(result.foundations.breakpoints, { 'breakpoint.tablet': 768, 'breakpoint.alias': 768 })
+  assert.deepEqual(result.foundations.typography, { 'typography.body.size': { fontSize: 14 }, 'typography.body.label': { fontSize: 14 } })
+  assert.deepEqual(result.foundations.elevation, { 'elevation.card': '0 2px 4px #000', 'elevation.alias': '0 2px 4px #000' })
+  assert.deepEqual(result.foundations.icons, { 'icons.arrow': svg, 'icons.alias': svg })
+})
+
+test('reports same-file and cross-file value conflicts without guessing from renamed aliases', async () => {
+  const { reviewed } = await read([
+    json('one.json', {
+      'spacing/spacing/layout/tight': dimension(8), 'spacing/layout/tight': dimension(12),
+      'spacing/layout/alias': '{spacing.layout.tight}', 'size/sizes/control/small': dimension(24),
+      'icons/icon/arrow': '<svg />',
+    }),
+    json('two.json', { 'sizes/size/control/small': dimension(40), 'icon/arrow': '<svg />' }),
+  ])
+  const result = reconcileJsonTokenFiles(reviewed)
+  assert.deepEqual(result.conflicts, [
+    { token: 'spacing.layout.tight', files: ['one.json'] },
+    { token: 'size.control.small', files: ['one.json', 'two.json'] },
+  ])
+  assert.equal(result.foundations.spacing['spacing.layout.alias'], undefined)
+  assert.match(result.unsupported[0]?.reason, /Cannot resolve the reference/)
+  assert.equal(Object.keys(result.foundations.icons).length, 1)
+})
+
+test('retains an existing token identifier when importing another spelling or referring to it by alias', async () => {
+  const existing = { ...emptyWorkspaceProject.foundations,
+    typography: { 'body.caption': { fontSize: 12 } }, sizes: { 'size.control.compact': 32 } }
+  const { reviewed } = await readJsonTokenFiles([
+    json('values.json', {
+      'typography/typography/body/caption': { $type: 'typography', $value: { fontSize: 14 } },
+      'size/control/alias': '{sizes.sizes.control.compact}',
+    }),
+  ], new AbortController().signal, existing.colours, {}, existing)
+  const result = reconcileJsonTokenFiles(reviewed, existing.colours, [], existing)
+  assert.deepEqual(result.unsupported, [])
+  assert.deepEqual(result.foundations.typography, { 'body.caption': { fontSize: 14 } })
+  assert.deepEqual(result.foundations.sizes, { 'size.control.alias': 32 })
+})
+
 test('routes exported path namespaces to Foundations and shows only the remaining name in review', async () => {
   const { reviewed } = await read([json('foundations.json', {
     'colour/text/primary': colour('#123456'),
@@ -226,7 +327,7 @@ test('uses Figma aliases to bind both modes to the exact selected primitives, in
   assert.equal(final['colour.bg.scrim'], '#14213A80')
   assert.deepEqual(unmapped, [
     { token: 'colour.bg.scrim', mode: 'light', reason: 'colour.navy.900 does not match the exported colour (#14213A80).' },
-    { token: 'colour.bg.missing', mode: 'light', reason: 'No unique primitive matches colour.paper/50.' },
+    { token: 'colour.bg.missing', mode: 'light', reason: 'No unique primitive matches colour.paper.50.' },
   ])
   const withoutShade = { ...final }
   delete withoutShade['colour.sand.0']

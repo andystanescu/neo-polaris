@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { resolveSemanticColours } from '../domain/colours.ts'
-import { elevationPath } from '../domain/elevation.ts'
+import { elevationName } from '../domain/elevation.ts'
+import { typeStyleOptionLabel } from '../domain/typography.ts'
 import type { publishedFoundationState } from '../domain/foundation-publication.ts'
 import { componentContrastPairs } from '../domain/contrast-matrix.ts'
 import { resolveComposition, listRegionOptions } from '../domain/composition.ts'
@@ -11,21 +12,16 @@ import type { SaveWorkspace } from './preview-session.ts'
 import { MissingFoundationToken, type PropertyValue, type SpacingToken } from '../domain/foundations.ts'
 import { CompositionPreview } from './catalogue.tsx'
 import { SelectInput, TextArea, TextInput } from './form-fields.tsx'
-import { savedVersionOptions, VersionPicker } from './version-picker.tsx'
 import { Switch } from './switch.tsx'
 import { ComplianceRow } from './compliance-row.tsx'
 import { tokenPath } from './token-mapping-row.tsx'
 import { PageHeader, type PageHeaderProps } from './page-header.tsx'
 import { downloadReact } from './download-file.ts'
 
-export function ComponentWorkbench({ workspace, release, entity, initial, onSave, header, panelId, searchTarget }: {
-  workspace: WorkspaceDraft; release: ReturnType<typeof publishedFoundationState>; entity: Entity; initial: Version; onSave: SaveWorkspace
+export function ComponentWorkbench({ workspace, release, entity, version, onSave, header, panelId, searchTarget }: {
+  workspace: WorkspaceDraft; release: ReturnType<typeof publishedFoundationState>; entity: Entity; version: Version; onSave: SaveWorkspace
   header: PageHeaderProps; panelId: string; searchTarget: string | undefined
 }) {
-  const versions = Object.values(workspace.project.versions).filter(
-    (version): version is Version => version?.entityId === entity.id && version.kind === entity.kind)
-  const [selected, setSelected] = useState(initial.id)
-  const version = versions.find(entry => entry.id === selected) ?? initial
   const { bindings, darkElevation } = release
   const reactDownload = useMemo(() => {
     try { return compositionReactDownload(release.project, version, entity, bindings, darkElevation) }
@@ -49,6 +45,7 @@ export function ComponentWorkbench({ workspace, release, entity, initial, onSave
         colours: resolveSemanticColours(project.foundations.colours, bindings, 'dark') },
     } : project
     preview = <CompositionPreview node={resolveComposition(previewProject, owner, darkPreview ? darkElevation : undefined)}
+      interactive={{ release, mode: darkPreview ? 'dark' : 'light' }}
       {...(previewWidth === undefined ? {} : { width: previewWidth })} />
   } catch (cause) {
     error = cause instanceof MissingFoundationToken ? `Publish a foundation version containing "${cause.token}" to preview this item.`
@@ -103,18 +100,10 @@ export function ComponentWorkbench({ workspace, release, entity, initial, onSave
       download: { label: 'Download React', onClick: () => { if (reactDownload) downloadReact(reactDownload) },
         disabled: !reactDownload, disabledReason: 'The saved version must have a valid composition before downloading.' },
       save: { onClick: () => { if (onSave({ ...workspace, project: { ...workspace.project, versions: project.versions } }, 'Library changes saved')) setDraft(undefined) },
-        disabled: !dirty || Boolean(error), disabledReason: error || 'No unsaved changes to save.' },
+        disabled: !dirty, disabledReason: 'No unsaved changes to save.' },
     }} />
     <section className="onboarding-panel workspace-search-target reuse-editor" id={panelId} role="tabpanel"
       aria-labelledby={`${panelId}-configure`} data-search-target={searchTarget} tabIndex={0}>
-    {versions.length > 1 && <VersionPicker label="Version" heading={entity.name + ' versions'} versions={savedVersionOptions(versions)}
-      selected={version.id} onChange={id => {
-        setSelected(id)
-        setDraft(undefined)
-        setShowResponsive(false)
-        setPreviewWidth(undefined)
-        setDarkPreview(false)
-      }} />}
     <div className="reuse-grid">
       <div className="reuse-editor">
         <h3>Properties</h3>
@@ -129,8 +118,13 @@ export function ComponentWorkbench({ workspace, release, entity, initial, onSave
           const options = listPropertyTokenOptions(project, owner, name)
           return <SelectInput key={name} label={name} value={property.token}
             onChange={event => change(name, { kind: property.kind, token: event.currentTarget.value } as PropertyValue)}>
-            {!options.some(option => option.token === property.token) && <option value={property.token}>{property.token} (missing)</option>}
-            {options.map(option => <option key={option.token} value={option.token}>{option.token} · {option.value}</option>)}
+            {!options.some(option => option.token === property.token) && <option value={property.token}>
+              {property.kind === 'elevation' ? elevationName(property.token, release.elevation?.entries)
+                : property.kind === 'typography' ? typeStyleOptionLabel(release.typography, property.token) : property.token} (missing)
+            </option>}
+            {options.map(option => <option key={option.token} value={option.token}>{property.kind === 'elevation'
+              ? elevationName(option.token, release.elevation?.entries)
+              : property.kind === 'typography' ? typeStyleOptionLabel(release.typography, option.token) : `${option.token} · ${option.value}`}</option>)}
           </SelectInput>
         })}
         {draft.kind === 'component' && (elevationTokens.length > 0 || (shadow && shadow.kind === 'elevation')) &&
@@ -138,8 +132,8 @@ export function ComponentWorkbench({ workspace, release, entity, initial, onSave
             onChange={event => selectElevation(event.currentTarget.value)}>
             <option value="">Use component shadow</option>
             {shadow && shadow.kind === 'elevation' && !elevationTokens.includes(shadow.token) &&
-              <option value={shadow.token}>{elevationPath(shadow.token)} (missing)</option>}
-            {elevationTokens.map(token => <option key={token} value={token}>{elevationPath(token)}</option>)}
+              <option value={shadow.token}>{elevationName(shadow.token, release.elevation?.entries)} (missing)</option>}
+            {elevationTokens.map(token => <option key={token} value={token}>{elevationName(token, release.elevation?.entries)}</option>)}
           </SelectInput>}
         {draft.kind !== 'component' && <><h3>Regions</h3>
           <Switch label="Show responsive rules" checked={showResponsive} onChange={setShowResponsive} />
@@ -191,7 +185,8 @@ export function ComponentWorkbench({ workspace, release, entity, initial, onSave
         {(Object.values(bindings).some(mapping => mapping?.dark || mapping?.darkDirect) ||
           Object.keys(darkElevation).length > 0) &&
           <Switch label="Preview dark mode" checked={darkPreview} onChange={setDarkPreview} />}
-        <div className="reuse-preview" data-dark-preview={darkPreview}>{error ? <p role="status">{error}</p> : preview}</div>
+        <div className="reuse-preview" data-dark-preview={darkPreview} tabIndex={0} role="group"
+          aria-label={`${entity.kind} preview canvas`}>{error ? <p role="status">{error}</p> : preview}</div>
         {draft.kind === 'component' && <><h3>Anatomy</h3>
           <dl className="workspace-tokens">
             <div><dt>Element</dt><dd>{draft.structure.element}</dd></div>

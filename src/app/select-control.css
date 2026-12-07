@@ -37,6 +37,21 @@
 }
 .select-trigger { display: flex; align-items: center; gap: 8px; }
 .select-trigger .select-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-value:has(> .select-colour-code:last-child) { display: flex; column-gap: 4px; }
+.select-value > .select-colour-text { overflow: hidden; text-overflow: ellipsis; }
+.select-colour-code { white-space: nowrap; }
+.select-colour-swatch {
+  display: inline-block;
+  inline-size: 14px;
+  block-size: 14px;
+  margin-inline-end: 5px;
+  border: 1px solid var(--polaris-color-border-control, #888);
+  border-radius: 3px;
+  vertical-align: -2px;
+  background: linear-gradient(var(--select-swatch-colour), var(--select-swatch-colour)),
+    conic-gradient(#d3d3d3 0 25%, #fff 0 50%, #d3d3d3 0 75%, #fff 0) 0 0 / 8px 8px;
+  forced-color-adjust: none;
+}
 .select-trigger[data-placeholder], .select-native:has(option[value=''][disabled]:checked) { color: var(--polaris-color-text-secondary); }
 .select-native option { background: var(--polaris-color-bg-surface); color: var(--polaris-color-text-primary); }
 .select-native option:disabled { color: var(--polaris-color-text-disabled); }

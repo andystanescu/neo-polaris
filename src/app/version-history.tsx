@@ -183,10 +183,10 @@ export function VersionHistory({ versions, groups, getChanges, publishedIds = []
           const alternative = enabled ? older ?? ids[ids.indexOf(to.id) - 1] : undefined
           pick({ from: alternative, to: to.id, custom: enabled })
         }} />
-      {onPublish && to.status === 'Saved' && <div className="history-version-actions">
+      {onPublish && (to.status === 'Saved' || to.status === 'Incomplete') && <div className="history-version-actions">
         <button className="onboarding-button" type="button" aria-haspopup="dialog" onClick={() => onPublish(to.id, to.label)}>Publish {to.label}</button>
       </div>}
-      {onPublish && to.status === 'Incomplete' && <p>Complete the semantic mappings before publishing this version.</p>}
+      {to.status === 'Incomplete' && <p>This version has incomplete semantic mappings.</p>}
       {to.status === 'Published' && Boolean(to.acknowledgedFailures) && <p>{to.acknowledgedFailures} WCAG AA contrast warnings recorded at publication.</p>}
       <dl className="history-counts">
         {(['added', 'changed', 'removed', 'affected'] as const).map(kind => <HistoryChangeCount key={kind} kind={kind} count={counts[kind]} />)}

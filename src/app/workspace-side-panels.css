@@ -1,0 +1,117 @@
+.workspace-shell {
+  --side-panel-available-height: calc(100dvh - var(--workspace-sticky-offset) - 16px);
+}
+
+.workspace-shell :is(
+  .home-side, .palette-context, .semantic-token-details, .matrix-side-panel,
+  .docs-layout[data-reader='false'] > .doc-inspector, .history-layout > .history-inspector,
+  .type-style-editor, .type-scale-side, .type-roles-summary, .dimension-inspector,
+  .elevation-preview, .icons-layout > :last-child,
+  .detailed-component-layout > :last-child, .reuse-grid > :last-child
+) {
+  position: var(--side-panel-position, static);
+  inset-block-start: var(--workspace-sticky-offset);
+  translate: var(--side-panel-bottom-correction, none);
+  max-block-size: var(--side-panel-height, none);
+  align-content: start;
+  grid-auto-rows: max-content;
+  overflow-y: var(--side-panel-overflow, visible);
+  overflow-anchor: none;
+  scrollbar-width: none;
+}
+
+.workspace-shell :is(.matrix-drawer, .history-drawer, .semantic-token-sheet) {
+  scrollbar-width: none;
+}
+
+@media (height >= 260px) {
+  @media (width >= 680px) {
+    .type-roles-summary {
+      --side-panel-position: sticky;
+      --side-panel-height: var(--side-panel-available-height);
+      --side-panel-overflow: auto;
+    }
+  }
+
+  @media (width >= 800px) {
+    .reuse-grid > :last-child { align-self: start; }
+
+    .reuse-grid > :last-child, .elevation-preview-tab > .elevation-preview {
+      --side-panel-position: sticky;
+      --side-panel-height: var(--side-panel-available-height);
+      --side-panel-overflow: auto;
+    }
+  }
+
+  @media (width >= 1000px) {
+    .type-style-editor, .type-scale-side {
+      --side-panel-position: sticky;
+      --side-panel-height: var(--side-panel-available-height);
+      --side-panel-overflow: auto;
+    }
+  }
+
+  @media (width >= 1024px) {
+    .home-side, .semantic-token-details {
+      --side-panel-position: sticky;
+      --side-panel-height: var(--side-panel-available-height);
+      --side-panel-overflow: auto;
+    }
+  }
+
+  @media (width > 1050px) {
+    .icons-layout > :last-child {
+      --side-panel-position: sticky;
+      --side-panel-height: var(--side-panel-available-height);
+      --side-panel-overflow: auto;
+    }
+  }
+
+  @media (width > 1080px) {
+    .detailed-component-layout > :last-child {
+      --side-panel-position: sticky;
+      --side-panel-height: var(--side-panel-available-height);
+      --side-panel-overflow: auto;
+    }
+  }
+
+  @media (width >= 1150px) {
+    .dimension-inspector {
+      --side-panel-position: sticky;
+      --side-panel-height: var(--side-panel-available-height);
+      --side-panel-overflow: auto;
+    }
+  }
+
+  @media (width >= 1200px) {
+    .docs-layout[data-reader='false'] > .doc-inspector {
+      --side-panel-position: sticky;
+      --side-panel-height: var(--side-panel-available-height);
+      --side-panel-overflow: auto;
+    }
+  }
+
+  @media (width >= 1220px) {
+    .palette-context {
+      --side-panel-position: sticky;
+      --side-panel-height: var(--side-panel-available-height);
+      --side-panel-overflow: auto;
+    }
+  }
+
+  @media (width >= 1280px) {
+    .history-layout > .history-inspector {
+      --side-panel-position: sticky;
+      --side-panel-height: var(--side-panel-available-height);
+      --side-panel-overflow: auto;
+    }
+  }
+
+  @media (width >= 1440px) {
+    .matrix-side-panel, .elevation-layout > .elevation-preview {
+      --side-panel-position: sticky;
+      --side-panel-height: var(--side-panel-available-height);
+      --side-panel-overflow: auto;
+    }
+  }
+}

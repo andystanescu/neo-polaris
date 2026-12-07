@@ -1,8 +1,52 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { listRegionOptions, resolveComposition } from '../src/domain/composition.ts'
-import { listPropertyTokenOptions } from '../src/domain/project.ts'
+import { entityDeletion, listPropertyTokenOptions } from '../src/domain/project.ts'
+import { readComponentDraft, readWorkspace, saveWorkspace, writeComponentDraft } from '../src/app/preview-session.ts'
 import { phaseOneEntries, phaseOneProject } from '../src/fixtures/phase-one.ts'
+
+test('deletes each kind and all its versions while keeping compositions available for repair', () => {
+  const project = structuredClone(phaseOneProject)
+  project.versions['version-button-next'] = {
+    ...project.versions[phaseOneEntries.component.versionId], id: 'version-button-next', number: '2.0', publishedAt: '2026-01-01',
+  }
+  for (const [kind, use] of [['component', ['pattern', 'layout']], ['pattern', ['layout']], ['layout', []]]) {
+    const target = phaseOneEntries[kind]
+    const deleted = entityDeletion(project, target.entityId)
+    assert.deepEqual(deleted.users.map(user => user.kind), use)
+    assert.equal(deleted.project.entities[target.entityId], undefined)
+    assert.deepEqual(Object.values(deleted.project.versions), Object.values(project.versions).filter(version => version.entityId !== target.entityId))
+    assert.equal(deleted.project.foundations, project.foundations)
+    assert.ok(project.entities[target.entityId])
+    if (use.length) assert.throws(() => resolveComposition(deleted.project, phaseOneEntries[use.at(-1)]), /Invalid .* reference/)
+  }
+  assert.equal(entityDeletion(project, 'unknown'), undefined)
+})
+
+test('persists a deletion together with cleanup of only that component draft', t => {
+  const storage = new Map()
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
+  } })
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor)
+    else delete globalThis.localStorage
+  })
+
+  const { entityId, versionId } = phaseOneEntries.component
+  const workspace = { name: 'Polaris test', madeBy: 'Test', project: phaseOneProject }
+  const draft = { name: 'Draft button', version: phaseOneProject.versions[versionId] }
+  const newDraft = { ...draft, version: { ...draft.version, entityId: 'component-new' } }
+  assert.equal(saveWorkspace(workspace), true)
+  assert.equal(writeComponentDraft(workspace, entityId, draft), true)
+  assert.equal(writeComponentDraft(workspace, 'new', newDraft), true)
+  assert.equal(saveWorkspace({ ...workspace, project: entityDeletion(workspace.project, entityId).project }), true)
+  const saved = readWorkspace()
+  assert.equal(saved.project.entities[entityId], undefined)
+  assert.equal(readComponentDraft(saved, entityId), undefined)
+  assert.deepEqual(readComponentDraft(saved, 'new'), newDraft)
+})
 
 test('resolves the Phase 1 composition with responsive arrangements and populated regions only', () => {
   const layout = resolveComposition(phaseOneProject, phaseOneEntries.layout)

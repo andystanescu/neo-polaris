@@ -1,7 +1,9 @@
-import type { ColourToken, SpacingToken, RadiusToken, BreakpointToken, Foundations } from './foundations.ts'
+import type { ColourToken, FoundationValue, Foundations } from './foundations.ts'
 import type { Entity, Project } from './project.ts'
-import type { SemanticBindings } from './colours.ts'
-import { comparableColour, matchImportedColourBindings, primitiveColours, primitiveReferenceLookup, type ColourSource } from './colour-import-mapping.ts'
+import { canonicalColourToken, type SemanticBindings } from './colours.ts'
+import { canonicalFoundationToken, categories, foundationNameIndex, foundationTokenNamespace, importedFoundationToken } from './catalogue.ts'
+import { comparableFoundationValue } from './json-foundations.ts'
+import { comparableColour, existingSemanticColourLookup, matchImportedColourBindings, primitiveColours, primitiveReferenceLookup, type ColourSource } from './colour-import-mapping.ts'
 
 type RGB = { r: number; g: number; b: number; a?: number }
 type Alias = { type: 'VARIABLE_ALIAS'; id: string }
@@ -54,13 +56,38 @@ export function prepareFigmaImport(project: Project, data: FigmaSnapshot, bindin
   } satisfies Foundations
   type FoundationGroup = keyof typeof foundations
   const lookupPrimitive = primitiveReferenceLookup(primitiveColours(project.foundations.colours, bindings))
+  const existingSemanticToken = existingSemanticColourLookup(project.foundations.colours)
   const colourSources: Partial<Record<ColourToken, { light?: ColourSource; dark?: ColourSource }>> = {}
-  function addToken<V>(group: FoundationGroup, target: Partial<Record<string, V>>, name: string, value: V) {
+  const existingNames = new Map(categories.map(kind => [kind, foundationNameIndex(kind, project.foundations[kind])] as const))
+  const incomingNames = new Map<string, string>()
+  const conflictingNames = new Set<string>()
+  function addToken<V extends FoundationValue>(group: FoundationGroup, target: Partial<Record<string, V>>, rawName: string, value: V) {
+    const canonical = canonicalFoundationToken(group, rawName)
+    const identity = group + ':' + canonical
+    if (conflictingNames.has(identity)) return
+    const original = existingNames.get(group)?.get(canonical) ?? []
+    if (group !== 'colours' && original.length > 1) {
+      reportFinding(canonical + ' matches multiple tokens in this workspace. Kept the workspace tokens.', 'Error')
+      conflictingNames.add(identity)
+      return
+    }
+    const earlier = incomingNames.get(identity)
+    const name = group === 'colours' ? rawName : original[0] ?? earlier ?? importedFoundationToken(group, rawName)
     if (Object.hasOwn(target, name)) {
-      if (JSON.stringify(target[name]) !== JSON.stringify(value)) reportFinding(name + ' conflicts with an existing ' + group + ' token. Existing ' + JSON.stringify(target[name]) + ', Figma ' + JSON.stringify(value) + '. Kept the existing token.', 'Error')
+      const previous = target[name]!
+      if (comparableFoundationValue(group, previous) !== comparableFoundationValue(group, value)) {
+        if (group !== 'colours' && earlier && !original.length) {
+          delete target[earlier]
+          report.tokens--
+          conflictingNames.add(identity)
+          reportFinding(canonical + ' has conflicting values in Figma. Review the source tokens before importing it.', 'Error')
+        } else reportFinding(name + ' conflicts with an existing ' + group + ' token. Existing ' + JSON.stringify(previous) +
+          ', Figma ' + JSON.stringify(value) + '. Kept the existing token.', 'Error')
+      }
       return
     }
     target[name] = value
+    incomingNames.set(identity, name)
     report.tokens++
   }
   const variables = data.variables?.variables ?? {}
@@ -91,12 +118,25 @@ export function prepareFigmaImport(project: Project, data: FigmaSnapshot, bindin
       return
     }
     if (!existing) addToken('colours', foundations.colours, token, source.value)
-    colourSources[token] = { ...(light && { light }), ...(dark && { dark }) }
+    const modes = { ...colourSources[token] }
+    for (const [mode, candidate] of [['light', light], ['dark', dark]] as const) {
+      if (!candidate) continue
+      const previous = modes[mode]
+      if (!previous) modes[mode] = candidate
+      else if (comparableColour(previous.value) !== comparableColour(candidate.value)) {
+        reportFinding(token + ' has conflicting ' + mode + ' values in Figma. Kept ' + previous.value + '.', 'Error')
+      } else if (previous.reference && candidate.reference && previous.reference !== candidate.reference) {
+        modes[mode] = { value: previous.value, reference: undefined, ambiguous: true }
+        reportFinding(token + ' has different primitive aliases for the same ' + mode + ' value.')
+      } else if (!previous.ambiguous && !previous.reference && candidate.reference) modes[mode] = candidate
+    }
+    colourSources[token] = modes
   }
   for (const [id, variable] of Object.entries(variables)) {
     const collection = collections[variable.variableCollectionId]
     const modes = collection?.modes ?? Object.keys(variable.valuesByMode).map(modeId => ({ modeId, name: modeId }))
-    const token: ColourToken = `colour.${tokenName(variable.name)}`
+    const token = canonicalColourToken(tokenName(variable.name))
+    const semanticToken = existingSemanticToken(token)
     const semantic = variable.resolvedType === 'COLOR' && !primitiveColours({ [token]: '#000' }, bindings).has(token)
     const handledModes = new Set<string>()
     if (semantic) {
@@ -109,12 +149,12 @@ export function prepareFigmaImport(project: Project, data: FigmaSnapshot, bindin
       function readColour(mode: string | undefined): ColourSource | undefined {
         if (!mode) return
         let reference: ColourToken | undefined
-        const value = resolveVariable(id, mode, new Set(), name => { reference = `colour.${tokenName(name)}` })
+        const value = resolveVariable(id, mode, new Set(), name => { reference = canonicalColourToken(tokenName(name)) })
         if (value && typeof value === 'object' && 'r' in value) return { value: rgbHex(value), reference }
         reportFinding(variable.name + ' (' + (modes.find(entry => entry.modeId === mode)?.name ?? mode) + ') needs mapping.', value === undefined ? 'Error' : 'Warning')
       }
       const light = readColour(lightMode)
-      addSemanticColour(token, light, modes.length === 1 && !darkMode ? light : readColour(darkMode))
+      addSemanticColour(semanticToken, light, modes.length === 1 && !darkMode ? light : readColour(darkMode))
     }
     for (const mode of modes) {
       if (handledModes.has(mode.modeId)) continue
@@ -122,16 +162,17 @@ export function prepareFigmaImport(project: Project, data: FigmaSnapshot, bindin
       const value = resolveVariable(id, mode.modeId)
       const scopes = variable.scopes ?? []
       if (variable.resolvedType === 'COLOR' && typeof value === 'object' && 'r' in value) {
-        const nameInPolaris: ColourToken = `colour.${name}`
+        const nameInPolaris = canonicalColourToken(name)
         const key = lookupPrimitive(nameInPolaris) ?? nameInPolaris
         const hex = rgbHex(value)
         const existing = foundations.colours[key]
         if (!existing || comparableColour(existing) !== comparableColour(hex)) addToken('colours', foundations.colours, key, hex)
       } else if (typeof value === 'number' && value >= 0 && Number.isFinite(value)) {
-        if (/radius|radii/.test(name) || scopes.includes('CORNER_RADIUS')) addToken('radii', foundations.radii, ('radius.' + name) as RadiusToken, value)
-        else if (/breakpoint/.test(name)) addToken('breakpoints', foundations.breakpoints, ('breakpoint.' + name) as BreakpointToken, value)
-        else if (/spacing|gap|padding/.test(name) || scopes.includes('GAP')) addToken('spacing', foundations.spacing, ('spacing.' + name) as SpacingToken, value)
-        else if (/size|width|height/.test(name) || scopes.includes('WIDTH_HEIGHT')) addToken('sizes', foundations.sizes, 'size.' + name, value)
+        const kind = foundationTokenNamespace(name).kind
+        if (kind === 'radii' || !kind && (/radius|radii/.test(name) || scopes.includes('CORNER_RADIUS'))) addToken('radii', foundations.radii, name, value)
+        else if (kind === 'breakpoints' || !kind && /breakpoint/.test(name)) addToken('breakpoints', foundations.breakpoints, name, value)
+        else if (kind === 'spacing' || !kind && (/spacing|gap|padding/.test(name) || scopes.includes('GAP'))) addToken('spacing', foundations.spacing, name, value)
+        else if (kind === 'sizes' || !kind && (/size|width|height/.test(name) || scopes.includes('WIDTH_HEIGHT'))) addToken('sizes', foundations.sizes, name, value)
         else reportFinding(variable.name + ' needs a numeric token category.')
       } else if (typeof value === 'string' && scopes.includes('FONT_FAMILY')) {
         addToken('typography', foundations.typography, name, { fontFamily: value })
@@ -182,10 +223,13 @@ export function prepareFigmaImport(project: Project, data: FigmaSnapshot, bindin
       const visible = paints?.filter(paint => paint.visible !== false)
       if (style.styleType === 'FILL' && visible?.length === 1 && visible[0]?.type === 'SOLID' && visible[0].color) {
         const colour = visible[0].color
-        const token: ColourToken = `colour.${name}`
+        const canonical = canonicalColourToken(name)
+        const token = lookupPrimitive(canonical) ?? existingSemanticToken(canonical)
         const value = rgbHex({ ...colour, a: (colour.a ?? 1) * (visible[0].opacity ?? 1) })
-        if (primitiveColours({ [token]: value }, bindings).has(token)) addToken('colours', foundations.colours, token, value)
-        else if (colourSources[token]) addToken('colours', foundations.colours, token, value)
+        if (primitiveColours({ [token]: value }, bindings).has(token) || colourSources[token]) {
+          const existing = foundations.colours[token]
+          if (!existing || comparableColour(existing) !== comparableColour(value)) addToken('colours', foundations.colours, token, value)
+        }
         else {
           const source = { value, reference: undefined }
           addSemanticColour(token, source, source)

@@ -69,7 +69,8 @@ export function inspectIcon(svg: string, name: string, rules: IconRules) {
   const bounds = drawingBounds(root)
   const margin = box && bounds && (bounds.width || bounds.height) ? Math.min(bounds.x - box[0], bounds.y - box[1],
     box[0] + box[2] - bounds.x - bounds.width, box[1] + box[3] - bounds.y - bounds.height) : undefined
-  if (margin !== undefined) add('Inside the safe area', margin >= rules.margin - .01, margin.toFixed(2) + ' px margin', undefined, 'warning')
+  if (margin !== undefined) add('Inside the safe area', margin >= rules.margin - .01, margin.toFixed(2) + ' px margin',
+    'Fit drawing inside the safe area', 'warning')
   if (rules.fill === 'outline' || lines.length) {
     add('Line thickness', thickness.length === 1 && Math.abs(thickness[0]! - rules.stroke) < .001,
       thickness.length ? thickness.join(', ') + ' px' : 'No lines', 'Set line weight to ' + rules.stroke, 'warning')
@@ -94,16 +95,40 @@ export function safeIcon(svg: string) {
   return root ? new XMLSerializer().serializeToString(root) : undefined
 }
 
+function applyStrokeScaling(root: Element, keepStroke: boolean) {
+  let changed = false
+  for (const shape of entries(root)) {
+    if (!shapes.has(shape.localName) || inherited(shape, 'stroke', 'none') === 'none') continue
+    if (keepStroke && shape.getAttribute('vector-effect') !== 'non-scaling-stroke') {
+      shape.setAttribute('vector-effect', 'non-scaling-stroke')
+      changed = true
+    } else if (!keepStroke && shape.hasAttribute('vector-effect')) {
+      shape.removeAttribute('vector-effect')
+      changed = true
+    }
+  }
+  return changed
+}
+
+export function iconSvgWithStrokeScaling(svg: string, smaller: IconRules['smaller']) {
+  const root = read(svg)
+  return root && applyStrokeScaling(root, smaller === 'keep') ? new XMLSerializer().serializeToString(root) : svg
+}
+
 export function previewIconAtSize(svg: string, size: number, keepStroke: boolean) {
   const root = read(svg)
   if (!root) return svg
   root.setAttribute('width', String(size))
   root.setAttribute('height', String(size))
-  for (const shape of entries(root).filter(node => shapes.has(node.localName))) {
-    if (keepStroke) shape.setAttribute('vector-effect', 'non-scaling-stroke')
-    else shape.removeAttribute('vector-effect')
-  }
+  applyStrokeScaling(root, keepStroke)
   return new XMLSerializer().serializeToString(root)
+}
+
+function transformDrawing(root: Element, transform: string) {
+  const group = root.ownerDocument.createElementNS(svgNS, 'g')
+  group.setAttribute('transform', transform)
+  group.append(...root.children)
+  root.append(group)
 }
 
 export function fixIcon(svg: string, rules: IconRules) {
@@ -123,17 +148,23 @@ export function fixIcon(svg: string, rules: IconRules) {
       path.setAttribute('stroke-width', String(rules.stroke))
       path.setAttribute('stroke-linecap', rules.cap)
       path.setAttribute('stroke-linejoin', rules.join)
-      path.setAttribute('vector-effect', 'non-scaling-stroke')
     }
   }
   if (x || y || w !== rules.canvas || h !== rules.canvas) {
-    const group = root.ownerDocument.createElementNS(svgNS, 'g')
-    group.setAttribute('transform', `translate(${(rules.canvas - w * scale) / 2} ${(rules.canvas - h * scale) / 2}) scale(${scale}) translate(${-x} ${-y})`)
-    group.append(...root.children)
-    root.append(group)
+    transformDrawing(root, `translate(${(rules.canvas - w * scale) / 2} ${(rules.canvas - h * scale) / 2}) scale(${scale}) translate(${-x} ${-y})`)
+  }
+  const bounds = drawingBounds(root)
+  const safeEnd = rules.canvas - rules.margin
+  if (bounds && (bounds.width || bounds.height) && (bounds.x < rules.margin - .01 || bounds.y < rules.margin - .01 ||
+    bounds.x + bounds.width > safeEnd + .01 || bounds.y + bounds.height > safeEnd + .01)) {
+    const fit = Math.min(1, (safeEnd - rules.margin) / Math.max(bounds.width, bounds.height))
+    const left = Math.min(Math.max(bounds.x, rules.margin), safeEnd - bounds.width * fit)
+    const top = Math.min(Math.max(bounds.y, rules.margin), safeEnd - bounds.height * fit)
+    transformDrawing(root, `translate(${left} ${top}) scale(${fit}) translate(${-bounds.x} ${-bounds.y})`)
   }
   root.setAttribute('viewBox', `0 0 ${rules.canvas} ${rules.canvas}`)
   root.setAttribute('width', String(rules.canvas))
   root.setAttribute('height', String(rules.canvas))
+  applyStrokeScaling(root, rules.smaller === 'keep')
   return new XMLSerializer().serializeToString(root)
 }

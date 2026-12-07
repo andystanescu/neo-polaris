@@ -10,6 +10,11 @@
   gap: var(--polaris-spacing-2xl);
 }
 .page-header-copy { display: grid; gap: var(--polaris-spacing-sm); min-inline-size: 0; }
+.page-header-copy:has(.entity-delete-button) { flex: 1; align-self: stretch; }
+.entity-header-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-block-start: 12px; }
+.entity-header-controls > .version-picker { flex: 0 1 260px; }
+.entity-header-controls:has(> .entity-delete-button) > .version-picker { flex: 1 1 168px; max-inline-size: 260px; }
+.entity-header-controls > .entity-delete-button { flex: none; white-space: nowrap; }
 .page-header-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .page-header h1 { font: 800 40px/48px var(--polaris-font-heading); letter-spacing: -.02em; overflow-wrap: anywhere; }
 .page-header-description { max-inline-size: 760px; color: var(--polaris-color-text-secondary); font-size: 16px; line-height: 24px; }

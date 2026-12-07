@@ -84,6 +84,29 @@ export type Project = {
   readonly versions: Readonly<Partial<Record<string, Version>>>
 }
 
+export function entityDeletion(project: Project, entityId: string) {
+  if (!Object.hasOwn(project.entities, entityId) || !project.entities[entityId]) return undefined
+  const entities = { ...project.entities }
+  const versions = { ...project.versions }
+  delete entities[entityId]
+  const versionIds = new Set<string>()
+  for (const [key, version] of Object.entries(versions)) {
+    if (version?.entityId !== entityId) continue
+    versionIds.add(version.id)
+    delete versions[key]
+  }
+  const affected = new Set<string>()
+  for (const kind of ['pattern', 'layout'] as const) {
+    for (const version of Object.values(versions)) {
+      if (version?.kind !== kind || !version.regions.some(region => region.items.some(
+        item => item.entityId === entityId || versionIds.has(item.versionId)))) continue
+      versionIds.add(version.id)
+      affected.add(version.entityId)
+    }
+  }
+  return { project: { ...project, entities, versions }, users: [...affected].flatMap(id => entities[id] ?? []) }
+}
+
 export function resolveVersion(project: Project, reference: Reference): Version {
   const entity = Object.hasOwn(project.entities, reference.entityId) ? project.entities[reference.entityId] : undefined
   const version = Object.hasOwn(project.versions, reference.versionId) ? project.versions[reference.versionId] : undefined

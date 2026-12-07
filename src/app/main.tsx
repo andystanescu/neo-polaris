@@ -12,6 +12,7 @@ import { isWorkspaceDefined, previewNavigator, readSession, readWorkspace, saveW
 import './tokens.css'
 import './login.css'
 import './onboarding.css'
+import './workspace-side-panels.css'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('Polaris root element is missing')
@@ -84,9 +85,10 @@ function App() {
   }
 
   const completeOnboarding: SaveWorkspace = (draft, notice = definedWorkspace ? 'Changes saved' : 'Workspace created',
-    colourDraft, expectedColourHistory) => {
+    colourDraft, expectedColourHistory, options) => {
     const completed = recordSetupCompletion({ ...draft, onboardingCompleted: true })
     const saved = !replayOnboarding && saveWorkspace(completed, colourDraft, expectedColourHistory)
+    if (!saved && !replayOnboarding && options?.requirePersistence) return false
     if (!saved && !replayOnboarding && (colourDraft !== undefined || expectedColourHistory)) {
       toast.show({ tone: 'danger', title: 'Colour version could not be updated',
         message: 'If History changed in another tab, refresh to see the latest versions.' })

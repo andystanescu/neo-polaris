@@ -89,6 +89,7 @@ export function componentHistoryChanges(before: ComponentVersion | undefined, af
   for (const key of ['type', 'variants', 'sizes', 'states', 'parts', 'custom', 'iconPosition'] as const) {
     add('Component', key, key, old?.[key], settings[key], route + '/editor')
   }
+  add('Component', 'persistentActive', 'Persistent active variants', old?.persistentActive, settings.persistentActive, route + '/editor')
   const comparisonCells = new Map([...componentCells(settings), ...(old ? componentCells(old) : [])].map(cell => [componentCellKey(cell), cell]))
   for (const [key, cell] of comparisonCells) {
     add('Bindings', key, componentCellLabel(cell), old?.cells[key], settings.cells[key], route + '/editor')

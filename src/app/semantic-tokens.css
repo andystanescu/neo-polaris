@@ -60,14 +60,6 @@
 }
 
 .onboarding-panel.semantic-token-details, .semantic-token-sheet[open] { display: grid; gap: 14px; }
-@media (min-width: 1024px) {
-  .semantic-token-details {
-    position: sticky;
-    inset-block-start: var(--workspace-sticky-offset);
-    max-block-size: calc(100dvh - var(--workspace-sticky-offset) - var(--polaris-spacing-6xl));
-    overflow-y: auto;
-  }
-}
 .semantic-token-header h2 { overflow-wrap: anywhere; }
 .semantic-mapping-controls { display: grid; min-inline-size: 0; gap: 6px; }
 .semantic-token-usage h3, .semantic-token-checks h3 { margin: 0 0 4px; font-size: 14px; }

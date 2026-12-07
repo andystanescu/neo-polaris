@@ -3,8 +3,9 @@ import type { Foundations } from './foundations.ts'
 import { resolveVersion } from './project.ts'
 import type { Arrangement, ComponentVersion, LayoutVersion, PatternVersion, Project, Reference, Region, Version } from './project.ts'
 import type { DarkElevationStyles } from './elevation.ts'
-import { buttonBindingEnabled, buttonFields, buttonPartEnabled, buttonPresentation, isButtonContract, type ButtonFocus } from './button-contract.ts'
-import { firstComponentCell, openComponent, selectedComponentVersion } from './component-editor.ts'
+import { buttonAccessibleName, buttonBindingEnabled, buttonPartEnabled, buttonPresentation, isButtonContract,
+  type ButtonFocus } from './button-contract.ts'
+import { componentDarkElevation, firstComponentCell, openComponent, selectedComponentVersion } from './component-editor.ts'
 
 type ResolvedArrangement = Omit<Arrangement, 'gap'> & { readonly gapPx: number }
 
@@ -13,6 +14,7 @@ type ResolvedProperties = Readonly<Partial<Record<string, string | number>>>
 type ResolvedElement = {
   readonly element: ComponentVersion['structure']['element']
   readonly content?: string
+  readonly accessibleName?: string
   readonly styles: ResolvedProperties
   readonly focus?: ButtonFocus
   readonly icon?: { src: string; position: 'Leading' | 'Trailing' | 'Both'; size: number; colour?: string; label?: string }
@@ -76,11 +78,8 @@ function resolveElement(version: ComponentVersion, properties: ResolvedPropertie
     if (value === undefined) throw new Error(`Unknown style property "${version.entityId}/${property}"`)
     return [style, value]
   }))
-  const shadow = version.properties[button ? buttonFields(version).shadow : styles.boxShadow ?? '']
-  if (shadow?.kind === 'elevation' && darkElevation && Object.hasOwn(darkElevation, shadow.token)) {
-    const surface = darkElevation[shadow.token]?.backgroundColor
-    if (surface) resolvedStyles.backgroundColor = surface
-  }
+  const surface = componentDarkElevation(version, darkElevation)?.backgroundColor
+  if (surface) resolvedStyles.backgroundColor = surface
   if (!button && content === undefined) return { element, styles: resolvedStyles }
   const contentKey = button && !buttonPartEnabled(version, 'label') ? undefined : content
   const text = contentKey === undefined ? undefined : properties[contentKey]
@@ -93,7 +92,9 @@ function resolveElement(version: ComponentVersion, properties: ResolvedPropertie
   const details = typeof iconToken === 'string' ? project.iconDetails?.[iconToken] : undefined
   const originalSize = Number.parseFloat(String(properties.iconSize ?? '18')) || 18
   const position = version.editor?.iconPosition ?? 'Leading'
+  const accessibleName = button ? buttonAccessibleName(version, properties) : ''
   return { element, ...(typeof text === 'string' ? { content: text } : {}), styles: presentation?.styles ?? resolvedStyles,
+    ...(accessibleName ? { accessibleName } : {}),
     ...(presentation?.focus ? { focus: presentation.focus } : {}),
     ...(icon && version.editor?.parts.find(part => part.id === 'icon')?.status !== 'na' ? {
       icon: { src: 'data:image/svg+xml,' + encodeURIComponent(icon), position: button && position === 'Both' ? 'Leading' : position,

@@ -1,9 +1,17 @@
-import { foundationTokenNamespace, foundationTokenPrefixes, type Category } from './catalogue.ts'
+import { canonicalFoundationToken, categories, foundationNameIndex, foundationTokenNamespace, importedFoundationToken, type Category } from './catalogue.ts'
 import type { ColourToken, Foundations, FoundationValue, TypographyToken } from './foundations.ts'
-import { primitiveReferenceLookup } from './colour-import-mapping.ts'
-import { primitiveShadeParts } from './colours.ts'
+import { comparableColour, primitiveReferenceLookup } from './colour-import-mapping.ts'
+import { canonicalColourToken, primitiveShadeParts } from './colours.ts'
 
 export type JsonTokenFinding = { token: string; reason: string }
+export type ImportedToken = { value: FoundationValue; reference?: ColourToken | undefined }
+export type ImportedDuplicates = Partial<Record<Category, Record<string, ImportedToken[]>>>
+
+export function comparableFoundationValue(kind: Category, value: FoundationValue) {
+  if (typeof value === 'number') return value
+  if (typeof value === 'object') return JSON.stringify(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)))
+  return kind === 'colours' ? comparableColour(value) : value
+}
 
 export function emptyFoundationGroups(): Required<Foundations> {
   return { colours: {}, typography: {}, spacing: {}, sizes: {}, radii: {}, elevation: {}, breakpoints: {}, icons: {} }
@@ -142,11 +150,9 @@ const dimensionTypes = new Map<string, DimensionCategory>([
   ['breakpoint', 'breakpoints'], ['breakpoints', 'breakpoints'], ['viewport', 'breakpoints'], ['screens', 'breakpoints'],
 ])
 
-function interpret(name: string, type: string, value: unknown): [Category, string, FoundationValue] | undefined {
+function interpret(name: string, type: string, value: unknown, inheritedKind?: Category): [Category, string, FoundationValue] | undefined {
   const namespace = foundationTokenNamespace(name)
-  const named = namespace.kind
-  const qualified = (kind: Category) => foundationTokenPrefixes[kind] + '.' +
-    (named === kind ? namespace.segments.join('.') : name.replaceAll('/', '.'))
+  const named = namespace.kind ?? inheritedKind
   const segments = name.split(/[./]/).map(normalizeType)
   const words = name.toLowerCase().split(/[^a-z0-9]+/)
   const hints = [...segments, ...words]
@@ -155,24 +161,24 @@ function interpret(name: string, type: string, value: unknown): [Category, strin
     ? textHints.map(hint => textTypes.get(hint)).find(Boolean) : undefined)
   if (named === 'typography' || !named && (type === 'typography' || textField || !type && isRecord(value) && Object.hasOwn(value, 'fontFamily'))) {
     const text = typographyValue(textField ? { [textField]: value } : isRecord(value) ? value : {})
-    if (text) return ['typography', named ? qualified('typography') : name, text]
+    if (text) return ['typography', importedFoundationToken('typography', name), text]
     return
   }
   if (named === 'colours' || !named && (['color', 'colour', 'rgb', 'rgba'].includes(type) || !type && colourValue(value) !== undefined ||
     ['', 'string'].includes(type) && hints.some(hint => /^(?:colors?|colours?|palette)$/.test(hint)))) {
     const colour = colourValue(value)
-    if (colour) return ['colours', qualified('colours'), colour]
+    if (colour) return ['colours', canonicalColourToken(name), colour]
     return
   }
   if (named === 'elevation' || !named && (['shadow', 'boxshadow', 'dropshadow', 'elevation'].includes(type) ||
     ['', 'string'].includes(type) && hints.some(hint => /^(?:shadows?|boxshadow|elevation)$/.test(hint)))) {
     const shadow = shadowValue(value)
-    if (shadow) return ['elevation', named ? qualified('elevation') : name, shadow]
+    if (shadow) return ['elevation', importedFoundationToken('elevation', name), shadow]
     return
   }
   if (named === 'icons' || !named && (['icon', 'svg'].includes(type) || ['', 'string'].includes(type) && hints.some(hint => /^(?:icons?|svg)$/.test(hint)))) {
     const svg = svgValue(value)
-    if (svg) return ['icons', named ? qualified('icons') : name, svg]
+    if (svg) return ['icons', importedFoundationToken('icons', name), svg]
     return
   }
   const specific = dimensionTypes.get(type)
@@ -182,12 +188,13 @@ function interpret(name: string, type: string, value: unknown): [Category, strin
       ?? (type === 'dimension' ? 'spacing' : undefined)
     const size = pixels(value)
     if (category && size !== undefined && size >= 0) {
-      return [category, qualified(category), size]
+      return [category, importedFoundationToken(category, name), size]
     }
   }
 }
 
 type SourceToken = { type: unknown; value: unknown; figmaAlias?: string }
+type SourceEntry = { name: string; token: SourceToken; kind: Category | undefined }
 
 function figmaAlias(extensions: unknown) {
   const alias = isRecord(extensions) ? extensions['com.figma.aliasData'] : undefined
@@ -195,9 +202,9 @@ function figmaAlias(extensions: unknown) {
   return typeof name === 'string' ? name.trim() : undefined
 }
 
-export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<ColourToken, string>) {
+export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<ColourToken, string>, existing?: Foundations) {
   if (!isRecord(json)) throw new Error('Choose a JSON file containing design tokens.')
-  const tokens = new Map<string, SourceToken>()
+  const tokens: [string, SourceToken][] = []
   const pending: { node: Record<string, unknown>; path: string[]; inheritedType: unknown }[] = [
     { node: json, path: [], inheritedType: undefined },
   ]
@@ -209,7 +216,7 @@ export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<Col
       !(isRecord(node.value) && (Object.hasOwn(node.value, '$value') || Object.hasOwn(node.value, 'value')))
     if (name && (Object.hasOwn(node, '$value') || legacyValue)) {
       const alias = figmaAlias(node.$extensions)
-      tokens.set(name, { type, value: Object.hasOwn(node, '$value') ? node.$value : node.value, ...(alias && { figmaAlias: alias }) })
+      tokens.push([name, { type, value: Object.hasOwn(node, '$value') ? node.$value : node.value, ...(alias && { figmaAlias: alias }) }])
       continue
     }
     const rawFontFamily = typeof node.fontFamily === 'string' || Array.isArray(node.fontFamily)
@@ -219,30 +226,55 @@ export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<Col
         || Object.hasOwn(node, 'offsetX') || colourValue(node) !== undefined)) {
       const inferred = rawFontFamily ? 'typography'
         : rawSvg ? 'svg' : Object.hasOwn(node, 'offsetX') ? 'shadow' : 'color'
-      tokens.set(name, { type: type ?? inferred, value: node })
+      tokens.push([name, { type: type ?? inferred, value: node }])
       continue
     }
     for (const [key, child] of Object.entries(node).reverse()) {
       if (key.startsWith('$') && key !== '$root' || ['__proto__', 'prototype', 'constructor'].includes(key)) continue
       const childPath = key === '$root' ? path : [...path, key]
       if (isRecord(child) && !('unit' in child && 'value' in child)) pending.push({ node: child, path: childPath, inheritedType: type })
-      else tokens.set(childPath.join('.'), { type, value: child })
+      else tokens.push([childPath.join('.'), { type, value: child }])
     }
   }
-  if (!tokens.size) throw new Error('The file contains no design tokens.')
+  if (!tokens.length) throw new Error('The file contains no design tokens.')
 
   const foundations = emptyFoundationGroups()
   const unsupported: JsonTokenFinding[] = []
   const colourReferences: Partial<Record<ColourToken, ColourToken>> = {}
-  const colourId = (name: string): ColourToken => name.startsWith('colour.') ? name as ColourToken : `colour.${name}`
+  const duplicates: ImportedDuplicates = {}
   const lookupPrimitive = primitiveReferenceLookup(primitives ?? new Map())
-  const sourcePaths = new Map<string, string | undefined>()
-  for (const name of tokens.keys()) {
-    const path = name.replaceAll('/', '.')
-    sourcePaths.set(path, sourcePaths.has(path) ? undefined : name)
+  const existingNames = new Map(categories.filter(kind => kind !== 'colours').map(kind =>
+    [kind, foundationNameIndex(kind, existing?.[kind])] as const))
+  const sourcePaths = new Map<string, SourceEntry[]>()
+  const canonicalPaths = new Map<string, SourceEntry[]>()
+  const canonicalKey = (kind: Category, name: string) => kind + ':' + canonicalFoundationToken(kind, name)
+  const addSource = (index: Map<string, SourceEntry[]>, id: string, source: SourceEntry) => {
+    const matches = index.get(id)
+    if (matches) matches.push(source)
+    else index.set(id, [source])
   }
-  function sourceKey(reference: string) {
-    return tokens.has(reference) ? reference : sourcePaths.get(reference.replaceAll('/', '.'))
+  for (const [name, token] of tokens) {
+    const kind = foundationTokenNamespace(name).kind ?? interpret(name, normalizeType(token.type), token.value)?.[0]
+    const source = { name, token, kind }
+    addSource(sourcePaths, name.replaceAll('/', '.'), source)
+    if (kind) addSource(canonicalPaths, canonicalKey(kind, name), source)
+  }
+  function referenceSources(reference: string) {
+    const exact = sourcePaths.get(reference.replaceAll('/', '.'))
+    const kind = foundationTokenNamespace(reference).kind ?? exact?.[0]?.kind
+    const groups = kind ? [canonicalPaths.get(canonicalKey(kind, reference))]
+      : categories.map(category => canonicalPaths.get(canonicalKey(category, reference))).filter(Boolean)
+    const equivalent = groups.length === 1 ? groups[0] : undefined
+    return equivalent && (!exact || exact.every(token => equivalent.includes(token))) ? equivalent : exact
+  }
+  function workspaceSource(reference: string) {
+    const named = foundationTokenNamespace(reference).kind
+    const found = [...existingNames].flatMap(([kind, names]) => {
+      if (named && named !== kind) return []
+      const values: Readonly<Partial<Record<string, FoundationValue>>> | undefined = existing?.[kind]
+      return (names.get(canonicalFoundationToken(kind, reference)) ?? []).map(id => ({ kind, value: values?.[id] }))
+    })
+    return found.length === 1 ? found[0] : undefined
   }
   function referenceTo(value: unknown) {
     return typeof value === 'string' ? /^\{([^{}]+)\}$/.exec(value.trim())?.[1]?.trim() : undefined
@@ -254,22 +286,41 @@ export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<Col
       if (current.type) return normalizeType(current.type)
       visited.add(current)
       const reference = referenceTo(current.value)
-      const key = reference && sourceKey(reference)
-      current = key ? tokens.get(key) : undefined
+      current = reference ? referenceSources(reference)?.[0]?.token : undefined
     }
     return ''
   }
-  function resolve(value: unknown, trail: ReadonlySet<string>, onReference?: (id: ColourToken) => void): unknown {
+  function resolve(value: unknown, trail: ReadonlySet<SourceToken>, onReference?: (id: ColourToken) => void): unknown {
     const reference = referenceTo(value)
     if (reference) {
-      const key = sourceKey(reference)
-      const token = key === undefined ? undefined : tokens.get(key)
-      const id = colourId(reference)
-      const primitive = lookupPrimitive(id)
+      const sources = referenceSources(reference)
+      const id = canonicalColourToken(reference)
+      const kind = sources?.[0]?.kind ?? foundationTokenNamespace(reference).kind
+      const primitive = !kind || kind === 'colours' ? lookupPrimitive(id) : undefined
       onReference?.(primitive ?? id)
-      if (!token && primitive) return primitives?.get(primitive)
-      if (key === undefined || !token || trail.has(key)) throw new Error(`Cannot resolve the reference {${reference}} in this file.`)
-      return resolve(token.value, new Set([...trail, key]), onReference)
+      if (!sources && primitive) return primitives?.get(primitive)
+      if (!sources) {
+        const external = workspaceSource(reference)
+        if (external?.value !== undefined) return external.value
+      }
+      const issue = `Cannot resolve the reference {${reference}} in this file.`
+      const candidates = sources?.filter(source => !trail.has(source.token)) ?? []
+      const first = candidates.find(source => !referenceTo(source.token.value)) ?? candidates[0]
+      if (!first) throw new Error(issue)
+      const resolved = resolve(first.token.value, new Set([...trail, first.token]), onReference)
+      if (candidates.length > 1) {
+        const compare = (source: SourceEntry, raw: unknown) => {
+          const entry = interpret(source.name, sourceType(source.token), raw)
+          return entry ? comparableFoundationValue(entry[0], entry[2]) : JSON.stringify(raw)
+        }
+        const expected = compare(first, resolved)
+        for (const source of candidates) {
+          if (source === first) continue
+          if (source.kind !== first.kind ||
+            compare(source, resolve(source.token.value, new Set([...trail, source.token]))) !== expected) throw new Error(issue)
+        }
+      }
+      return resolved
     }
     if (Array.isArray(value)) return value.map(item => resolve(item, trail))
     if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, resolve(child, trail)]))
@@ -279,20 +330,28 @@ export function parseJsonFoundations(json: unknown, primitives?: ReadonlyMap<Col
     const type = sourceType(token)
     try {
       let reference: ColourToken | undefined
-      const value = resolve(token.value, new Set([name]), id => { reference = id })
-      const entry = interpret(name, type, value)
+      const value = resolve(token.value, new Set([token]), id => { reference = id })
+      const alias = referenceTo(token.value)
+      const inheritedKind = alias && !token.type ? referenceSources(alias)?.[0]?.kind ?? workspaceSource(alias)?.kind : undefined
+      const entry = interpret(name, type, value, inheritedKind)
       if (entry) {
         const [category, canonicalId, value] = entry
         // Keep existing primitive IDs when an older import stored the namespace twice.
         const id = category === 'colours' && primitiveShadeParts(canonicalId)
           ? lookupPrimitive(canonicalId as ColourToken) ?? canonicalId : canonicalId
+        const target = category === 'colours' ? token.figmaAlias ? canonicalColourToken(token.figmaAlias) : reference : undefined
+        if (Object.hasOwn(foundations[category], id)) {
+          const group = duplicates[category] ??= {}
+          const matching = group[id] ??= []
+          matching.push({ value, reference: target })
+          continue
+        }
+        if (target) colourReferences[id as ColourToken] = target
         Object.defineProperty(foundations[category], id, { value, enumerable: true, writable: true, configurable: true })
-        const target = token.figmaAlias ? colourId(token.figmaAlias) : reference
-        if (category === 'colours' && target) colourReferences[id as ColourToken] = target
       } else unsupported.push({ token: name, reason: `Polaris could not map the ${type || 'untyped'} value to a foundation category.` })
     } catch (error) {
       unsupported.push({ token: name, reason: error instanceof Error ? error.message : 'Could not read this value.' })
     }
   }
-  return { foundations, skipped: unsupported.length, unsupported, colourReferences }
+  return { foundations, skipped: unsupported.length, unsupported, colourReferences, duplicates }
 }

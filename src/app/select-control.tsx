@@ -22,6 +22,16 @@ function optionText(children: ReactNode): string {
   return Children.toArray(children).map(child => typeof child === 'string' || typeof child === 'number' ? String(child) : '').join('')
 }
 
+function colourPreviewText(text: string) {
+  const parts = text.split(/((?<![\w/#])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{4}|[0-9a-f]{3})(?![\w-]))/i)
+  if (parts.length === 1) return text
+  return parts.map((part, index) => part && (index % 2 === 1
+    ? <span className="select-colour-code" key={index}>
+      <span className="select-colour-swatch" style={{ '--select-swatch-colour': part } as CSSProperties} aria-hidden="true" />{part}
+    </span>
+    : <span className="select-colour-text" key={index}>{part}</span>))
+}
+
 function readGroups(children: ReactNode) {
   const groups: Group[] = []
   let index = 0
@@ -214,7 +224,7 @@ export function SelectControl({ children, placeholder, density = 'medium', leadi
         aria-invalid={props['aria-invalid']} aria-expanded={open} aria-controls={menuId} aria-haspopup="listbox" aria-busy={loading || undefined}
         aria-activedescendant={activeId} disabled={disabled} data-placeholder={emptyValue || undefined}
         onClick={event => open ? close() : show(event.detail === 0)} onKeyDown={event => navigate(event, false)}>
-        {icon}<span className="select-value">{selectedText}</span>{chevron}
+        {icon}<span className="select-value">{colourPreviewText(selectedText)}</span>{chevron}
       </button>
       <div className="select-popup" popover="auto" ref={popup} onToggle={event => {
         if (!event.currentTarget.matches(':popover-open')) setOpen(false)
@@ -237,7 +247,8 @@ export function SelectControl({ children, placeholder, density = 'medium', leadi
             const rows = group.options.map(option => <div key={option.index} id={optionId(option.index)} role="option" className="select-option"
               aria-selected={selected?.index === option.index} aria-disabled={option.disabled || undefined} data-active={activeId === optionId(option.index) || undefined}
               onMouseDown={event => event.preventDefault()} onClick={() => choose(option)}>
-              <span className="select-option-text"><span>{option.label}</span>{option.description && <small>{option.description}</small>}</span>
+              <span className="select-option-text"><span>{colourPreviewText(option.label)}</span>
+                {option.description && <small>{colourPreviewText(option.description)}</small>}</span>
               {option.disabled ? <span className="select-icon" data-icon="lock" aria-hidden="true" /> : selected?.index === option.index &&
                 <span className="select-icon" data-icon="check" aria-hidden="true" />}
             </div>)

@@ -16,7 +16,15 @@ import { readDimensionsDraft, writeDimensionsDraft, type SaveWorkspace } from '.
 import { useToast } from './toast.tsx'
 import { TypographyDialog } from './typography-components.tsx'
 import { VersionHistory } from './version-history.tsx'
+import { VersionIssues } from './version-issues.tsx'
 import './dimensions.css'
+
+function dimensionVersionIssues(settings: DimensionSettings) {
+  return [
+    dimensionOrderIssue(settings) ? 'Scale steps should increase in order.' : undefined,
+    settings.steps.some(step => dimensionStepError(settings, step)) ? 'Use a unique name for every scale step.' : undefined,
+  ]
+}
 
 const route = '#foundations/dimensions'
 const panelId = 'dimensions-panel'
@@ -149,7 +157,6 @@ export function DimensionsPage({ workspace, view, section, titleRef, onSave, per
   const canSaveCurrent = hasTokens && JSON.stringify(saved) !== JSON.stringify(history[0]?.settings)
   const tab = tabs.find(tab => tab.id === view)?.id ?? 'scale'
   const kind = kinds[tab as keyof typeof kinds]
-  const blocker = dimensionOrderIssue(settings) ? 'Scale steps must increase in order.' : settings.steps.find(step => dimensionStepError(settings, step)) && 'Use a unique name for every scale step.'
   const versions: HistoryVersion[] = history.map((version, index) => ({ id: version.savedAt,
     label: colourVersionLabel(index, history.length), status: version.publishedAt ? 'Published' : 'Saved',
     current: version === activeRelease, date: formatHistoryDate(version.publishedAt ?? version.savedAt) }))
@@ -176,7 +183,7 @@ export function DimensionsPage({ workspace, view, section, titleRef, onSave, per
       action: { label: 'Undo', onClick: () => setWorking(previous) } })
   }
   function save() {
-    if ((!draft && !canSaveCurrent) || blocker) return
+    if (!draft && !canSaveCurrent) return
     const version = { savedAt: new Date().toISOString(), settings }
     if (!onSave({ ...workspace, dimensionsSettings: settings, dimensionsHistory: [version, ...history],
       project: { ...project, foundations: { ...project.foundations, ...resolveDimensions(settings) } } }, 'Dimensions version saved')) return
@@ -194,10 +201,10 @@ export function DimensionsPage({ workspace, view, section, titleRef, onSave, per
         download: tab === 'docs' ? { label: 'Download Markdown', onClick: () => docsDownload.current?.download() }
           : { label: 'Download React', disabled: !activeRelease, disabledReason: 'Publish Dimensions before downloading.',
             onClick: () => { if (activeRelease) downloadFile('polaris-dimensions.ts', dimensionDownload(activeRelease.settings), 'text/plain') } },
-        save: { onClick: save, disabled: (!draft && !canSaveCurrent) || !!blocker, disabledReason: blocker || 'No changes to save.' },
+        save: { onClick: save, disabled: !draft && !canSaveCurrent, disabledReason: 'No changes to save.' },
       }} tabs={{ items: tabs, active: tab, panelId, label: 'Dimensions views' }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + tab} tabIndex={0}>
-      {draft && blocker && <p role="status" className="dimension-blocker">{blocker}</p>}
+      <VersionIssues issues={dimensionVersionIssues(settings)} />
       {tab === 'scale' && <DimensionScale key={section} target={section} settings={settings} project={project} onChange={setWorking} />}
       {kind && <DimensionMappings key={tab + (section ?? '')} kind={kind} target={section} settings={settings} project={project} onChange={setWorking} />}
       {tab === 'docs' && <DimensionsDocs settings={settings} section={section} downloadRef={docsDownload} history={history} onChange={setWorking} />}
@@ -217,6 +224,7 @@ export function DimensionsPage({ workspace, view, section, titleRef, onSave, per
     </div>
     {publishTarget && <TypographyDialog title={`Publish ${publishTarget.label}?`}
       description="This version’s spacing, size, and radius tokens become available to the rest of Polaris." onClose={() => setPublishTarget(undefined)}>
+      <VersionIssues issues={dimensionVersionIssues(publishTarget.version.settings)} />
       <footer className="type-dialog-actions">
         <button className="onboarding-button" type="button" onClick={() => setPublishTarget(undefined)}>Cancel</button>
         <button className="onboarding-button" type="button" data-primary="true" onClick={() => {

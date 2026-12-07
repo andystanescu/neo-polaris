@@ -6,6 +6,59 @@ import upload from './assets/icon-file-upload.svg'
 import { IconButton } from './icon-button.tsx'
 import close from './assets/icon-x.svg'
 import warning from './assets/icon-alert-triangle.svg'
+import { NumberInput, SelectInput } from './form-fields.tsx'
+import { iconCanvasRange, iconDrawingRules, iconLineCaps, iconLineJoins, iconLineLabels, iconMaxMargin, iconStrokeRange, type IconDetails, type IconRules } from '../domain/icon-library.ts'
+import { Switch } from './switch.tsx'
+
+export function IconDrawingOverrides({ name, rules, details, onChange }: {
+  name: string; rules: IconRules; details: IconDetails; onChange: (details: IconDetails) => void
+}) {
+  const effective = iconDrawingRules(rules, details)
+  const numberOverride = (key: 'canvasOverride' | 'marginOverride' | 'strokeOverride', label: string, inherited: number,
+    value: number, range: { min: number; max: number; step: number }) => <>
+    <Switch label={`Use library ${label.toLowerCase()} (${inherited} px)`} checked={details[key] === undefined}
+      onChange={useDefault => onChange({ ...details, [key]: useDefault ? undefined : value })} />
+    {details[key] !== undefined && <NumberInput key={name} label={`Icon ${label.toLowerCase()}`} unit="px"
+      {...range} value={value} helper="Use Apply fixes to update this icon’s SVG." error={undefined}
+      onValueChange={next => { if (next !== undefined) onChange({ ...details, [key]: next }) }} />}
+  </>
+  return <>
+    <SelectInput label="Icon drawing style" value={details.drawingStyle ?? ''} helper={`Applies to ${name} only.`} onChange={event => {
+      const style = event.currentTarget.value
+      onChange({ ...details, drawingStyle: style === 'filled' || style === 'outline' ? style : undefined })
+    }}>
+      <option value="">Use library default ({rules.fill === 'filled' ? 'Filled' : 'Outline'})</option>
+      <option value="outline">Outline</option>
+      <option value="filled">Filled</option>
+    </SelectInput>
+    {numberOverride('canvasOverride', 'Canvas size', rules.canvas, effective.canvas, iconCanvasRange)}
+    {numberOverride('marginOverride', 'Safe-area margin', Math.min(rules.margin, iconMaxMargin(effective.canvas)), effective.margin,
+      { min: 0, max: iconMaxMargin(effective.canvas), step: 1 })}
+    {numberOverride('strokeOverride', 'Line thickness', rules.stroke, effective.stroke, iconStrokeRange)}
+    <SelectInput label="Icon line thickness at smaller sizes" value={details.smallerOverride ?? ''} onChange={event => {
+      const value = event.currentTarget.value
+      onChange({ ...details, smallerOverride: value === 'keep' || value === 'scale' ? value : undefined })
+    }}>
+      <option value="">Use library default ({rules.smaller === 'keep' ? 'Keep' : 'Scale'})</option>
+      <option value="keep">Keep</option>
+      <option value="scale">Scale</option>
+    </SelectInput>
+    <SelectInput label="Icon line ends" value={details.capOverride ?? ''} onChange={event => {
+      const value = event.currentTarget.value
+      onChange({ ...details, capOverride: iconLineCaps.find(cap => cap === value) })
+    }}>
+      <option value="">Use library default ({iconLineLabels[rules.cap]})</option>
+      {iconLineCaps.map(cap => <option key={cap} value={cap}>{iconLineLabels[cap]}</option>)}
+    </SelectInput>
+    <SelectInput label="Icon line joins" value={details.joinOverride ?? ''} onChange={event => {
+      const value = event.currentTarget.value
+      onChange({ ...details, joinOverride: iconLineJoins.find(join => join === value) })
+    }}>
+      <option value="">Use library default ({iconLineLabels[rules.join]})</option>
+      {iconLineJoins.map(join => <option key={join} value={join}>{iconLineLabels[join]}</option>)}
+    </SelectInput>
+  </>
+}
 
 export function IconPanel({ title, badge, children, className = '' }: { title: string; badge?: ReactNode; children: ReactNode; className?: string }) {
   return <PalettePanel title={title} className={'icons-panel ' + className}

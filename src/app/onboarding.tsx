@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { keepSidePanelsPinned } from './workspace-side-panels.ts'
 import { readColourDraft, type SaveWorkspace } from './preview-session.ts'
 import { colourDocIssues, coloursLibraryDoc, PublishedColoursDocs, publishedColourDocs, workingColourDocs } from './colours-docs.tsx'
 import type { ReactNode } from 'react'
@@ -12,6 +13,8 @@ import { JsonFileUpload } from './json-file-upload.tsx'
 import { WorkspaceSearch } from './workspace-search.tsx'
 import type { SearchEntry } from './search-index.ts'
 import { PageHeader } from './page-header.tsx'
+import { TypographyDialog } from './typography-components.tsx'
+import { savedVersionOptions, VersionPicker } from './version-picker.tsx'
 import { FirstTimeSetupPanel, setupItems } from './first-time-setup-panel.tsx'
 import { SetupDestination } from './setup-destination.tsx'
 import { currentVersion, libraryVersion, EntityCard, FoundationCards, FoundationDetails } from './catalogue.tsx'
@@ -44,7 +47,7 @@ import { phaseOneProject } from '../fixtures/phase-one.ts'
 import { emptyWorkspaceProject, mergeImportedColourBindings, rebaseColourDraftAfterImport, reconcileJsonTokenFiles, reviewImportedColourMappings } from '../domain/workspace-import.ts'
 import { lockedShadeTokens } from '../domain/colours.ts'
 import type { JsonImportReview, ReviewedJsonFile, ReviewedJsonImport } from '../domain/workspace-import.ts'
-import type { Project } from '../domain/project.ts'
+import { entityDeletion, type Project, type Version } from '../domain/project.ts'
 import arrowLeft from './assets/icon-arrow-left.svg'
 import arrowRight from './assets/icon-arrow-right.svg'
 import check from './assets/icon-check.svg'
@@ -230,7 +233,7 @@ export function Onboarding({ navigator, onComplete, onSignOut, jsonImportWorkspa
         </div>
         {imported.conflicts.length > 0 && <section className="onboarding-panel">
           <h2>Conflicting values</h2>
-          <p>These tokens are excluded because their files supply different values for the same mode. Edit the files or their colour modes to resolve them.</p>
+          <p>These names match more than one value or workspace token. Review the matching entries before importing them.</p>
           <ul>{imported.conflicts.map(({ token, files }) => <li key={token}>{token} · {files.join(', ')}</li>)}</ul>
         </section>}
         <section className="onboarding-panel import-review">
@@ -367,6 +370,9 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const title = useRef<HTMLHeadingElement>(null)
   const importDialog = useRef<HTMLDialogElement>(null)
   const [location, setLocation] = useState(workspaceLocation)
+  const [deleteTarget, setDeleteTarget] = useState<string>()
+  const [deleteFailed, setDeleteFailed] = useState(false)
+  const [versionSelection, setVersionSelection] = useState<{ entityId: string; versionId: string }>()
   const setupItem = location.item === 'setup' ? setupItems.find(step => step.area === location.area.id && step.id === location.view) : undefined
   const { area, item, view, section } = workspace || setupItem ? location
     : { area: homeArea, item: undefined, view: undefined, section: undefined }
@@ -405,7 +411,23 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
     contrastSummary={showContrast && <BackgroundContrastSummary summary={backgroundContrast} />} />
   const authoring = workspace?.project ?? emptyWorkspaceProject
   const project = area.id === 'foundations' ? authoring : release?.project ?? emptyWorkspaceProject
+  const workspaceHeader = useRef<HTMLElement>(null)
   const content = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const header = workspaceHeader.current
+    const shell = header?.parentElement
+    const main = content.current
+    if (!header || !shell || !main) return
+    const updateHeaderSize = () => shell.style.setProperty('--workspace-header-size', `${header.getBoundingClientRect().height}px`)
+    updateHeaderSize()
+    const observer = new ResizeObserver(updateHeaderSize)
+    observer.observe(header, { box: 'border-box' })
+    const stopPinning = keepSidePanelsPinned(main, header)
+    return () => {
+      observer.disconnect()
+      stopPinning()
+    }
+  }, [])
   useEffect(() => {
     if (!document.activeElement?.closest('.matrix-inspector')) title.current?.focus()
     function followHash() { setLocation(workspaceLocation()) }
@@ -436,7 +458,20 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const visibleEntities = entities.filter(entity => area.id === 'library' || area.id === entityAreas[entity.kind])
   const selectedEntity = !setupItem && !libraryDocument ? visibleEntities.find(entity => encodeURIComponent(entity.id) === item) : undefined
   const componentEditor = workspace && release && area.id === 'components' && (selectedEntity?.kind === 'component' || item === 'new')
-  const version = selectedEntity && (area.id === 'library' ? libraryVersion(project, selectedEntity) : currentVersion(project, selectedEntity))
+  const canDelete = workspace && selectedEntity && area.id === entityAreas[selectedEntity.kind]
+  const compositionVersions = canDelete && selectedEntity.kind !== 'component'
+    ? Object.values(project.versions).filter((entry): entry is Version => entry?.entityId === selectedEntity.id && entry.kind === selectedEntity.kind)
+    : []
+  const pickedVersion = versionSelection?.entityId === selectedEntity?.id &&
+    compositionVersions.find(entry => entry.id === versionSelection?.versionId)
+  const version = pickedVersion || (selectedEntity && (area.id === 'library' ? libraryVersion(project, selectedEntity) : currentVersion(project, selectedEntity)))
+  const deleteLabel = selectedEntity && `Delete ${selectedEntity.kind}`
+  const deleteAction = canDelete && <button type="button" aria-haspopup="dialog" className="onboarding-button entity-delete-button"
+    onClick={() => {
+      setDeleteFailed(false)
+      setDeleteTarget(selectedEntity.id)
+    }}>{deleteLabel}</button>
+  const deletion = canDelete && deleteTarget === selectedEntity.id ? entityDeletion(workspace.project, selectedEntity.id) : undefined
   const category = area.id === 'foundations' && item && !setupItem ? categories.find(key => key === item)
     ?? categories.find(key => key !== 'breakpoints' && Object.keys(project.foundations[key] ?? {}).some(token => encodeURIComponent(token) === item)) : undefined
   const coloursPage = workspace && category === 'colours'
@@ -474,6 +509,12 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const entityHeader = selectedEntity ? {
     title: selectedEntity.name, id: 'workspace-home', titleRef: title,
     ancestors: [{ label: area.label, href: '#' + area.id }],
+    ...(canDelete && !componentEditor ? { control: <div className="entity-header-controls">
+      <VersionPicker label="Version" heading={`${selectedEntity.name} versions`} versions={savedVersionOptions(compositionVersions)}
+        selected={version?.id ?? ''} disabled={!compositionVersions.length}
+        onChange={versionId => setVersionSelection({ entityId: selectedEntity.id, versionId })} />
+      {deleteAction}
+    </div> } : {}),
     ...(libraryComponent ? { secondary: { label: 'Open editor', href: '#components/' + item } } : {}),
     ...(version ? {
       description: version.contract.intendedUse,
@@ -485,10 +526,10 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
     } : {}),
   } : undefined
   const workbench = !componentEditor && activeView === 'configure' && workspace && release && selectedEntity && version && entityHeader
-    ? <ComponentWorkbench key={selectedEntity.id} workspace={workspace} release={release} entity={selectedEntity} initial={version}
+    ? <ComponentWorkbench key={version.id} workspace={workspace} release={release} entity={selectedEntity} version={version}
         onSave={onSaveWorkspace} header={entityHeader} panelId={panelId} searchTarget={item} /> : null
   return <div className="onboarding workspace-shell">
-    <header className="onboarding-header">
+    <header className="onboarding-header" ref={workspaceHeader}>
       <FloatingNavigation items={workspace ? workspaceAreas : [homeArea]} current={area.id} profile={navigator.name}
         workspace={workspace ? (workspace.madeBy ? `${workspace.name} by ${workspace.madeBy}` : workspace.name) : 'No workspace'} onNavigate={navigate} />
       <div className="workspace-global-actions">
@@ -501,6 +542,20 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       {workspace && !workspaceSaved && <p role="status">{replayOnboarding
         ? 'This workspace is for the onboarding replay. It is available until you refresh or sign out.'
         : 'This browser could not save the workspace. It remains available in this tab.'}</p>}
+      {isHome && Boolean(workspace?.tokenNameConflicts?.length) && <section className="onboarding-panel" aria-labelledby="token-name-conflicts">
+        <h2 id="token-name-conflicts">Token names need review</h2>
+        <p>These names refer to different values or mappings. Polaris kept each entry and its references.</p>
+        <ul>{workspace?.tokenNameConflicts?.map(({ category, token, names, locations }) => <li key={category + ':' + token}>
+          <strong>{token}</strong> <span>({locations.join(', ')})</span>
+          {' · '}<a href={category === 'spacing' || category === 'sizes' || category === 'radii'
+            ? '#foundations/dimensions/' + ({ spacing: 'spacing', sizes: 'size', radii: 'radius' }[category])
+            : category === 'breakpoints' ? '#foundations'
+              : '#foundations/' + (category === 'palettes' ? 'colours' : category)}>
+            {category === 'palettes' ? 'Colours' : categoryNames[category]}
+          </a>
+          <ul>{names.map(name => <li key={name}><code>{name}</code></li>)}</ul>
+        </li>)}</ul>
+      </section>}
       {setupItem ? <SetupDestination key={setupItem.id} item={setupItem} workspace={workspace} onSave={onSaveWorkspace} titleRef={title} />
         : coloursPage ? <ColoursPage workspace={workspace} view={view ?? (item !== 'colours' ? item : undefined)}
           section={section} titleRef={title} onSave={onSaveWorkspace} persistDraft={!replayOnboarding} />
@@ -516,7 +571,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
           ancestors={[{ label: 'Library', href: '#library' }]} />
         : componentEditor ? <DetailedComponentEditor key={selectedEntity?.id ?? 'new'} workspace={workspace} release={release}
           {...(selectedEntity ? { entity: selectedEntity } : {})} view={view} section={section}
-          onSave={onSaveWorkspace} titleRef={title} persistDraft={!replayOnboarding} />
+          onSave={onSaveWorkspace} titleRef={title} persistDraft={!replayOnboarding} deleteAction={deleteAction} />
         : category ? workspace && category === 'icons'
           ? <FoundationEditor key={category} workspace={workspace} view={view ?? (item !== 'icons' ? item : undefined)} section={section}
             onSave={onSaveWorkspace} titleRef={title} persistDraft={!replayOnboarding} />
@@ -558,7 +613,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       {workspace && area.id === 'completeness' && <WorkspaceCompleteness project={project} />}
       {!setupItem && !category && !dimensionsPage && area.id === 'foundations' && <FoundationCards foundations={{
         ...project.foundations, elevation: { ...release?.project.foundations.elevation, ...project.foundations.elevation },
-      }} bindings={workspace?.semanticColourBindings}
+      }} bindings={workspace?.semanticColourBindings} release={release}
         dimensions={workspace?.dimensionsSettings}
         colourDraft={workspace && !replayOnboarding ? readColourDraft(workspace) : undefined} />}
       {selectedEntity && !componentEditor && !workbench && (version ? <section className="onboarding-panel workspace-search-target" id={panelId} role="tabpanel"
@@ -597,6 +652,27 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         : <p>This workspace has no {area.id === 'library' ? 'library items' : area.id} yet.</p>)}
       {workspace && isHome && <WorkspaceImportDialog dialogRef={importDialog} workspace={workspace} initialFiles={returnToImport}
         onUpload={onImportJson} onImport={onSaveWorkspace} />}
+      {workspace && selectedEntity && deletion && <TypographyDialog title={`${deleteLabel}?`}
+        description={`This permanently deletes ${selectedEntity.name}, including its draft and all saved and published versions.`}
+        onClose={() => setDeleteTarget(undefined)}>
+        {deletion.users.length > 0 && <>
+          <p>These entries use {selectedEntity.name} and will need their references fixed:</p>
+          <ul>{deletion.users.map(user => <li key={user.id}>{user.name} ({user.kind})</li>)}</ul>
+        </>}
+        {deleteFailed && <p role="alert">Deletion could not be saved. Please try again.</p>}
+        <form method="dialog" className="type-dialog-actions">
+          <button type="submit" className="onboarding-button" autoFocus>Cancel</button>
+          <button type="button" className="onboarding-button entity-delete-button" onClick={() => {
+            if (!onSaveWorkspace({ ...workspace, project: deletion.project }, `${selectedEntity.name} deleted`, undefined, undefined,
+              { requirePersistence: true })) {
+              setDeleteFailed(true)
+              return
+            }
+            setDeleteTarget(undefined)
+            navigate(area.id)
+          }}>{deleteLabel}</button>
+        </form>
+      </TypographyDialog>}
     </main>
   </div>
 }

@@ -116,6 +116,8 @@
   color: var(--polaris-color-text-on-brand);
 }
 .onboarding-button:hover:not(:disabled) { background: var(--onboarding-tint); }
+.onboarding-button.entity-delete-button { color: var(--polaris-color-text-danger); }
+.onboarding-button.entity-delete-button:hover { background: var(--polaris-color-bg-danger-subtle); }
 .onboarding-button[data-primary='true']:hover:not(:disabled) { background: var(--polaris-color-bg-brand-hover); }
 .onboarding-button:disabled {
   border-color: transparent;
@@ -222,7 +224,7 @@
 .workspace-shell {
   --navigation-offset: 112px;
   --navigation-trigger-width: 146px;
-  --workspace-sticky-offset: 104px;
+  --workspace-sticky-offset: calc(var(--workspace-header-size, 94px) + 16px);
 }
 .workspace-shell .onboarding-header {
   position: sticky;

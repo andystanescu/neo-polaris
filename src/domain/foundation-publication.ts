@@ -41,6 +41,6 @@ export function publishedFoundationState(workspace: WorkspaceDraft) {
     project: { ...workspace.project, ...(icons?.iconSettings ? { iconDetails: icons.iconSettings.details } : {}),
       foundations: elevation ? { ...foundations, elevation: Object.fromEntries(elevation.entries.map(entry =>
       [entry.id, missingElevationColour(entry, colours) ? elevation.values?.[entry.id] ?? 'none' : shadowCss(entry, colours, 'light')])) } : foundations },
-    bindings, darkElevation, typography, dimensions, colour,
+    bindings, darkElevation, typography, dimensions, colour, elevation, icons,
   }
 }

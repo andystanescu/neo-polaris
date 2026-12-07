@@ -22,6 +22,10 @@ export function elevationPath(id: string) {
   return 'elevation/' + foundationTokenLabel('elevation', id)
 }
 
+export function elevationName(id: string, entries: readonly ElevationEntry[] = []) {
+  return entries.find(entry => entry.id === id)?.name.trim() || foundationTokenLabel('elevation', id)
+}
+
 export function shadowLayer(y = 4, blur = 8, opacity = 8): ShadowLayer {
   return { x: 0, y, blur, spread: 0, colour: navy, opacity }
 }

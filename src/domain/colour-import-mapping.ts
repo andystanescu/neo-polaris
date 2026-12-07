@@ -1,4 +1,4 @@
-import { paletteTokens, splitColours, type Colours, type SemanticBindings } from './colours.ts'
+import { colourTokenPath, paletteTokens, splitColours, type Colours, type SemanticBindings } from './colours.ts'
 import type { ColourToken } from './foundations.ts'
 
 export function primitiveColours(colours: Colours, bindings: SemanticBindings = {}) {
@@ -20,6 +20,15 @@ export function primitiveReferenceLookup(primitives: ReadonlyMap<ColourToken, st
     paths.set(path, paths.has(path) ? undefined : token)
   }
   return (token: ColourToken) => primitives.has(token) ? token : paths.get(referencePath(token))
+}
+
+export function existingSemanticColourLookup(colours: Colours) {
+  const paths = new Map<string, ColourToken | undefined>()
+  for (const [token] of splitColours(colours).semantic) {
+    const path = colourTokenPath(token)
+    paths.set(path, paths.has(path) ? undefined : token)
+  }
+  return (token: ColourToken) => Object.hasOwn(colours, token) ? token : paths.get(colourTokenPath(token)) ?? token
 }
 
 export function comparableColour(value: string) {

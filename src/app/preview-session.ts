@@ -8,6 +8,7 @@ import type { SimpleFoundation } from '../domain/foundation-publication.ts'
 import type { ComponentVersion } from '../domain/project.ts'
 import type { IconSettings } from '../domain/icon-library.ts'
 import type { NavigatorProfile } from './user-menu.tsx'
+import { cleanWorkspaceTokenNames, type StoredTokenDrafts } from '../domain/token-name-cleanup.ts'
 
 export const previewNavigator: NavigatorProfile = {
   name: 'Navigator Admin',
@@ -18,12 +19,8 @@ export const previewNavigator: NavigatorProfile = {
 export const sessionKey = 'polaris.preview.session'
 const workspaceKey = 'polaris.preview.workspace'
 export type SaveWorkspace = (draft: WorkspaceDraft, notice?: string, colourDraft?: ColourWorkingDraft | null,
-  expectedColourHistory?: readonly ColourHistory[]) => boolean
-type StoredWorkspace = WorkspaceDraft & {
-  colourDraft?: ColourWorkingDraft; typographyDraft?: TypographyDesign; dimensionsDraft?: DimensionsDraft; elevationDraft?: ElevationDraft
-  simpleFoundationDrafts?: Partial<Record<SimpleFoundation, SimpleFoundationDraft>>
-  componentDrafts?: Record<string, ComponentWorkingDraft>
-}
+  expectedColourHistory?: readonly ColourHistory[], options?: { requirePersistence: true }) => boolean
+type StoredWorkspace = WorkspaceDraft & StoredTokenDrafts
 export type ComponentWorkingDraft = { name: string; version: ComponentVersion }
 export type SimpleFoundationDraft = {
   values?: Readonly<Record<string, string | number | undefined>>
@@ -53,8 +50,15 @@ function readStoredWorkspace(): StoredWorkspace | undefined {
 }
 
 export function readWorkspace(): WorkspaceDraft | undefined {
-  const saved = readStoredWorkspace()
+  let saved = readStoredWorkspace()
   if (!saved) return
+  try {
+    const cleaned = cleanWorkspaceTokenNames(saved)
+    if (cleaned !== saved) {
+      localStorage.setItem(workspaceKey, JSON.stringify(cleaned))
+      saved = cleaned
+    }
+  } catch { /* Keep the saved workspace and its drafts together if storage cannot be updated. */ }
   const { colourDraft: _colourDraft, typographyDraft: _typographyDraft, dimensionsDraft: _dimensionsDraft,
     elevationDraft: _elevationDraft, simpleFoundationDrafts: _simpleFoundationDrafts, componentDrafts: _componentDrafts, ...workspace } = saved
   const completed = recordSetupCompletion(workspace)
@@ -159,11 +163,14 @@ export function writeComponentDraft(workspace: WorkspaceDraft, key: string, draf
 
 export function saveWorkspace(workspace: WorkspaceDraft, draft?: ColourWorkingDraft | null, expectedColourHistory?: readonly ColourHistory[]) {
   try {
-    if (expectedColourHistory && JSON.stringify(currentWorkspace(workspace)?.colourHistory ?? []) !== JSON.stringify(expectedColourHistory)) return false
+    const previous = currentWorkspace(workspace)
+    if (expectedColourHistory && JSON.stringify(previous?.colourHistory ?? []) !== JSON.stringify(expectedColourHistory)) return false
+    const componentDrafts = previous?.componentDrafts && Object.fromEntries(Object.entries(previous.componentDrafts)
+      .filter(([key]) => key === 'new' || !previous.project.entities[key] || workspace.project.entities[key]))
     const colourDraft = draft === undefined ? readColourDraft(workspace) : draft ?? undefined
     localStorage.setItem(workspaceKey, JSON.stringify({ ...recordSetupCompletion(workspace), colourDraft,
       typographyDraft: readTypographyDraft(workspace), dimensionsDraft: readDimensionsDraft(workspace), elevationDraft: readElevationDraft(workspace),
-      simpleFoundationDrafts: currentWorkspace(workspace)?.simpleFoundationDrafts, componentDrafts: currentWorkspace(workspace)?.componentDrafts }))
+      simpleFoundationDrafts: previous?.simpleFoundationDrafts, componentDrafts }))
     return true
   } catch {
     return false

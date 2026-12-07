@@ -47,9 +47,13 @@ export function primitiveShadeParts(token: string) {
   if (match?.[1] && shade !== undefined) return { palette: match[1], shade }
 }
 
+export function canonicalColourToken(name: string): ColourToken {
+  const path = name.trim().replace(/\s*[./]\s*/g, '.').replace(/^(?:colou?rs?\.)+/i, '')
+  return `colour.${path}`
+}
+
 export function colourTokenPath(token: ColourToken) {
-  // JSON imports previously stored the export namespace as part of the token name.
-  return token.slice('colour.'.length).replace(/^(?:colors?|colours?)[./]/i, '').replaceAll('.', '/')
+  return canonicalColourToken(token).slice('colour.'.length).replaceAll('.', '/')
 }
 
 export function normaliseHex(value: string) {
@@ -181,19 +185,25 @@ export function generateRamp(hex: string, method: RampMethod = 'oklch') {
   })) as Record<Shade, string>
 }
 
-export function contrastRatio(foreground: string, background: string) {
+export function contrastRatio(foreground: string, background: string, underlay?: string) {
   const hex = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i
   if (!hex.test(foreground) || !hex.test(background)) return undefined
   function alpha(colour: string) {
     return colour.length === 5 ? parseInt(colour.slice(-1), 16) / 15
       : colour.length === 9 ? parseInt(colour.slice(-2), 16) / 255 : 1
   }
-  if (alpha(background) !== 1) return undefined
+  const backgroundOpacity = alpha(background)
+  if (backgroundOpacity !== 1 && (!underlay || !hex.test(underlay) || alpha(underlay) !== 1)) return undefined
   function luminance(colour: number[]) {
     const [r, g, b] = colour.map(linearize) as [number, number, number]
     return .2126 * r + .7152 * g + .0722 * b
   }
-  const backdrop = channels(background), opacity = alpha(foreground)
+  const backdrop = channels(background)
+  if (backgroundOpacity !== 1 && underlay) {
+    const surface = channels(underlay)
+    for (const [index, channel] of backdrop.entries()) backdrop[index] = backgroundOpacity * channel + (1 - backgroundOpacity) * surface[index]!
+  }
+  const opacity = alpha(foreground)
   const composite = channels(foreground).map((channel, index) => opacity * channel + (1 - opacity) * backdrop[index]!)
   const light = luminance(composite), dark = luminance(backdrop)
   return (Math.max(light, dark) + .05) / (Math.min(light, dark) + .05)

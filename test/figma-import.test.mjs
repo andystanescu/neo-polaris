@@ -71,3 +71,44 @@ test('maps both Figma modes to existing primitives by alias and keeps ambiguous 
   assert.equal(imported.project.foundations.colours['colour.primitives.brand.50'], undefined)
   assert.equal(imported.project.foundations.colours['colour.text.primary.mode.light'], undefined)
 })
+
+test('reconciles repeated colour namespaces in Figma variable names and aliases', () => {
+  const project = {
+    schemaVersion: 1, entities: {}, versions: {},
+    foundations: { colours: { 'colour.brand.500': '#000000' }, radii: {}, spacing: {}, breakpoints: {} },
+  }
+  const variable = (name, valuesByMode) => ({ name, variableCollectionId: 'theme', resolvedType: 'COLOR', valuesByMode })
+  const alias = { type: 'VARIABLE_ALIAS', id: 'primitive' }
+  const imported = prepareFigmaImport(project, {
+    source: { key: 'example1' }, file: { document: { id: '0:0', name: 'Example', type: 'DOCUMENT' } },
+    variables: { variables: {
+      primitive: variable('Colours/Color/brand/500', { light: { r: 0, g: 0, b: 0 } }),
+      icon: variable('colour.color.icon.default', { light: alias }),
+      double: variable('color/icon/default', { light: alias }),
+    } },
+  })
+  assert.deepEqual(imported.project.foundations.colours, { 'colour.brand.500': '#000000', 'colour.icon.default': '#000000' })
+  assert.deepEqual(imported.semanticColourBindings['colour.icon.default'], { light: 'colour.brand.500', dark: 'colour.brand.500' })
+  assert.deepEqual(imported.report.findings, [])
+})
+
+test('normalizes non-colour Figma names and reports conflicting duplicates without picking one', () => {
+  const project = { schemaVersion: 1, entities: {}, versions: {},
+    foundations: { colours: {}, radii: {}, spacing: {}, breakpoints: {} } }
+  const variable = (name, value) => ({ name, variableCollectionId: 'base', resolvedType: 'FLOAT', valuesByMode: { base: value } })
+  const result = prepareFigmaImport(project, {
+    source: { key: 'example1' }, file: { document: { id: '0:0', name: 'Example', type: 'DOCUMENT' } },
+    variables: { variables: {
+      root: variable('Spacing/Spacing/layout/gap', 8),
+      duplicate: variable('spacing/layout/gap', 8),
+      alias: variable('spacing/Spacing/layout/alias', { type: 'VARIABLE_ALIAS', id: 'root' }),
+      size1: variable('Sizes/Size/control/compact', 24),
+      size2: variable('Size/Sizes/control/compact', 40),
+      radius: variable('Radii/Radius/control/round', 12),
+    } },
+  })
+  assert.deepEqual(result.project.foundations.spacing, { 'spacing.layout.gap': 8, 'spacing.layout.alias': 8 })
+  assert.deepEqual(result.project.foundations.radii, { 'radius.control.round': 12 })
+  assert.deepEqual(result.project.foundations.sizes, {})
+  assert.match(result.report.findings[0]?.message, /size.control.compact has conflicting values/)
+})

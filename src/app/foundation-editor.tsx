@@ -4,7 +4,7 @@ import { changedDocSections, docRequirements, docSectionRequirement, type Docume
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import type { Foundations } from '../domain/foundations.ts'
 import { publishedFoundationState, publishedVersions, type SimpleFoundationVersion } from '../domain/foundation-publication.ts'
-import { defaultIconDetails, defaultIconRules, iconCategories, iconConsumers, iconNamePattern, iconNameStatus, iconPlacements, type IconDetails, type IconSettings } from '../domain/icon-library.ts'
+import { defaultIconDetails, defaultIconRules, iconCategories, iconConsumers, iconDrawingRules, iconMaxMargin, iconNamePattern, iconNameStatus, iconPlacements, iconUsageByEntity, type IconDetails, type IconSettings } from '../domain/icon-library.ts'
 import { resolveSemanticColours } from '../domain/colours.ts'
 import { foundationReactDownload } from '../domain/react-export.ts'
 import { PageHeader, SaveStatus } from './page-header.tsx'
@@ -19,7 +19,8 @@ import { VersionHistory } from './version-history.tsx'
 import { IconLibraryPanels } from './icon-library-panels.tsx'
 import { IconStylePanels, IconUsagePanels, type IconAuditEntry } from './icon-library-audits.tsx'
 import { IconImportReview, readIconFiles, type IconImportCandidate } from './icon-library-import.tsx'
-import { fixIcon, inspectIcon } from './icon-svg.ts'
+import { fixIcon, iconSvgWithStrokeScaling, inspectIcon } from './icon-svg.ts'
+import { VersionIssues } from './version-issues.tsx'
 import './icon-library.css'
 
 type Snapshot = { values: NonNullable<Foundations['icons']>; documentation?: Documentation; iconSettings?: IconSettings }
@@ -31,15 +32,34 @@ const descriptions: Record<string, string> = {
   library: 'Browse icons by category, edit their details, or add SVG files. Every file is checked against the drawing rules.',
   style: 'Set the canvas, safe area and line style. Review which icons follow the rules and fix those that need attention.',
   usage: 'See where each icon is used, at what size and colour, and whether it has a name for screen readers.',
-  docs: 'Write guidance for the Icons library. The drawing rules, icon list and recorded placements are generated from this version.',
+  docs: 'Write guidance for the Icons library. The drawing rules, icon list and recorded usage are generated from this version.',
   history: 'Compare changes to icons, drawing rules and documentation, and see which items use the icons that changed.',
 }
 export const iconsLibraryDoc = '#library/icons-doc'
 
+function auditIcons(values: Snapshot['values'], settings: IconSettings) {
+  return Object.entries(values).flatMap(([name, svg]) => {
+    if (!svg) return []
+    const details = Object.hasOwn(settings.details, name) ? settings.details[name] : undefined
+    const rules = iconDrawingRules(settings.rules, details)
+    return [{ name, svg, stroke: rules.stroke, canvas: rules.canvas, margin: rules.margin, smaller: rules.smaller,
+      audit: inspectIcon(svg, name, rules) }]
+  })
+}
+
+function drawingIssues(audits: ReturnType<typeof auditIcons>) {
+  const findings = audits.flatMap(({ name, audit }) => {
+    const checks = audit.checks.filter(check => check.result === 'fail' || check.result === 'warning')
+    return checks.length ? [name + ': ' + checks.map(check => check.label + ' (' + check.value + ')').join(', ')] : []
+  })
+  return [...findings.slice(0, 3), findings.length > 3
+    ? `${findings.length - 3} more icons have findings. Review the remaining icons in Style.` : undefined]
+}
+
 function iconsDocContent(values: Snapshot['values'], settings: IconSettings, project: Project): DocSectionsContent {
   const names = Object.keys(values)
   const details = (name: string) => Object.hasOwn(settings.details, name) ? settings.details[name] ?? defaultIconDetails(name) : defaultIconDetails(name)
-  const placements = iconPlacements(project, settings.details)
+  const placements = iconPlacements(project, settings.details, settings.rules)
   const uses = names.flatMap(name => placements.get(name) ?? [])
   const sizes = [...new Set(uses.map(use => use.size))].sort((a, b) => a - b)
   return {
@@ -51,7 +71,7 @@ function iconsDocContent(values: Snapshot['values'], settings: IconSettings, pro
           ...docDataTable(['Property', 'Value'], [['Canvas', settings.rules.canvas + 'px'], ['Safe margin', settings.rules.margin + 'px'],
             ['Line thickness', settings.rules.stroke + 'px'], ['Caps', settings.rules.cap], ['Joins', settings.rules.join], ['Fill', settings.rules.fill]], '') },
         { id: 'sizes', label: 'Sizes in use', source: 'Icon Usage', reference: true,
-          ...docDataTable(['Size', 'Placements'], sizes.map(size => [size + 'px', uses.filter(use => use.size === size).length]), 'No saved placements yet.') },
+          ...docDataTable(['Size', 'Items using icons'], sizes.map(size => [size + 'px', iconUsageByEntity(uses.filter(use => use.size === size)).size]), 'No saved uses yet.') },
       ],
     },
     variants: { title: 'Tokens & modes', generatedEmpty: !names.length, generated: [{
@@ -79,7 +99,13 @@ function changes(before: Snapshot | undefined, after: Snapshot): HistoryChange[]
     const oldDetails = before?.iconSettings?.details[id], newDetails = after.iconSettings?.details[id]
     if (old === next && JSON.stringify(oldDetails) === JSON.stringify(newDetails)) continue
     const summary = (value: string | undefined, details: IconDetails | undefined) => value === undefined ? undefined
-      : { label: ['SVG', details?.category, details?.tags.join(', '), details?.label, details?.sizeOverrides &&
+      : { label: ['SVG', details?.category, details?.drawingStyle,
+        details?.strokeOverride !== undefined && details.strokeOverride + 'px line thickness',
+        details?.capOverride && details.capOverride + ' line ends', details?.joinOverride && details.joinOverride + ' line joins',
+        details?.canvasOverride !== undefined && details.canvasOverride + 'px canvas',
+        details?.marginOverride !== undefined && details.marginOverride + 'px safe-area margin',
+        details?.smallerOverride && (details.smallerOverride === 'keep' ? 'Keep line thickness' : 'Scale line thickness'),
+        details?.tags.join(', '), details?.label, details?.sizeOverrides &&
         Object.entries(details.sizeOverrides).map(([from, to]) => from + 'px → ' + to + 'px').join(', ')].filter(Boolean).join(' · ') }
     result.push({ id, group: 'Icons', title: id, kind: old === undefined ? 'added' : next === undefined ? 'removed' : 'changed',
       before: summary(old, oldDetails), after: summary(next, newDetails), href: route + '/library/' + encodeURIComponent(id), openLabel: 'Open icon' })
@@ -129,9 +155,8 @@ export function FoundationEditor({ workspace, view, section, onSave, titleRef, p
   const saved = { values: savedValues, documentation: history[0]?.documentation ?? emptyDocs, iconSettings: savedSettings }
   const canSave = Boolean(draft || (Object.keys(savedValues).length && JSON.stringify(savedValues) !== JSON.stringify(history[0]?.values)))
   const dirty = Boolean(draft)
-  const placements = useMemo(() => iconPlacements(workspace.project, settings.details), [workspace.project, settings.details])
-  const audits = useMemo(() => Object.entries(values).flatMap(([name, svg]) => svg ? [{ name, svg, audit: inspectIcon(svg, name, settings.rules) }] : []),
-    [values, settings.rules])
+  const placements = useMemo(() => iconPlacements(workspace.project, settings.details, settings.rules), [workspace.project, settings])
+  const audits = useMemo(() => auditIcons(values, settings), [values, settings])
   const entries: IconAuditEntry[] = audits.map(entry => ({ ...entry, uses: placements.get(entry.name) ?? [],
     nameStatus: iconNameStatus(Object.hasOwn(settings.details, entry.name) ? settings.details[entry.name] : undefined) }))
   let linked: string | undefined
@@ -141,10 +166,15 @@ export function FoundationEditor({ workspace, view, section, onSave, titleRef, p
   const previewColours = resolveSemanticColours(release.project.foundations.colours, release.bindings,
     document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
   const rulesChanged = JSON.stringify(settings.rules) !== JSON.stringify(savedSettings.rules)
-  const ruleFailure = audits.find(entry => entry.audit.checks.some(check => check.result === 'fail') &&
-    (rulesChanged || savedValues[entry.name] !== entry.svg))
-  const blocked = blockedRetire ? blockedRetire + ' is still in use. Cancel retiring the icon to save.' :
-    settings.rules.block && ruleFailure ? 'Save blocked by a drawing rule failure on ' + ruleFailure.name + '. Review it in Style.' : undefined
+  const publishedIcons = new Set(published.flatMap(version => Object.keys(version.values)))
+  function referencedRemovals(next: Snapshot['values']) {
+    return [...publishedIcons].filter(name => !next[name] && iconConsumers(workspace.project, name).length)
+      .map(name => name + ' is still referenced by a component, pattern, or layout.')
+  }
+  const publishDrawingIssues = useMemo(() => pending?.action === 'publish'
+    ? drawingIssues(auditIcons(pending.version.values, pending.version.iconSettings ?? emptySettings)) : [], [pending])
+  const publishIssues = pending?.action === 'publish'
+    ? [...publishDrawingIssues, ...referencedRemovals(pending.version.values)] : []
   const queued = changes(saved, current).filter(change => change.group === 'Icons').map(change => ({
     name: change.id, title: (change.kind === 'removed' ? 'Retire ' : change.kind === 'added' ? 'Add ' : 'Update ') + change.title,
     detail: change.after?.label ?? 'Icon removed from this draft', onRemove: () => {
@@ -175,7 +205,6 @@ export function FoundationEditor({ workspace, view, section, onSave, titleRef, p
     setNotice('')
   }
   function saveSnapshot() {
-    if (blocked) return
     const version = { ...current, savedAt: new Date().toISOString() }
     const project = { ...workspace.project, foundations: { ...workspace.project.foundations, icons: values } }
     if (onSave({ ...workspace, project, simpleFoundationHistory: { ...workspace.simpleFoundationHistory, icons: [version, ...history] } },
@@ -185,15 +214,16 @@ export function FoundationEditor({ workspace, view, section, onSave, titleRef, p
     if (!files.length || reading) return
     setReading(true)
     try {
-      const next = await readIconFiles(files)
-      setImportFiles(next)
-      setImportSelection(next[0]!.id)
+      const { icons, notices } = await readIconFiles(files)
+      setImportFiles(icons)
+      setImportSelection(icons[0]?.id ?? '')
+      setNotice(notices.join(' '))
     } finally { setReading(false) }
   }
   function acceptFiles(files: readonly IconImportCandidate[]) {
     const nextValues = { ...values }, details = { ...settings.details }
     for (const file of files) {
-      nextValues[file.name] = file.svg
+      nextValues[file.name] = iconSvgWithStrokeScaling(file.svg, iconDrawingRules(settings.rules, file.details).smaller)
       details[file.name] = file.details
     }
     updateDraft({ ...current, values: nextValues, iconSettings: { ...settings, details } })
@@ -202,7 +232,18 @@ export function FoundationEditor({ workspace, view, section, onSave, titleRef, p
     setNotice(files.length + (files.length === 1 ? ' icon added' : ' icons added') + ' to the draft.')
   }
   function changeDetails(name: string, details: IconDetails) {
-    updateDraft({ ...current, iconSettings: { ...settings, details: { ...settings.details, [name]: details } } })
+    const previous = Object.hasOwn(settings.details, name) ? settings.details[name] : undefined
+    const svg = values[name]
+    const nextValues = svg && details.smallerOverride !== previous?.smallerOverride
+      ? { ...values, [name]: iconSvgWithStrokeScaling(svg, iconDrawingRules(settings.rules, details).smaller) } : values
+    updateDraft({ ...current, values: nextValues, iconSettings: { ...settings, details: { ...settings.details, [name]: details } } })
+  }
+  function changeRules(rules: IconSettings['rules']) {
+    const nextValues = rules.smaller === settings.rules.smaller ? values : Object.fromEntries(Object.entries(values).map(([name, svg]) => {
+      const details = Object.hasOwn(settings.details, name) ? settings.details[name] : undefined
+      return [name, svg && details?.smallerOverride === undefined ? iconSvgWithStrokeScaling(svg, rules.smaller) : svg]
+    }))
+    updateDraft({ ...current, values: nextValues, iconSettings: { ...settings, rules } })
   }
   function rename(name: string, next: string) {
     if (name === next) return
@@ -216,7 +257,8 @@ export function FoundationEditor({ workspace, view, section, onSave, titleRef, p
     setSelection(next)
   }
   function applyFix(entry: IconAuditEntry) {
-    const svg = fixIcon(entry.svg, settings.rules)
+    const details = Object.hasOwn(settings.details, entry.name) ? settings.details[entry.name] : undefined
+    const svg = fixIcon(entry.svg, iconDrawingRules(settings.rules, details))
     if (!svg) { setNotice('This drawing needs to be edited in a vector editor.'); return }
     updateDraft({ ...current, values: { ...values, [entry.name]: svg } })
     setNotice('Applied drawing fixes to ' + entry.name + '.')
@@ -249,11 +291,12 @@ export function FoundationEditor({ workspace, view, section, onSave, titleRef, p
         download: tab === 'docs' ? { label: 'Download Markdown', onClick: () => docsDownload.current?.download() }
           : { label: 'Download React', disabled: !published[0], disabledReason: 'Publish a version before downloading.',
             onClick: () => { if (published[0]) downloadReact(foundationReactDownload('icons', published[0].values)) } },
-        save: { label: 'Save version', onClick: saveSnapshot, disabled: !canSave || reading || Boolean(blocked),
-          disabledReason: blocked ?? 'No changes to save.' },
+        save: { label: 'Save version', onClick: saveSnapshot, disabled: !canSave, disabledReason: 'No changes to save.' },
       }} />
     <div id={id} role="tabpanel" aria-labelledby={id + '-' + tab} tabIndex={0}>
-      {(blocked || notice) && <p className={blocked ? 'icon-alert' : 'icon-notice'} role="status">{blocked ?? notice}</p>}
+      {notice && <p className="icon-notice" role="status">{notice}</p>}
+      <VersionIssues issues={[...drawingIssues(audits), ...referencedRemovals(values),
+        blockedRetire && blockedRetire + ' is still in use. Review its uses before retiring it.']} />
       {tab === 'docs' && <DocsTemplate name="Icons" route={route + '/docs'} section={section} docs={docs} starter={{}}
         onChange={documentation => updateDraft({ ...current, documentation })} downloadRef={docsDownload} historyHref={route + '/history'}
         libraryHref={iconsLibraryDoc} content={iconsDocContent(values, settings, workspace.project)} />}
@@ -275,8 +318,7 @@ export function FoundationEditor({ workspace, view, section, onSave, titleRef, p
             iconSettings: { ...settings, details: { ...settings.details,
               [change.id]: source.iconSettings?.details[change.id] ?? defaultIconDetails(change.id) } },
           })
-          else if (change.group === 'Drawing rules') updateDraft({ ...current,
-            iconSettings: { ...settings, rules: source.iconSettings?.rules ?? defaultIconRules } })
+          else if (change.group === 'Drawing rules') changeRules(source.iconSettings?.rules ?? defaultIconRules)
         }} onPublish={(key, label) => {
           const version = history.find(item => item.savedAt === key && !item.publishedAt)
           if (version) setPending({ version, label, action: 'publish' })
@@ -292,11 +334,11 @@ export function FoundationEditor({ workspace, view, section, onSave, titleRef, p
           rules={settings.rules} onSelect={setImportSelection} onFiles={setImportFiles} onAccept={acceptFiles}
           onCancel={() => setImportFiles([])}>{grid}</IconImportReview> : undefined} />}
       {tab === 'style' && <IconStylePanels rules={settings.rules} entries={entries} selected={selected} onSelect={setSelection}
+        details={selected && (Object.hasOwn(settings.details, selected.name) ? settings.details[selected.name] : undefined)}
+        onDetails={details => { if (selected) changeDetails(selected.name, details) }}
         onLibrary={openLibrary} onFix={applyFix} showAll={showAll} setShowAll={setShowAll} canUndo={rulesChanged}
-        onUndo={() => updateDraft({ ...current, iconSettings: { ...settings, rules: savedSettings.rules } })}
-        onRules={rules => updateDraft({ ...current, iconSettings: { ...settings,
-          rules: { ...rules, margin: Math.min(rules.margin, Math.floor(rules.canvas / 2) - 1) } },
-        })} />}
+        onUndo={() => changeRules(savedSettings.rules)}
+        onRules={rules => changeRules({ ...rules, margin: Math.min(rules.margin, iconMaxMargin(rules.canvas)) })} />}
       {tab === 'usage' && <IconUsagePanels {...{ entries, selected, queued }} onSelect={setSelection} onLibrary={openLibrary}
         onRetire={reviewRetire} blocked={blockedRetire} onCancelRetire={() => setBlockedRetire(undefined)}
         onResize={name => {
@@ -308,13 +350,12 @@ export function FoundationEditor({ workspace, view, section, onSave, titleRef, p
     {pending && <TypographyDialog title={(pending.action === 'publish' ? 'Publish ' : 'Restore ') + pending.label + '?'}
       description={pending.action === 'publish' ? 'This version becomes available to the rest of Polaris.'
         : 'This version will replace the current working draft.'} onClose={() => setPending(undefined)}>
+      <VersionIssues issues={publishIssues} />
       <footer className="type-dialog-actions">
         <button className="onboarding-button" type="button" onClick={() => setPending(undefined)}>Cancel</button>
         <button className="onboarding-button" type="button" data-primary="true" onClick={() => {
           if (pending.action === 'publish') {
             const records = history.map(version => version === pending.version ? { ...version, publishedAt: new Date().toISOString() } : version)
-            const used = Object.keys(published[0]?.values ?? {}).find(name => !pending.version.values[name] && iconConsumers(workspace.project, name).length)
-            if (used) { setNotice(used + ' is still referenced and cannot be retired.'); setPending(undefined); return }
             if (!onSave({ ...workspace, simpleFoundationHistory: { ...workspace.simpleFoundationHistory, icons: records } }, 'Icons version published')) return
           } else {
             setSelection(undefined)

@@ -100,9 +100,14 @@ export function typeFamily(design: TypographyDesign, id: string) {
   return design.settings.families.find(family => family.name === name)
 }
 
-export function typeStyleName(design: TypographyDesign, id: string) {
-  const name = design.settings.styleSettings[id]?.name ?? id.split(/[./]/).at(-1) ?? id
+export function typeStyleName(design: TypographyDesign | undefined, id: string) {
+  const name = design?.settings.styleSettings[id]?.name ?? id.split(/[./]/).at(-1) ?? id
   return name.replace(/^[a-z]/, letter => letter.toUpperCase())
+}
+
+export function typeStyleOptionLabel(design: TypographyDesign | undefined, id: string) {
+  const group = design ? typeCategory(design, id) : inferCategory(id, standardCategories)
+  return `${group.name} / ${typeStyleName(design, id)}`
 }
 
 export function flattenTypography(design: TypographyDesign) {

@@ -117,7 +117,7 @@ test('publishes a saved snapshot with non-blocking WCAG AA warnings and preserve
   const newer = { ...first, savedAt: '2026-02-01T00:00:00Z' }
   const entries = [newer, snapshot]
   const review = reviewColourPublication(snapshot, workspace.project)
-  assert.equal(review.ready, true)
+  assert.equal(review.incomplete, false)
   assert.deepEqual(review.failures.map(check => [check.foreground, check.background, check.mode, check.ratio, check.threshold]), [
     ['colour.text.primary', 'colour.bg.surface', 'light', 1, 4.5],
     ['colour.text.primary', 'colour.bg.surface', 'dark', 1, 4.5],
@@ -135,13 +135,17 @@ test('publishes a saved snapshot with non-blocking WCAG AA warnings and preserve
   assert.deepEqual(publishedColourVersions(outOfOrder).map(entry => entry.savedAt), [snapshot.savedAt, newer.savedAt])
 
   const excluded = { ...snapshot, settings: { ...snapshot.settings, excludedPairs: [JSON.stringify(['colour.text.primary', 'colour.bg.surface'])] } }
-  assert.deepEqual(reviewColourPublication(excluded, workspace.project), { ready: true, failures: [] })
+  assert.deepEqual(reviewColourPublication(excluded, workspace.project), { incomplete: false, unresolved: [], failures: [] })
 })
 
-test('still requires complete semantic mappings to publish', () => {
+test('publishes incomplete colour versions and reports unresolved mappings', () => {
   for (const version of [{ ...first, incomplete: true }, { savedAt: first.savedAt, colours: first.colours },
     { ...first, settings: { ...settings, bindings: { 'colour.text.primary': { light: 'colour.brand.500', dark: 'colour.brand.900' } } } }]) {
-    assert.equal(publishColourVersion([version], version.savedAt, workspace.project, '2026-02-02T00:00:00Z'), undefined)
+    const at = '2026-02-02T00:00:00Z'
+    assert.equal(reviewColourPublication(version, workspace.project).incomplete, true)
+    const [published] = publishColourVersion([version], version.savedAt, workspace.project, at)
+    assert.equal(published.publication.at, at)
+    assert.equal(published.colours, version.colours)
   }
 })
 

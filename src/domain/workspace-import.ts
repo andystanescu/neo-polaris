@@ -1,17 +1,17 @@
-import { categories } from './catalogue.ts'
-import type { Category } from './catalogue.ts'
+import { canonicalFoundationToken, categories, foundationNameIndex, foundationTokenNamespace } from './catalogue.ts'
 import type { ColourToken, Foundations, FoundationValue } from './foundations.ts'
-import { colourTokenPath, lockedShadeTokens, splitColours, type Colours, type ColourWorkingDraft, type SemanticBindings } from './colours.ts'
+import { lockedShadeTokens, type Colours, type ColourWorkingDraft, type SemanticBindings } from './colours.ts'
 import type { WorkspaceDraft } from './first-time-setup.ts'
-import { comparableColour, matchImportedColourBindings, primitiveColours, type ColourSource, type UnmappedColourAlias } from './colour-import-mapping.ts'
+import { matchImportedColourBindings, primitiveColours, type ColourSource, type UnmappedColourAlias } from './colour-import-mapping.ts'
 import type { Project } from './project.ts'
-import { emptyFoundationGroups, parseJsonFoundations, type JsonTokenFinding } from './json-foundations.ts'
+import { comparableFoundationValue, emptyFoundationGroups, parseJsonFoundations, type ImportedDuplicates, type JsonTokenFinding } from './json-foundations.ts'
 
 export type FoundationImport = {
   foundations: Foundations
   skipped: number
   unsupported: JsonTokenFinding[]
   colourReferences?: Partial<Record<ColourToken, ColourToken>>
+  duplicates?: ImportedDuplicates
 }
 
 export const jsonTokenAccept = '.json,application/json'
@@ -34,13 +34,13 @@ export type JsonImportReview = FoundationImport & {
 
 export type ReviewedJsonImport = { files: ReviewedJsonFile[]; result: JsonImportReview }
 
-export async function readJsonTokenFile(file: File, primitives?: ReadonlyMap<ColourToken, string>): Promise<ReviewedJsonFile> {
+export async function readJsonTokenFile(file: File, primitives?: ReadonlyMap<ColourToken, string>, existing?: Foundations): Promise<ReviewedJsonFile> {
   if (file.size > 5_000_000 || !/\.json$/i.test(file.name)) {
     throw new Error('Choose a JSON tokens file up to 5 MB.')
   }
   try {
     return { file: { name: file.name, size: file.size }, mode: tokenFileMode(file.name),
-      result: readWorkspaceTokens(await file.text(), primitives) }
+      result: readWorkspaceTokens(await file.text(), primitives, existing) }
   } catch (error) {
     if (error instanceof SyntaxError) throw new Error('Could not read this JSON file. Check the format and try again.')
     throw error
@@ -53,14 +53,15 @@ function tokenFileMode(name: string): TokenFileMode {
   return words.includes('light') ? 'light' : 'dark'
 }
 
-export async function readJsonTokenFiles(files: readonly File[], signal: AbortSignal, existing: Colours = {}, bindings: SemanticBindings = {}) {
+export async function readJsonTokenFiles(files: readonly File[], signal: AbortSignal, existing: Colours = {}, bindings: SemanticBindings = {},
+  existingFoundations?: Foundations) {
   const reviewed: ReviewedJsonFile[] = []
   const errors: string[] = []
   const primitives = primitiveColours(existing, bindings)
   for (const file of files) {
     if (signal.aborted) break
     try {
-      reviewed.push(await readJsonTokenFile(file, primitives))
+      reviewed.push(await readJsonTokenFile(file, primitives, existingFoundations))
     } catch (error) {
       errors.push(`${file.name} — ${error instanceof Error ? error.message : 'Could not read this file.'}`)
     }
@@ -68,48 +69,48 @@ export async function readJsonTokenFiles(files: readonly File[], signal: AbortSi
   return { reviewed, errors }
 }
 
-function comparableValue(kind: Category, value: FoundationValue) {
-  if (typeof value === 'number') return value
-  if (typeof value === 'object') return JSON.stringify(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)))
-  return kind === 'colours' ? comparableColour(value) : value
-}
-
 export function reconcileJsonTokenFiles(files: ReviewedJsonFile[], existing: Foundations['colours'] = {},
-  locks: readonly ColourToken[] = []): JsonImportReview {
-  type Candidate = { value: FoundationValue; file: string; reference: ColourToken | undefined }
+  locks: readonly ColourToken[] = [], existingFoundations?: Foundations): JsonImportReview {
+  type Candidate = { id: string; value: FoundationValue; file: string; reference?: ColourToken | undefined }
   const foundations = emptyFoundationGroups()
   const conflicts: JsonImportReview['conflicts'] = []
   const colourModes: JsonImportReview['colourModes'] = {}
   const colourSources: JsonImportReview['colourSources'] = {}
   const lockedShades: ColourToken[] = []
   const protectedShades = new Set(lockedShadeTokens(existing, locks))
-  const existingSemanticPaths = new Map<string, ColourToken | undefined>()
-  for (const [token] of splitColours(existing).semantic) {
-    const path = colourTokenPath(token)
-    existingSemanticPaths.set(path, existingSemanticPaths.has(path) ? undefined : token)
-  }
   for (const kind of categories) {
+    const names = foundationNameIndex(kind, kind === 'colours' ? existing : existingFoundations?.[kind])
     const tokens = new Map<string, Map<TokenFileMode, Candidate[]>>()
     for (const { file, mode, result } of files) {
       for (const [sourceId, value] of Object.entries(result.foundations[kind] ?? {})) {
         if (value === undefined) continue
-        const token = kind === 'colours' && !Object.hasOwn(existing, sourceId)
-          ? existingSemanticPaths.get(colourTokenPath(sourceId as ColourToken)) ?? sourceId : sourceId
+        const token = canonicalFoundationToken(kind, sourceId)
         const byMode = tokens.get(token) ?? new Map<TokenFileMode, Candidate[]>()
         const target = kind === 'colours' ? mode : 'shared'
         const group = byMode.get(target) ?? []
-        group.push({ value, file: file.name, reference: kind === 'colours' ? result.colourReferences?.[sourceId as ColourToken] : undefined })
+        group.push({ id: sourceId, value, file: file.name, reference: kind === 'colours' ? result.colourReferences?.[sourceId as ColourToken] : undefined })
+        for (const duplicate of result.duplicates?.[kind]?.[sourceId] ?? []) {
+          group.push({ ...duplicate, id: sourceId, file: file.name })
+        }
         byMode.set(target, group)
         tokens.set(token, byMode)
       }
     }
-    for (const [token, byMode] of tokens) {
+    for (const [canonical, byMode] of tokens) {
+      const incoming = [...byMode.values()].flat()
+      const current = names.get(canonical) ?? []
+      if (current.length > 1) {
+        conflicts.push({ token: canonical, files: [...new Set(['Workspace', ...incoming.map(candidate => candidate.file)])] })
+        continue
+      }
+      const token = current[0] ?? (kind === 'colours' ? incoming[0]?.id
+        : incoming.find(candidate => foundationTokenNamespace(candidate.id).kind !== kind)?.id) ?? canonical
       if (kind === 'colours' && protectedShades.has(token as ColourToken)) {
         lockedShades.push(token as ColourToken)
         continue
       }
       const conflicting = [...byMode.values()].filter(group =>
-        new Set(group.map(({ value }) => comparableValue(kind, value))).size > 1)
+        new Set(group.map(({ value }) => comparableFoundationValue(kind, value))).size > 1)
       if (conflicting.length) {
         conflicts.push({ token, files: [...new Set(conflicting.flatMap(group => group.map(candidate => candidate.file)))] })
         continue
@@ -192,6 +193,6 @@ export const emptyWorkspaceProject: Project = {
   versions: {},
 }
 
-export function readWorkspaceTokens(text: string, primitives?: ReadonlyMap<ColourToken, string>): FoundationImport {
-  return parseJsonFoundations(JSON.parse(text.replace(/^\uFEFF/, '')), primitives)
+export function readWorkspaceTokens(text: string, primitives?: ReadonlyMap<ColourToken, string>, existing?: Foundations): FoundationImport {
+  return parseJsonFoundations(JSON.parse(text.replace(/^\uFEFF/, '')), primitives, existing)
 }

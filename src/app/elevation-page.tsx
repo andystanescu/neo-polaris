@@ -19,6 +19,7 @@ import { readElevationDraft, writeElevationDraft, type SaveWorkspace } from './p
 import { useToast } from './toast.tsx'
 import { TypographyDialog } from './typography-components.tsx'
 import { VersionHistory } from './version-history.tsx'
+import { VersionIssues } from './version-issues.tsx'
 import plus from './assets/icon-plus.svg'
 import './elevation.css'
 
@@ -209,7 +210,7 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
   const users = useMemo(() => Object.fromEntries(entries.map(entry => [entry.id, elevationUsers(project, entry.id)])), [entries, project])
   const canSaveCurrent = saved.entries.length > 0 && JSON.stringify(saved.entries) !== JSON.stringify(history[0]?.entries)
   const dirty = Boolean(draft)
-  const blocker = entryProblem(entries, colours, selected?.id)
+  const issues = publishIssues(entries, selected?.id)
   const versions: HistoryVersion[] = history.map((version, index) => ({
     id: version.savedAt, date: formatHistoryDate(version.publishedAt ?? version.savedAt), label: colourVersionLabel(index, history.length),
     status: version.publishedAt ? 'Published' : 'Saved', current: version === live,
@@ -263,8 +264,6 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
     pick(id)
   }
   function save() {
-    const issue = entryProblem(entries, colours, selected?.id)
-    if (issue) { setMessage(issue); return false }
     const version = { ...current, savedAt: new Date().toISOString(), baseline: opened.live }
     if (!onSave({ ...workspace, elevationHistory: [version, ...history] }, 'Elevation version saved')) {
       setMessage('The version could not be saved. Your edits are still open.')
@@ -279,12 +278,6 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
       .flatMap(id => elevationUsers(project, id).map(entity => entity.name)))]
   }
   function publish(version: ElevationVersion) {
-    const issue = publicationProblem(version.entries)
-    const references = missingUsers(version.entries)
-    if (issue || references.length) {
-      setMessage(issue ?? 'Move references in ' + references.join(', ') + ' before publishing.')
-      return
-    }
     const values = elevationValues(version.entries, release.project.foundations)
     const publishedAt = new Date().toISOString()
     const next = { ...workspace, elevationHistory: history.map(item => item === version ? { ...item, publishedAt, values } : item) }
@@ -292,19 +285,18 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
     setMessage('')
     setPending(undefined)
   }
-  function publicationProblem(entries: readonly ElevationEntry[]) {
-    for (const entry of entries) {
+  function publishIssues(entries: readonly ElevationEntry[], selected?: string) {
+    const references = missingUsers(entries)
+    const surfaces = surfaceOptions(colours)
+    return [entryProblem(entries, colours, selected), ...entries.flatMap(entry => {
       const missing = missingElevationColour(entry, colours) ??
-        (entry.darkSurface && !Object.hasOwn(surfaceOptions(colours), entry.darkSurface) ? entry.darkSurface : undefined)
-      if (missing) return 'Publish the colour token ' + elevationSurfaceLabel(missing) + ' before publishing Elevation.'
-    }
-    return entryProblem(entries, colours)
+        (entry.darkSurface && !Object.hasOwn(surfaces, entry.darkSurface) ? entry.darkSurface : undefined)
+      return missing ? [entryLabel(entry) + ' references an unavailable colour: ' + elevationSurfaceLabel(missing) + '.'] : []
+    }), references.length ? 'Removed elevation tokens are still referenced by ' + references.join(', ') + '.' : undefined]
   }
   const preview = <ElevationPreview entry={selected} entries={entries} colours={colours}
     usage={selected ? users[selected.id]?.length ?? 0 : 0} {...(tab === 'preview' ? { mode } : {})} />
   const removalUsers = pending?.action === 'remove' ? users[pending.entry.id] ?? [] : []
-  const publishBlocker = pending?.action === 'publish' ? publicationProblem(pending.version.entries) ??
-    (missingUsers(pending.version.entries).length ? 'Move these references before publishing: ' + missingUsers(pending.version.entries).join(', ') + '.' : undefined) : undefined
 
   return <>
     <PageHeader title="Elevation" id="workspace-home" titleRef={titleRef}
@@ -316,11 +308,11 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
         download: tab === 'docs' ? { label: 'Download Markdown', onClick: () => docsDownload.current?.download() }
           : { label: 'Download React', disabled: !live, disabledReason: 'Publish Elevation before downloading.',
           onClick: () => { if (live) downloadReact(elevationReactDownload(live.entries, release.project.foundations, release.bindings)) } },
-        save: { onClick: () => save(), disabled: (!dirty && !canSaveCurrent) || Boolean(blocker),
-          disabledReason: blocker ?? 'No changes to save.' },
+        save: { onClick: () => save(), disabled: !dirty && !canSaveCurrent, disabledReason: 'No changes to save.' },
       }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + tab} tabIndex={0}>
-      {(message || (dirty && blocker)) && <p className="elevation-blocker" role="status">{message || blocker}</p>}
+      {message && <p className="elevation-blocker" role="status">{message}</p>}
+      <VersionIssues issues={issues} />
       {tab === 'levels' && <div className="elevation-layout">
         <LevelList entries={entries} selected={selected?.id} colours={colours} users={users}
           isNew={entry => !Object.hasOwn(project.foundations.elevation ?? {}, entry.id)} onSelect={pick} onAdd={add} />
@@ -381,7 +373,7 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
           undo.current = toast.show({ tone: 'info', title: 'Elevation version restored as a draft', showTimer: true,
             action: { label: 'Undo', onClick: () => update(previous) } })
         }}>Discard and restore</button>
-        <button className="onboarding-button" type="button" data-primary="true" disabled={Boolean(blocker)} onClick={() => {
+        <button className="onboarding-button" type="button" data-primary="true" onClick={() => {
           if (save()) {
             const restored = { entries: pending.version.entries, documentation: pending.version.documentation ?? emptyDocumentation }
             setDraft(restored)
@@ -393,10 +385,11 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
       </footer>
     </TypographyDialog>}
     {pending?.action === 'publish' && <TypographyDialog title={'Publish ' + pending.label + '?'}
-      description={publishBlocker ?? 'Publishing updates the elevation tokens used by components, patterns and layouts.'} onClose={() => setPending(undefined)}>
+      description="Publishing updates the elevation tokens used by components, patterns and layouts." onClose={() => setPending(undefined)}>
+      <VersionIssues issues={publishIssues(pending.version.entries)} />
       <footer className="type-dialog-actions">
         <button className="onboarding-button" type="button" onClick={() => setPending(undefined)}>Cancel</button>
-        <button className="onboarding-button" type="button" data-primary="true" disabled={Boolean(publishBlocker)}
+        <button className="onboarding-button" type="button" data-primary="true"
           onClick={() => publish(pending.version)}>Publish</button>
       </footer>
     </TypographyDialog>}

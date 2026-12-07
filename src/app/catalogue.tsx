@@ -5,7 +5,7 @@ import { firstComponentCell, openComponent } from '../domain/component-editor.ts
 import { describeTypography, type Foundations, type FoundationValue } from '../domain/foundations.ts'
 import { paletteShadeSteps, splitColours, type Colours, type ColourWorkingDraft, type SemanticBindings } from '../domain/colours.ts'
 import { ComponentCard } from './component-card.tsx'
-import { ComponentSpecimen, type FoundationRelease, type PreviewMode } from './component-editor-controls.tsx'
+import { ComponentSpecimen, InteractiveCompositionSpecimen, type FoundationRelease, type PreviewMode } from './component-editor-controls.tsx'
 import { FoundationTokenGroups } from './foundation-token-groups.tsx'
 import { dimensionKinds, dimensionValue, openDimensions, type DimensionSettings } from '../domain/dimensions.ts'
 
@@ -23,13 +23,20 @@ export function libraryVersion(project: Project, entity: Entity) {
   return published ?? currentVersion(project, entity)
 }
 
-export function CompositionPreview({ node, width }: { node: ResolvedComposition; width?: number }) {
+export function CompositionPreview({ node, width, interactive }: {
+  node: ResolvedComposition; width?: number; interactive?: { release: FoundationRelease; mode: PreviewMode }
+}) {
   if (node.kind === 'component') {
-    const { icon } = node.element
+    const type = node.version.editor?.type
+    if (interactive && (type ? type === 'Button' || type === 'Switch' || type === 'Text Input' : node.element.element === 'button')) {
+      return <InteractiveCompositionSpecimen key={node.version.id} version={node.version} {...interactive} />
+    }
+    const { icon, accessibleName } = node.element
     const graphic = icon && <span aria-hidden="true" className="component-specimen-icon" style={{
       '--part-icon': `url("${icon.src}")`, color: icon.colour, width: icon.size, height: icon.size,
     } as CSSProperties} />
-    return <span data-element={node.element.element} style={{ ...(icon ? { display: 'inline-flex', gap: 8, alignItems: 'center' } : {}), ...node.element.styles }}>
+    return <span data-element={node.element.element} {...(accessibleName ? { role: 'img', 'aria-label': accessibleName } : {})}
+      style={{ ...(icon ? { display: 'inline-flex', gap: 8, alignItems: 'center' } : {}), ...node.element.styles }}>
       {icon?.position !== 'Trailing' && graphic}{node.element.content}{icon?.position !== 'Leading' && graphic}
     </span>
   }
@@ -38,7 +45,8 @@ export function CompositionPreview({ node, width }: { node: ResolvedComposition;
       : [...region.responsive].reverse().find(rule => rule.minWidthPx <= width) ?? region.base
     return <div key={region.id} style={{ display: 'flex', flexDirection: arrangement.flow,
       alignItems: arrangement.alignment, gap: arrangement.gapPx }}>
-      {region.items.map((child, index) => <CompositionPreview key={index} node={child} {...(width === undefined ? {} : { width })} />)}
+      {region.items.map((child, index) => <CompositionPreview key={index} node={child}
+        {...(width === undefined ? {} : { width })} {...(interactive ? { interactive } : {})} />)}
     </div>
   })}</div>
 }
@@ -113,26 +121,30 @@ function PaletteComposition({ colours, bindings }: { colours: Colours; bindings:
   </div>
 }
 
-export function FoundationCards({ foundations, bindings = {}, colourDraft, dimensions }: {
+export function FoundationCards({ foundations, bindings = {}, colourDraft, dimensions, release }: {
   foundations: Foundations; bindings?: SemanticBindings | undefined
   colourDraft?: Pick<ColourWorkingDraft, 'colours' | 'bindings'> | undefined
   dimensions?: DimensionSettings | undefined
+  release?: FoundationRelease | undefined
 }) {
+  const published = { colours: release?.colour, typography: release?.typography, elevation: release?.elevation, icons: release?.icons }
   return <ul className="catalogue-grid" aria-label="Foundation categories">{categories.flatMap(category => {
     if (category === 'sizes' || category === 'radii' || category === 'breakpoints') return []
     if (category === 'spacing') {
       const count = dimensionKinds.reduce((total, kind) => total + Object.keys(foundations[kind] ?? {}).length, 0)
       const settings = openDimensions(foundations, dimensions)
       const populated = count > 0 || !!dimensions
-      return [<ComponentCard key="dimensions" title="Dimensions" href="#foundations/dimensions" status={populated ? 'Draft' : 'Empty'}
+      return [<ComponentCard key="dimensions" title="Dimensions" href="#foundations/dimensions"
+        status={release?.dimensions ? 'Published' : populated ? 'Draft' : 'Empty'}
         meta={populated ? `${settings.steps.length} scale steps · ${count} tokens` : 'Shared spacing, size and radius scale'}
         preview={populated ? settings.steps.filter(step => dimensionValue(step, settings.base) > 0).slice(0, 4)
           .map(step => <FoundationSample key={step.id} category="spacing" value={dimensionValue(step, settings.base)} />) : 'No preview yet'} />]
     }
     const entries = Object.entries(foundations[category] ?? {})
+    const populated = entries.length > 0 || (category === 'colours' && Object.keys(colourDraft?.colours ?? {}).length > 0)
     const unit = category === 'icons' ? 'icon' : category === 'typography' ? 'type style' : 'token'
     return [<ComponentCard key={category} title={categoryNames[category]} href={'#foundations/' + category}
-      status={entries.length ? 'Draft' : 'Empty'} meta={entries.length + ' ' + unit + (entries.length === 1 ? '' : 's')}
+      status={published[category] ? 'Published' : populated ? 'Draft' : 'Empty'} meta={entries.length + ' ' + unit + (entries.length === 1 ? '' : 's')}
       preview={category === 'colours' ? <PaletteComposition colours={colourDraft?.colours ?? foundations.colours} bindings={colourDraft?.bindings ?? bindings} />
         : entries.length ? entries.slice(0,4).map(([key,value]) => <FoundationSample key={key} category={category} value={value} />)
         : 'No preview yet'} />]

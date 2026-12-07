@@ -14,6 +14,7 @@ import { TypographyScale } from './typography-scale.tsx'
 import { TypographyStyleEditor, TypographyStyles } from './typography-styles.tsx'
 import type { DocsDownload } from './docs-template.tsx'
 import { downloadFile } from './download-file.ts'
+import { VersionIssues } from './version-issues.tsx'
 import './typography.css'
 
 const tabs = [{ id: 'styles', label: 'Styles' }, { id: 'scale', label: 'Scale preview' },
@@ -25,6 +26,16 @@ const descriptions: Record<string, string> = {
   history: 'Compare versions of families, roles, styles and documentation. Restore a saved value to your working draft.',
 }
 const emptyHistory: readonly TypographyVersion[] = []
+
+function typographyVersionIssues(design: TypographyDesign) {
+  const missing = missingTypographyRoles(design)
+  return [
+    missing.length ? 'Assign a family to ' + missing.join(', ') + '.' : undefined,
+    Object.keys(design.styles).some(id => !typeFamily(design, id)) ? 'Some styles have no font family.' : undefined,
+    Object.values(design.settings.styleSettings).some(style => style?.previousWeight !== undefined)
+      ? 'Review the changed weights in Styles.' : undefined,
+  ]
+}
 
 export function TypographyPage({ workspace, view, section, titleRef, onSave, persistDraft }: {
   workspace: WorkspaceDraft; view: string | undefined; section: string | undefined
@@ -51,11 +62,6 @@ export function TypographyPage({ workspace, view, section, titleRef, onSave, per
   const tab = tabs.find(tab => tab.id === view)?.id ?? 'styles'
   const tokenTarget = tab === 'styles' ? Object.keys(design.styles).find(id => encodeURIComponent(id) === (view === 'styles' ? section : view)) : undefined
   const activeStyle = selected && selected.target === tokenTarget && design.styles[selected.id] ? selected.id : tokenTarget ?? Object.keys(design.styles)[0]
-  const missing = missingTypographyRoles(design)
-  const unmapped = Object.keys(design.styles).some(id => !typeFamily(design, id))
-  const weightReview = Object.values(design.settings.styleSettings).some(style => style?.previousWeight !== undefined)
-  const saveBlocker = missing.length ? 'Assign a family to ' + missing.join(', ') + '.'
-    : unmapped ? 'Choose a family for every style.' : weightReview ? 'Review the changed weights in Styles.' : undefined
 
   function setWorking(next: TypographyDesign | undefined) {
     if (undo.current !== null) { toast.dismiss(undo.current); undo.current = null }
@@ -84,7 +90,7 @@ export function TypographyPage({ workspace, view, section, titleRef, onSave, per
       action: { label: 'Undo', onClick: () => setWorking(previous) } })
   }
   function save() {
-    if ((!draft && !canSaveCurrent) || saveBlocker) return
+    if (!draft && !canSaveCurrent) return
     const styles = flattenTypography(design)
     const version = { ...design, styles, savedAt: new Date().toISOString() }
     if (!onSave({ ...workspace, project: { ...workspace.project, foundations: { ...workspace.project.foundations, typography: styles } },
@@ -110,8 +116,7 @@ export function TypographyPage({ workspace, view, section, titleRef, onSave, per
       ancestors={[{ label: 'Foundations', href: '#foundations' }]}
       status={draft ? <SaveStatus state="unsaved" draftStored={storageStatus} /> : justSaved ? <SaveStatus state="saved" /> : undefined}
       editable={{
-        save: { onClick: save, disabled: (!draft && !canSaveCurrent) || !!saveBlocker,
-          disabledReason: saveBlocker ?? 'No changes to save.' },
+        save: { onClick: save, disabled: !draft && !canSaveCurrent, disabledReason: 'No changes to save.' },
         discard: { onClick: discard, disabled: !draft, disabledReason: 'No unsaved changes to discard.' },
         download: tab === 'docs' ? { label: 'Download Markdown', onClick: () => docsDownload.current?.download() }
           : { label: 'Download React', disabled: !published,
@@ -120,7 +125,7 @@ export function TypographyPage({ workspace, view, section, titleRef, onSave, per
       }}
       tabs={{ items: tabs, active: tab, panelId, label: 'Typography views' }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + tab} tabIndex={0}>
-      {draft && saveBlocker && <p className="type-blocker" role="status">{saveBlocker}</p>}
+      <VersionIssues issues={typographyVersionIssues(design)} />
       {tab === 'styles' && <div className="type-styles-layout">
         <TypographyFamilies design={design} selected={selectedFamily} onSelect={setSelectedFamily} onChange={update}
           onDelete={removeFamily} />
@@ -136,6 +141,7 @@ export function TypographyPage({ workspace, view, section, titleRef, onSave, per
     </div>
     {publishTarget && <TypographyDialog title={'Publish ' + publishTarget.label + '?'} onClose={() => setPublishTarget(undefined)}
       description="This version’s styles and documentation become available to the rest of Polaris.">
+      <VersionIssues issues={typographyVersionIssues(publishTarget.version)} />
       <footer className="type-dialog-actions"><button type="button" className="onboarding-button" onClick={() => setPublishTarget(undefined)}>Cancel</button>
         <button type="button" className="onboarding-button" data-primary="true" onClick={publish}>Publish version</button></footer>
     </TypographyDialog>}

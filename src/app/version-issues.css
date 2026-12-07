@@ -1,0 +1,10 @@
+.version-issues {
+  display: grid;
+  gap: 4px;
+  margin-block: 12px;
+  padding: 12px;
+  border: 1px solid var(--polaris-color-border-warning, var(--onboarding-accent));
+  border-radius: var(--polaris-radius-md);
+  color: var(--polaris-color-text-primary);
+}
+.version-issues ul { margin: 0; padding-inline-start: 20px; }

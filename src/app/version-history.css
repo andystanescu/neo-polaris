@@ -173,7 +173,6 @@
 .history-value { min-width: 0; display: grid; justify-items: start; align-content: start; gap: 5px; padding: 8px; }
 .history-value code { white-space: pre-wrap; }
 .history-value .history-swatch { width: 22px; height: 22px; }
-.history-inspector { position: sticky; top: var(--workspace-sticky-offset, 104px); }
 .history-inspector-section, .history-affected { display: grid; gap: 8px; }
 .history-inspector-section ul { display: grid; gap: 4px; }
 .history-actions .onboarding-button { justify-self: start; min-height: 36px; font-size: 12px; text-decoration: none; }
@@ -203,11 +202,7 @@
   color: var(--polaris-color-text-primary);
 }
 .history-drawer::backdrop { background: rgb(0 0 0 / .42); }
-.history-drawer .history-inspector { position: static; border: 0; border-radius: 0; }
-
-@media (width >= 1280px) {
-  .history-inspector { max-block-size: calc(100dvh - var(--workspace-sticky-offset, 104px) - 16px); overflow: auto; }
-}
+.history-drawer .history-inspector { border: 0; border-radius: 0; }
 
 @media (width < 1280px) {
   .history-layout { grid-template-columns: minmax(210px, 1fr) minmax(0, 3fr); }

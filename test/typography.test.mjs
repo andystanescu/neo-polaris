@@ -3,7 +3,7 @@ import test from 'node:test'
 import { stripTypeScriptTypes } from 'node:module'
 import { readColourDraft, readTypographyDraft, readWorkspace, saveWorkspace, writeColourDraft, writeTypographyDraft } from '../src/app/preview-session.ts'
 import { emptyWorkspaceProject } from '../src/domain/workspace-import.ts'
-import { flattenTypography, missingTypographyRoles, openTypography, reconcileTypographyWeights, replaceTypographyFamily, typeCategory, typeFamily, typeStyleIds, typographyLineRatio, typographyReactSource } from '../src/domain/typography.ts'
+import { flattenTypography, missingTypographyRoles, openTypography, reconcileTypographyWeights, replaceTypographyFamily, typeCategory, typeFamily, typeStyleIds, typeStyleOptionLabel, typographyLineRatio, typographyReactSource } from '../src/domain/typography.ts'
 
 test('groups imported typography, retains different families within a category, and preserves metric units', () => {
   const tokens = {
@@ -64,7 +64,10 @@ test('uses the first typography path segment as a category and preserves saved c
   assert.equal(editorial.name, 'Editorial')
   assert.deepEqual(typeStyleIds(original, editorial), ['typography.editorial.heading'])
   original.settings.styleSettings['typography.body.large'].category = editorial.id
+  original.settings.styleSettings['typography.body.large'].name = 'Long-form copy'
   const expanded = openTypography({ ...original.styles, 'typography/editorial/caption': text }, original.settings)
+  assert.equal(typeStyleOptionLabel(expanded, 'typography.body.large'), 'Editorial / Long-form copy')
+  assert.equal(typeStyleOptionLabel(undefined, 'typography/body/large'), 'Body / Large')
   assert.equal(expanded.settings.categories.filter(category => category.id === editorial.id).length, 1)
   assert.deepEqual(typeStyleIds(expanded, editorial), [
     'typography.body.large', 'typography.editorial.heading', 'typography/editorial/caption',

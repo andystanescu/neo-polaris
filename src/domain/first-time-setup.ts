@@ -8,6 +8,7 @@ import type { TypographySettings, TypographyVersion } from './typography.ts'
 import type { DimensionSettings, DimensionVersion } from './dimensions.ts'
 import type { ElevationVersion } from './elevation.ts'
 import type { SimpleFoundationHistories } from './foundation-publication.ts'
+import type { TokenNameConflict } from './token-name-cleanup.ts'
 
 export type WorkspaceDraft = {
   name: string
@@ -28,6 +29,7 @@ export type WorkspaceDraft = {
   elevationHistory?: readonly ElevationVersion[]
   simpleFoundationHistory?: SimpleFoundationHistories
   figmaImports?: readonly FigmaReport[]
+  tokenNameConflicts?: readonly TokenNameConflict[]
   onboardingCompleted?: true
   firstTimeSetupCompleted?: true
   firstSystemVersion?: { savedAt: string; project: Project }

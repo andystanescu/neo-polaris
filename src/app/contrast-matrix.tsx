@@ -277,6 +277,6 @@ export function ContrastMatrix({ data: sourceData, bindings: sourceBindings, pro
         {unavailable > 0 && ` ${unavailable} ${unavailable === 1 ? 'pair could' : 'pairs could'} not be checked.`}</p>
     </section>
     {compact ? <dialog ref={dialog} className="matrix-drawer" aria-label="Contrast pair inspector">{inspector}</dialog>
-      : <div ref={detail}>{inspector ?? <aside className="onboarding-panel matrix-inspector"><h2>Pair inspector</h2><p>Select a pair to see its contrast in both modes.</p></aside>}</div>}
+      : <div ref={detail} className="matrix-side-panel">{inspector ?? <aside className="onboarding-panel matrix-inspector"><h2>Pair inspector</h2><p>Select a pair to see its contrast in both modes.</p></aside>}</div>}
   </div>
 }
