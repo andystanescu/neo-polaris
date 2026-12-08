@@ -324,7 +324,8 @@ export function ColoursPage({ workspace, view, section, titleRef, onSave, persis
   const active = tabs.find(tab => tab.id === view)?.id ?? ([...semanticEntries.keys()].some(key => encodeURIComponent(key) === view) ? 'semantic' : 'primitives')
   const semanticData = useMemo(() => semanticColourGroups(semanticEntries, colours, bindings, groups, workspace.project, palettes, excludedPairs),
     [semanticEntries, colours, bindings, groups, workspace.project, palettes, excludedPairs])
-  const semanticWarnings = summariseBackgroundContrast(semanticData.backgroundChecks).failures.length
+  const contrastFailures = active === 'contrast' ? summariseBackgroundContrast(semanticData.backgroundChecks).failures : []
+  const semanticWarnings = contrastFailures.length
   const hasColourChanges = draft && JSON.stringify([draft.colours, draft.locks, methods, names, bindings, groups, excludedPairs]) !==
     JSON.stringify([saved, workspace.colourLocks ?? [], workspace.colourRampMethods ?? {}, savedNames, savedBindings,
       workspace.semanticGroupNames ?? {}, workspace.excludedContrastPairs ?? []])
@@ -490,10 +491,14 @@ export function ColoursPage({ workspace, view, section, titleRef, onSave, persis
       }}
       tabs={{ items: tabs, active, panelId, label: 'Colour views' }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + active} tabIndex={0}>
-      <VersionIssues issues={[
-        semanticData.blockers.size ? `${semanticData.blockers.size} semantic ${semanticData.blockers.size === 1 ? 'token has' : 'tokens have'} incomplete mappings. Review the mappings in Semantic.` : undefined,
-        semanticWarnings ? `${semanticWarnings} semantic colour ${semanticWarnings === 1 ? 'pairing fails' : 'pairings fail'} WCAG AA. Review the pairings in Contrast Matrix.` : undefined,
-      ]} />
+      {active === 'semantic' && <VersionIssues dismissKey={workspace.name + ':colours:semantic'}
+        revision={JSON.stringify([...semanticData.blockers].sort())}
+        issues={[semanticData.blockers.size
+          ? `${semanticData.blockers.size} semantic ${semanticData.blockers.size === 1 ? 'token has' : 'tokens have'} incomplete mappings.`
+          : undefined]} />}
+      {active === 'contrast' && <VersionIssues dismissKey={workspace.name + ':colours:contrast'}
+        revision={JSON.stringify(contrastFailures.map(({ foreground, background, mode }) => JSON.stringify([foreground, background, mode])).sort())}
+        issues={[semanticWarnings ? `${semanticWarnings} semantic colour ${semanticWarnings === 1 ? 'pairing fails' : 'pairings fail'} WCAG AA.` : undefined]} />}
       {active === 'primitives' && <PaletteEditor project={workspace.project} key={view && !tabs.some(tab => tab.id === view) ? view : 'primitives'}
         target={view} colours={colours} saved={saved} locks={locks} methods={methods} names={names} savedNames={savedNames}
         bindings={bindings} semanticTokens={[...semanticEntries.keys()]} backgroundChecks={semanticData.backgroundChecks} onDelete={deletePalette}

@@ -33,7 +33,7 @@ export function PaletteContext({ palette, shade, colours, project, bindings, sem
       }
     }
   }
-  const selectedShade = palette ? `colour.${palette.id}.${shade}` : undefined
+  const selectedShade: ColourToken | undefined = palette ? `colour.${palette.id}.${shade}` : undefined
   const semanticUsage = semanticPrimitiveUsage(existingShades, semantic, bindings)
   const contrast = summariseBackgroundContrast(backgroundChecks.filter(({ foregroundShade, backgroundShade }) =>
     (foregroundShade && tokens.has(foregroundShade)) || (backgroundShade && tokens.has(backgroundShade))))

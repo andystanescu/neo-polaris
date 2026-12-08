@@ -158,7 +158,7 @@ export function typographyReactSource(design: TypographyDesign) {
 
 export function typeStyleIds(design: TypographyDesign, category: TypeCategory) {
   return Object.keys(design.styles).filter(id => typeCategory(design, id).id === category.id)
-    .sort((left, right) => (design.styles[right]?.fontSize ?? 0) - (design.styles[left]?.fontSize ?? 0))
+    .sort((left, right) => (design.styles[left]?.fontSize ?? Infinity) - (design.styles[right]?.fontSize ?? Infinity))
 }
 
 export function typographyLineRatio(style: TypographyToken) {

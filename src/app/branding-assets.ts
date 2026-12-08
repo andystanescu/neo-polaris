@@ -58,12 +58,16 @@ export async function storeLogoAsset(file: File, signal: AbortSignal): Promise<L
   }
 }
 
-export async function logoAssetData(asset: LogoAsset, colours: Readonly<Record<string, string>> = {}) {
+export async function logoAssetBlob(asset: LogoAsset, colours: Readonly<Record<string, string>> = {}) {
   const file = await readLogoAsset(asset)
   if (!file) throw new Error('Logo artwork unavailable in this browser.')
-  if (file.type !== svgType || !asset.analysis || !Object.keys(colours).length) return logoDataUrl(file)
+  if (file.type !== svgType || !asset.analysis || !Object.keys(colours).length) return file
   const source = recolourLogoSvg(parseLogoSvg(await file.text()), colours)
-  return logoDataUrl(new Blob([source], { type: svgType }))
+  return new Blob([source], { type: svgType })
+}
+
+export async function logoAssetData(asset: LogoAsset, colours: Readonly<Record<string, string>> = {}) {
+  return logoDataUrl(await logoAssetBlob(asset, colours))
 }
 
 export async function padSmallLogo(asset: LogoAsset) {

@@ -1,9 +1,8 @@
 import { useMemo, useRef, useState, type Ref } from 'react'
-import { entityAreas } from '../domain/catalogue.ts'
 import { colourVersionLabel, type HistoryChange } from '../domain/colour-history.ts'
 import { changedDocSections, docRequirements, docSectionRequirement, type Documentation } from '../domain/documentation.ts'
 import { elevationChecks, elevationColours, elevationPath, elevationReactDownload, elevationSurfaceLabel, elevationUsers,
-  elevationValues, missingElevationColour, openElevation, publishedElevation, shadowCss, shadowLayer, surfaceOptions, type ElevationEntry, type ElevationVersion } from '../domain/elevation.ts'
+  elevationValues, missingElevationColour, openElevation, orderedElevationEntries, publishedElevation, shadowCss, shadowLayer, surfaceOptions, type ElevationEntry, type ElevationVersion } from '../domain/elevation.ts'
 import { publishedFoundationState } from '../domain/foundation-publication.ts'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import { downloadReact } from './download-file.ts'
@@ -56,8 +55,9 @@ function LevelList({ entries, selected, colours, users, isNew, onSelect, onAdd }
   users: Readonly<Record<string, ReturnType<typeof elevationUsers>>>; isNew: (entry: ElevationEntry) => boolean
   onSelect: (id: string) => void; onAdd: (effect: boolean) => void
 }) {
-  const levels = entries.filter(entry => entry.level !== undefined).sort((a, b) => a.level! - b.level!)
-  const effects = entries.filter(entry => entry.level === undefined)
+  const ordered = orderedElevationEntries(entries)
+  const levels = ordered.filter(entry => entry.level !== undefined)
+  const effects = ordered.filter(entry => entry.level === undefined)
   return <PalettePanel title="Levels" className="elevation-levels" action={<span className="setup-badge">{levels.length} levels</span>}>
     {() => <>
       {[levels, effects].map((list, index) => {
@@ -88,11 +88,13 @@ function LevelList({ entries, selected, colours, users, isNew, onSelect, onAdd }
   </PalettePanel>
 }
 
-function LevelEditor({ entry, colours, users, onChange, onRemove }: {
-  entry: ElevationEntry; colours: ElevationColours; users: ReturnType<typeof elevationUsers>
+function LevelEditor({ entry, entries, colours, onChange, onRemove }: {
+  entry: ElevationEntry; colours: ElevationColours
+  entries: readonly ElevationEntry[]
   onChange: (entry: ElevationEntry) => void; onRemove: () => void
 }) {
   const isFlat = entry.level === 0
+  const [levelError, setLevelError] = useState<string>()
   const original = entry.original && entry.original !== 'none' && !entry.layers.length
   const layerCount = entry.layers.length
   const surfaces = surfaceOptions(colours)
@@ -112,10 +114,20 @@ function LevelEditor({ entry, colours, users, onChange, onRemove }: {
     className="elevation-editor" action={isFlat ? undefined : <button type="button" className="history-text-button" onClick={onRemove}>
       Remove {entry.level === undefined ? 'effect' : 'level'}</button>}>
     {() => <div className="elevation-editor-body" data-search-target={encodeURIComponent(entry.id)} tabIndex={-1}>
-      <p className="elevation-note">Token <code>{elevationPath(entry.id)}</code>. {users.length ? 'Used by ' + usageLabel(users) + '.' : 'No library references yet.'}</p>
       <div className="elevation-fields">
         <TextInput label="Name" value={entry.name} error={!entry.name.trim() ? 'Enter a name.' : undefined}
           onChange={event => onChange({ ...entry, name: event.currentTarget.value })} />
+        {entry.level !== undefined && !isFlat && <NumberInput label="Level" value={entry.level} step="any" min={0}
+          error={levelError} helper="Use a decimal to place a level between two existing levels."
+          onBlur={() => setLevelError(undefined)} onValueChange={level => {
+            if (level === undefined) { setLevelError(undefined); return }
+            if (level === 0 || entries.some(item => item.id !== entry.id && item.level === level)) {
+              setLevelError('Choose a unique level greater than zero.')
+              return
+            }
+            setLevelError(undefined)
+            if (level !== entry.level) onChange({ ...entry, level })
+          }} />}
         <dl className="elevation-token"><dt>Token</dt><dd><code>{elevationPath(entry.id)}</code></dd></dl>
       </div>
       <div className="elevation-subhead"><div><h3>Shadow layers</h3>
@@ -137,9 +149,6 @@ function LevelEditor({ entry, colours, users, onChange, onRemove }: {
         <NumberInput label="Shadow opacity" unit="×" min={0} step={0.1} value={entry.darkOpacity} error={undefined}
           onValueChange={darkOpacity => { if (darkOpacity !== undefined) onChange({ ...entry, darkOpacity }) }} />
       </div>
-      <div><h3>Used by</h3>{users.length ? <ul className="elevation-used">{users.map(user => <li key={user.id}>
-        <a className="setup-badge" href={'#' + entityAreas[user.kind] + '/' + encodeURIComponent(user.id)}>{user.name}</a>
-      </li>)}</ul> : <p className="elevation-note">No components, patterns or layouts reference this token.</p>}</div>
     </div>}
   </PalettePanel>
 }
@@ -247,9 +256,9 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
     if (section) window.location.hash = route + '/' + tab
   }
   function add(effect: boolean) {
-    const highest = entries.filter(entry => entry.level !== undefined).sort((a, b) => b.level! - a.level!)[0]
+    const highest = orderedElevationEntries(entries.filter(entry => entry.level !== undefined)).at(-1)
     const usedIds = new Set([...entries, ...history.flatMap(version => version.entries)].map(entry => entry.id))
-    let level = (highest?.level ?? -1) + 1
+    let level = Math.floor(highest?.level ?? -1) + 1
     while (usedIds.has('elevation.' + level)) level++
     let id = effect ? 'elevation.effect' : 'elevation.' + level
     if (effect) {
@@ -295,7 +304,7 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
     }), references.length ? 'Removed elevation tokens are still referenced by ' + references.join(', ') + '.' : undefined]
   }
   const preview = <ElevationPreview entry={selected} entries={entries} colours={colours}
-    usage={selected ? users[selected.id]?.length ?? 0 : 0} {...(tab === 'preview' ? { mode } : {})} />
+    users={selected ? users[selected.id] ?? [] : []} {...(tab === 'preview' ? { mode } : {})} />
   const removalUsers = pending?.action === 'remove' ? users[pending.entry.id] ?? [] : []
 
   return <>
@@ -312,11 +321,11 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
       }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + tab} tabIndex={0}>
       {message && <p className="elevation-blocker" role="status">{message}</p>}
-      <VersionIssues issues={issues} />
+      {tab === 'levels' && <VersionIssues dismissKey={workspace.name + ':elevation:levels'} issues={issues} />}
       {tab === 'levels' && <div className="elevation-layout">
         <LevelList entries={entries} selected={selected?.id} colours={colours} users={users}
           isNew={entry => !Object.hasOwn(project.foundations.elevation ?? {}, entry.id)} onSelect={pick} onAdd={add} />
-        {selected ? <LevelEditor key={selected.id} entry={selected} colours={colours} users={users[selected.id] ?? []}
+        {selected ? <LevelEditor key={selected.id} entry={selected} entries={entries} colours={colours}
           onChange={next => updateEntries(entries.map(entry => entry.id === next.id ? next : entry))}
           onRemove={() => setPending({ action: 'remove', entry: selected })} />
           : <PalettePanel title="Level editor" className="elevation-editor">{() => <p className="elevation-note">Add a level to edit its shadow layers.</p>}</PalettePanel>}
@@ -326,7 +335,7 @@ export function ElevationPage({ workspace, view, section, titleRef, onSave, pers
         <PalettePanel title="Preview settings">{() => <>
           <SelectInput label="Level or effect" value={selected?.id ?? ''} onChange={event => pick(event.currentTarget.value)}>
             {!entries.length && <option value="">No levels or effects</option>}
-            {entries.map(entry => <option key={entry.id} value={entry.id}>{entryLabel(entry)}</option>)}
+          {orderedElevationEntries(entries).map(entry => <option key={entry.id} value={entry.id}>{entryLabel(entry)}</option>)}
           </SelectInput>
           <div className="elevation-filter" role="group" aria-label="Preview mode">
             {(['both', 'light', 'dark'] as const).map(option => <FilterTag key={option}

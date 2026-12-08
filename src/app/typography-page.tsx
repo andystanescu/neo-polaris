@@ -1,3 +1,4 @@
+import { assetDependencyGraph, entityDependencyHref, foundationAssetId } from '../domain/asset-dependencies.ts'
 import { useId, useMemo, useRef, useState, type Ref } from 'react'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import { publishedVersions } from '../domain/foundation-publication.ts'
@@ -62,6 +63,17 @@ export function TypographyPage({ workspace, view, section, titleRef, onSave, per
   const tab = tabs.find(tab => tab.id === view)?.id ?? 'styles'
   const tokenTarget = tab === 'styles' ? Object.keys(design.styles).find(id => encodeURIComponent(id) === (view === 'styles' ? section : view)) : undefined
   const activeStyle = selected && selected.target === tokenTarget && design.styles[selected.id] ? selected.id : tokenTarget ?? Object.keys(design.styles)[0]
+  const usage = useMemo(() => {
+    if (tab !== 'styles' || !activeStyle) return []
+    const graph = assetDependencyGraph(workspace.project)
+    const links = new Map<string, { name: string; href: string }>()
+    for (const { asset } of graph.usedBy(foundationAssetId('typography', activeStyle))) {
+      if (asset.type === 'entity' && asset.exists) links.set(asset.entityId, {
+        name: asset.name, href: entityDependencyHref(asset.kind, asset.entityId),
+      })
+    }
+    return [...links.values()]
+  }, [workspace.project, activeStyle, tab])
 
   function setWorking(next: TypographyDesign | undefined) {
     if (undo.current !== null) { toast.dismiss(undo.current); undo.current = null }
@@ -125,13 +137,13 @@ export function TypographyPage({ workspace, view, section, titleRef, onSave, per
       }}
       tabs={{ items: tabs, active: tab, panelId, label: 'Typography views' }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + tab} tabIndex={0}>
-      <VersionIssues issues={typographyVersionIssues(design)} />
+      {tab === 'styles' && <VersionIssues dismissKey={workspace.name + ':typography:styles'} issues={typographyVersionIssues(design)} />}
       {tab === 'styles' && <div className="type-styles-layout">
         <TypographyFamilies design={design} selected={selectedFamily} onSelect={setSelectedFamily} onChange={update}
           onDelete={removeFamily} />
         <TypographyStyles key={tokenTarget} design={design} saved={saved} selected={activeStyle} selectedFamily={selectedFamily}
           onSelect={selectStyle} onChange={update} />
-        <TypographyStyleEditor key={activeStyle} design={design} id={activeStyle} onChange={update} />
+        <TypographyStyleEditor key={activeStyle} design={design} id={activeStyle} usage={usage} onChange={update} />
       </div>}
       {tab === 'scale' && <TypographyScale design={design} />}
       {tab === 'docs' && <TypographyDocs design={design} section={section} lastChange={history[0]?.savedAt} downloadRef={docsDownload}
@@ -140,7 +152,7 @@ export function TypographyPage({ workspace, view, section, titleRef, onSave, per
         onPublish={(version, label) => setPublishTarget({ version, label })} onRestore={restore} />}
     </div>
     {publishTarget && <TypographyDialog title={'Publish ' + publishTarget.label + '?'} onClose={() => setPublishTarget(undefined)}
-      description="This version’s styles and documentation become available to the rest of Polaris.">
+      description="This version’s styles become available to design-system components, patterns, layouts, and exports. Its documentation appears in the Library.">
       <VersionIssues issues={typographyVersionIssues(publishTarget.version)} />
       <footer className="type-dialog-actions"><button type="button" className="onboarding-button" onClick={() => setPublishTarget(undefined)}>Cancel</button>
         <button type="button" className="onboarding-button" data-primary="true" onClick={publish}>Publish version</button></footer>

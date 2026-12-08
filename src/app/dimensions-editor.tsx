@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { foundationTokenLabel, foundationTokenPrefixes } from '../domain/catalogue.ts'
-import { addDimensionStep, dimensionGroups, dimensionKinds, dimensionLabels, dimensionOrderIssue, dimensionTokenGroup, dimensionUsage, dimensionValue, rawDimensions,
+import { addDimensionStep, dimensionGroups, dimensionKinds, dimensionLabels, dimensionOrderIssue, dimensionTokenGroup, dimensionUsage, dimensionValue, orderedDimensionSteps, rawDimensions,
   type DimensionKind, type DimensionSettings, type DimensionStep } from '../domain/dimensions.ts'
 import { ComplianceRow } from './compliance-row.tsx'
 import { DimensionPanel, DimensionPreview, DimensionRows } from './dimension-controls.tsx'
@@ -53,7 +53,8 @@ function nextStep(settings: DimensionSettings, name: string, value: number) {
 export function DimensionScale({ settings, project, onChange, target }: EditorProps & { target: string | undefined }) {
   const [selection, setSelection] = useState(() => settings.steps.find(step => encodeURIComponent(step.id) === target)?.id ?? 'md')
   const [adding, setAdding] = useState<{ value?: number }>()
-  const { base, steps } = settings
+  const { base } = settings
+  const steps = orderedDimensionSteps(settings)
   const selected = steps.find(entry => entry.id === selection) ?? steps[0]
   const references = (step: string) => dimensionKinds.flatMap(kind => Object.keys(settings.mappings[kind])
     .filter(token => settings.mappings[kind][token] === step).map(token => ({ kind, token, users: dimensionUsage(project, kind, token) })))
@@ -65,18 +66,19 @@ export function DimensionScale({ settings, project, onChange, target }: EditorPr
     if (!values.includes(value)) raw.set(value, new Set([...(raw.get(value) ?? []), ...users]))
   }
   const offScale = [...raw].map(([value, users]) => ({ value, users: [...users] })).sort((a, b) => b.users.length - a.users.length)
-  const orderIssue = dimensionOrderIssue(settings)
+  const orderIssue = dimensionOrderIssue({ ...settings, steps })
   const used = selected ? references(selected.id) : []
   const users = [...new Set(used.flatMap(item => item.users))].sort()
-  const editStep = (next: DimensionStep) => onChange({ ...settings, steps: steps.map(step => step.id === next.id ? next : step) })
+  const updateScale = (next: DimensionSettings) => onChange({ ...next, steps: orderedDimensionSteps(next) })
+  const editStep = (next: DimensionStep) => updateScale({ ...settings, steps: steps.map(step => step.id === next.id ? next : step) })
 
   return <div className="dimensions-layout">
     <DimensionPanel title="Scale" count={`${steps.length} steps`}>
       <NumberInput label="Base unit" unit="px" min={0.01} max={1000} step="any" error={undefined} value={base}
-        onValueChange={value => { if (value !== undefined) onChange({ ...settings, base: value }) }} />
+        onValueChange={value => { if (value !== undefined) updateScale({ ...settings, base: value }) }} />
       <div><h3>Method</h3><p>Multiples of base</p></div>
       <div><h3>Multipliers</h3><p className="dimension-note">{steps.filter(step => step.lockedValue === undefined).map(step => `×${Number(step.factor.toFixed(4))}`).join(' · ')}</p></div>
-      <ul className="dimension-checks"><ComplianceRow size="compact" check={orderIssue ? `${steps[orderIssue]?.name} must be greater than ${steps[orderIssue - 1]?.name}` : 'Scale increases in order'}
+      <ul className="dimension-checks"><ComplianceRow size="compact" check={orderIssue ? `${steps[orderIssue]?.name} and ${steps[orderIssue - 1]?.name} use the same value` : 'Scale increases in order'}
         result={orderIssue ? 'fail' : 'pass'} /></ul>
       <OffScale values={offScale} onAdd={value => setAdding({ value })} />
     </DimensionPanel>
@@ -125,6 +127,7 @@ export function DimensionMappings({ settings, project, onChange, kind, target }:
 }) {
   const initial = Object.keys(settings.mappings[kind]).find(token => encodeURIComponent(token) === target)
   const groups = dimensionGroups(settings, kind)
+  const orderedSteps = orderedDimensionSteps(settings)
   const [groupId, setGroup] = useState(() => groups.find(group => initial && group.tokens.includes(initial))?.id)
   const [tokenId, setToken] = useState(initial)
   const [adding, setAdding] = useState<'group' | 'token' | 'step'>()
@@ -144,8 +147,6 @@ export function DimensionMappings({ settings, project, onChange, kind, target }:
   const offScale = raw.filter(item => !settings.steps.some(step => dimensionValue(step, settings.base) === item.value))
   const users = token ? dimensionUsage(project, kind, token) : []
   const candidates = raw.find(item => item.value === value)?.users ?? []
-  const groupOrder = tokens.map(id => settings.steps.findIndex(step => step.id === settings.mappings[kind][id]))
-  const outOfOrder = groupOrder.some((position, index) => index > 0 && position < groupOrder[index - 1]!)
   const sizeTargets = kind === 'sizes' && (group?.id === 'controls' || group?.id === 'control') ? tokens : []
 
   function changeMapping(id: string, step: string) {
@@ -215,7 +216,7 @@ export function DimensionMappings({ settings, project, onChange, kind, target }:
       {adding === 'token' && <form className="dimension-form" onSubmit={addToken}>
         <TextInput label="Token name" name="name" autoFocus required error={error || undefined} />
         <SelectInput label="Scale step" name="step" defaultValue={selectedStep?.id}>
-          {settings.steps.map(step => <option key={step.id} value={step.id}>{step.name} · {px(dimensionValue(step, settings.base))}</option>)}
+          {orderedSteps.map(step => <option key={step.id} value={step.id}>{step.name} · {px(dimensionValue(step, settings.base))}</option>)}
         </SelectInput>
         <button type="submit" className="onboarding-button" data-primary="true">Create token</button>
       </form>}
@@ -242,13 +243,12 @@ export function DimensionMappings({ settings, project, onChange, kind, target }:
         <p className="dimension-note">Uses scale/{selectedStep.name} · {px(value)}.</p>
         <a href={`#foundations/dimensions/scale/${encodeURIComponent(selectedStep.id)}`}>Open shared step</a>
         <div><h3>Points to step</h3><div className="dimension-step-picker" role="group" aria-label="Scale steps">
-          {settings.steps.map(step => <button key={step.id} type="button" aria-pressed={step.id === selectedStep.id}
+          {orderedSteps.map(step => <button key={step.id} type="button" aria-pressed={step.id === selectedStep.id}
             onClick={() => changeMapping(token, step.id)}><strong>{step.name}</strong><small>{px(dimensionValue(step, settings.base))}</small></button>)}
         </div></div>
         <div><h3>Preview</h3><DimensionPreview kind={kind} value={value} /></div>
         <div><h3>Checks</h3><ul className="dimension-checks">
           <ComplianceRow size="compact" check="Mapped to the shared scale" result="pass" />
-          {tokens.length > 1 && <ComplianceRow size="compact" check="Steps increase in group order" result={outOfOrder ? 'warning' : 'pass'} />}
         </ul></div>
         <div><h3>Used by</h3><p className="dimension-note">{users.join(', ') || 'No components, patterns or layouts use this token.'}</p></div>
       </> : <p className="dimension-note">Select a token to map it to the shared scale.</p>}

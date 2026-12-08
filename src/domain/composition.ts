@@ -1,4 +1,4 @@
-import { resolveProperty, resolveToken } from './foundations.ts'
+import { designStyleValue, resolveProperty, resolveToken } from './foundations.ts'
 import { segmentTypography } from './segmented-pattern.ts'
 import { filterPresentation, resolveFilterValues, tagBehaviour, type FilterPresentation } from './filter-tag-design.ts'
 import { textInputPresentation, type TextInputPresentation } from './text-input-design.ts'
@@ -100,7 +100,7 @@ function resolveElement(version: ComponentVersion, properties: ResolvedPropertie
     !button || buttonBindingEnabled(version, property)).map(([style, property]) => {
     const value = Object.hasOwn(properties, property) ? properties[property] : undefined
     if (value === undefined) throw new Error(`Unknown style property "${version.entityId}/${property}"`)
-    return [style, value]
+    return [style, designStyleValue(value)]
   }))
   const surface = componentDarkElevation(version, darkElevation)?.backgroundColor
   if (surface) resolvedStyles.backgroundColor = surface

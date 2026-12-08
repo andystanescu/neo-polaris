@@ -44,6 +44,19 @@ export const starterElevation: readonly ElevationEntry[] = [
     layers: [{ ...shadowLayer(6, 18, 28), colour: glow }], darkSurface: '', darkOpacity: 1 },
 ]
 
+function shadowExtent(entry: ElevationEntry) {
+  if (!entry.layers.length && entry.original && entry.original !== 'none') return Infinity
+  return Math.max(0, ...entry.layers.filter(layer => !layer.hidden && layer.opacity > 0)
+    .map(layer => Math.hypot(layer.x, layer.y) + layer.blur + layer.spread))
+}
+
+export function orderedElevationEntries(entries: readonly ElevationEntry[]) {
+  return [...entries].sort((a, b) => {
+    if (a.level !== undefined || b.level !== undefined) return (a.level ?? Infinity) - (b.level ?? Infinity)
+    return shadowExtent(a) - shadowExtent(b)
+  })
+}
+
 function splitShadow(value: string, delimiter: RegExp) {
   let depth = 0
   let start = 0
@@ -148,7 +161,7 @@ export function darkSurfaceColor(entry: ElevationEntry, colours: Readonly<Record
 
 export function elevationChecks(entry: ElevationEntry, entries: readonly ElevationEntry[],
   colours: Readonly<Record<string, string | undefined>>): ElevationCheck[] {
-  const ordered = entries.filter(item => item.level !== undefined).sort((a, b) => a.level! - b.level!)
+  const ordered = orderedElevationEntries(entries.filter(item => item.level !== undefined))
   const key = (item: ElevationEntry) => item.layers.find(layer => !layer.hidden)
   const index = ordered.indexOf(entry)
   const layer = key(entry)
@@ -192,7 +205,7 @@ export function elevationUsers(project: Project, id: string) {
 
 export function elevationReactDownload(entries: readonly ElevationEntry[], foundations: Foundations, bindings: SemanticBindings) {
   const colours = elevationColours(foundations, bindings)
-  const data = Object.fromEntries(entries.map(entry => [elevationPath(entry.id), {
+  const data = Object.fromEntries(orderedElevationEntries(entries).map(entry => [elevationPath(entry.id), {
     light: { boxShadow: shadowCss(entry, colours, 'light') },
     dark: { boxShadow: shadowCss(entry, colours, 'dark'),
       ...(entry.darkSurface ? { backgroundColor: darkSurfaceColor(entry, colours) } : {}) },

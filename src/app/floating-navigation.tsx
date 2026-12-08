@@ -1,8 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { PolarisCompass } from './polaris-compass.tsx'
-import { brandLogo, resolvedLogoPaints, type Branding, type LogoTokens } from '../domain/branding.ts'
-import { useLogoArtwork } from './logo-artwork.tsx'
 
 export type NavigationItem = { id: string; label: string; icon: string }
 
@@ -14,14 +12,12 @@ export function PolarisIsland() {
   return <div className="polaris-island"><Brand /></div>
 }
 
-export function FloatingNavigation({ items, current, profile, workspace, onNavigate, branding, brandTokens }: {
+export function FloatingNavigation({ items, current, profile, workspace, onNavigate }: {
   items: readonly NavigationItem[]
   current: string
   profile: string
   workspace: string
   onNavigate: (id: string) => void
-  branding?: Branding | undefined
-  brandTokens?: LogoTokens | undefined
 }) {
   const preference = `polaris.navigation.${profile}`
   const [expanded, setExpanded] = useState(() => {
@@ -30,8 +26,6 @@ export function FloatingNavigation({ items, current, profile, workspace, onNavig
   const region = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const navigationId = useId()
-  const logo = useLogoArtwork(branding && (expanded ? brandLogo(branding, 'dark') : branding.small),
-    branding && brandTokens ? resolvedLogoPaints(branding, brandTokens, 'dark') : undefined)
 
   useEffect(() => {
     if (!expanded) return
@@ -80,8 +74,7 @@ export function FloatingNavigation({ items, current, profile, workspace, onNavig
   return <div className="floating-navigation" ref={region} data-expanded={expanded}>
     <button className="polaris-island" ref={trigger} type="button" aria-label="Polaris navigation"
       aria-expanded={expanded} aria-controls={navigationId} onClick={() => setExpanded(value => !value)}>
-      {logo?.url ? <><img className="branding-artwork" src={logo.url} width={expanded ? undefined : 28} height={28} alt="" />
-        {!expanded && <span className="polaris-island-label">{branding?.name || workspace}</span>}</> : <Brand />}
+      <Brand />
       <span className="floating-menu-icon" aria-hidden="true"><span /><span /><span /></span>
     </button>
     <nav id={navigationId} aria-label="Workspace navigation" className="floating-rail" onKeyDown={moveFocus}>

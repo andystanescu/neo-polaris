@@ -128,8 +128,9 @@ const metrics = [
   { key: 'letterSpacing', label: 'Tracking', unit: 'px' },
 ] as const
 
-export function TypographyStyleEditor({ design, id, onChange }: {
+export function TypographyStyleEditor({ design, id, usage, onChange }: {
   design: TypographyDesign; id: string | undefined; onChange: (next: TypographyDesign) => void
+  usage: readonly { name: string; href: string }[]
 }) {
   const style = id ? design.styles[id] : undefined
   if (!style || id === undefined) return <section id="typography-style-editor" tabIndex={-1} className="onboarding-panel type-style-editor">
@@ -200,6 +201,8 @@ export function TypographyStyleEditor({ design, id, onChange }: {
           updateStyle(style, metadata)
         }}>Mark reviewed</button>} />}
     </ul></div>
+    <div><h3>Used by</h3>{usage.length ? <ul>{usage.map(item => <li key={item.href}><a href={item.href}>{item.name}</a></li>)}</ul>
+      : <p className="type-note">No components, patterns or layouts use this style.</p>}</div>
     <p className="type-note"><RoleChip role={category.role} /></p>
   </section>
 }

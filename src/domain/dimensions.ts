@@ -26,6 +26,16 @@ export function dimensionValue(step: DimensionStep, base: number) {
   return step.lockedValue ?? Number((step.factor * base).toFixed(8))
 }
 
+export function orderedDimensionSteps({ steps, base }: Pick<DimensionSettings, 'steps' | 'base'>) {
+  return [...steps].sort((a, b) => dimensionValue(a, base) - dimensionValue(b, base))
+}
+
+export function orderedDimensionTokens(settings: DimensionSettings, kind: DimensionKind) {
+  const values = new Map(settings.steps.map(step => [step.id, dimensionValue(step, settings.base)]))
+  return Object.entries(settings.mappings[kind]).sort(([, a], [, b]) =>
+    (values.get(a) ?? Infinity) - (values.get(b) ?? Infinity))
+}
+
 export function addDimensionStep(settings: DimensionSettings, name: string, value: number, locked = true): DimensionSettings {
   let id = name
   let suffix = 2
@@ -33,10 +43,7 @@ export function addDimensionStep(settings: DimensionSettings, name: string, valu
   const step = {
     id, name, factor: value / settings.base, ...(locked ? { lockedValue: value } : {}),
   }
-  const index = settings.steps.findIndex(entry => dimensionValue(entry, settings.base) > value)
-  const steps = [...settings.steps]
-  steps.splice(index === -1 ? steps.length : index, 0, step)
-  return { ...settings, steps }
+  return { ...settings, steps: orderedDimensionSteps({ base: settings.base, steps: [...settings.steps, step] }) }
 }
 
 export function openDimensions(foundations: NumericFoundations, saved?: DimensionSettings): DimensionSettings {
@@ -119,6 +126,8 @@ export function dimensionGroups(settings: DimensionSettings, kind: DimensionKind
     tokens.push(token)
     groups.set(group, tokens)
   }
+  const ranks = new Map(orderedDimensionTokens(settings, kind).map(([token], index) => [token, index]))
+  for (const tokens of groups.values()) tokens.sort((a, b) => ranks.get(a)! - ranks.get(b)!)
   return [...groups].map(([id, tokens]) => ({ id, name: id ? foundationGroupLabel(id) : 'Other', tokens }))
 }
 
@@ -153,10 +162,10 @@ export function rawDimensions(project: Project, kind: DimensionKind) {
 }
 
 export function dimensionDownload(settings: DimensionSettings) {
-  const scale = Object.fromEntries(settings.steps.map(step => ['scale/' + step.name, dimensionValue(step, settings.base)]))
+  const scale = Object.fromEntries(orderedDimensionSteps(settings).map(step => ['scale/' + step.name, dimensionValue(step, settings.base)]))
   const stepNames = new Map(settings.steps.map(step => [step.id, 'scale/' + step.name]))
   const exports = dimensionKinds.map(kind => {
-    const aliases = new Map(Object.entries(settings.mappings[kind]).flatMap(([id, step]) => {
+    const aliases = new Map(orderedDimensionTokens(settings, kind).flatMap(([id, step]) => {
       const name = stepNames.get(step)
       return name ? [[foundationTokenPrefixes[kind] + '/' + foundationTokenLabel(kind, id), name] as const] : []
     }))

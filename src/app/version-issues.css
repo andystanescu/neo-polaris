@@ -8,3 +8,5 @@
   color: var(--polaris-color-text-primary);
 }
 .version-issues ul { margin: 0; padding-inline-start: 20px; }
+.version-issues-content { display: grid; gap: 4px; min-inline-size: 0; overflow-wrap: anywhere; }
+.version-issues-dismissible { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }

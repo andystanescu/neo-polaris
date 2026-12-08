@@ -49,7 +49,11 @@ export type PropertyValue =
   | { readonly kind: 'typography'; readonly token: string }
 
 export function listFoundationOptions(foundations: Foundations, kind: FoundationKind | 'sizes' | 'elevation' | 'typography') {
-  return Object.entries(foundations[kind] ?? {}).map(([token, value]) => ({ token, value }))
+  const options = Object.entries(foundations[kind] ?? {}).map(([token, value]) => ({ token, value }))
+  if (kind === 'spacing' || kind === 'sizes' || kind === 'radii' || kind === 'breakpoints') {
+    options.sort((a, b) => (typeof a.value === 'number' ? a.value : Infinity) - (typeof b.value === 'number' ? b.value : Infinity))
+  }
+  return options
 }
 
 export class MissingFoundationToken extends Error {
@@ -87,4 +91,12 @@ export function resolveProperty(foundations: Foundations, property: PropertyValu
     case 'typography':
       return describeTypography(resolveToken(foundations.typography ?? {}, property.token))
   }
+}
+
+// Older component templates stored these defaults as references to the app theme.
+// Use their stored fallback in design-system rendering and exports.
+export function designStyleValue<T extends string | number | undefined>(value: T): T | string {
+  if (value === 'var(--polaris-color-bg-surface, #fff)') return '#fff'
+  if (value === 'var(--polaris-color-text-primary, #14213a)') return '#14213a'
+  return value
 }

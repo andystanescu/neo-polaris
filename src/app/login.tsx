@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent } from 'react'
 import { PasswordInput, TextInput } from './form-fields.tsx'
 import { PolarisCompass } from './polaris-compass.tsx'
-import { previewNavigator } from './preview-session.ts'
+import { previewNavigator } from './preview-account.ts'
 import { useToast } from './toast.tsx'
 
 type LoginField = 'email' | 'password'
@@ -27,7 +27,7 @@ async function previewSignIn(email: string, password: string) {
   return email === previewNavigator.email && password === 'polaris-preview'
 }
 
-export function Login({ onComplete, logo }: { onComplete: () => void; logo?: { src: string; alt: string; mode: 'light' | 'dark' } | undefined }) {
+export function Login({ onComplete }: { onComplete: () => void }) {
   const toast = useToast()
   const [errors, setErrors] = useState<Errors>({})
   const [revealed, setRevealed] = useState(false)
@@ -104,8 +104,8 @@ export function Login({ onComplete, logo }: { onComplete: () => void; logo?: { s
     <main className="login" aria-labelledby="login-heading" data-handoff={handingOff || undefined}>
       <aside className="login-brand" aria-label="About Polaris">
         <div className="login-wordmark">
-          {logo ? <span className="branding-login-logo" data-mode={logo.mode}><img className="branding-artwork" src={logo.src} alt={logo.alt} /></span>
-            : <><PolarisCompass ref={compassMark} /><div><strong>Polaris</strong><span>by ConScept</span></div></>}
+          <PolarisCompass ref={compassMark} />
+          <div><strong>Polaris</strong><span>by ConScept</span></div>
         </div>
         <div className="login-purpose">
           <p>A reference point for your design system.</p>

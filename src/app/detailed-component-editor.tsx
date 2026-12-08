@@ -1,3 +1,6 @@
+import { decodeDependencySection, EntityDependencyPanel } from './asset-dependencies-panel.tsx'
+import { draftDependencyId, entityDependencyHref } from '../domain/asset-dependencies.ts'
+import { useReactAssetDownloadMenu, type ReactAssetExport } from './react-asset-download.ts'
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 import { addComponentAxis, addInputContractProperty, availableComponentStates, changeComponentBinding, changeComponentCellDetails, changeVariantBehaviour,
   componentVariantBehaviours, configureInputVariant,
@@ -8,10 +11,9 @@ import { addComponentAxis, addInputContractProperty, availableComponentStates, c
   showsComponentFocus, variantComponentStates,
   type ComponentAxis, type ComponentCell, type ComponentCellDetails, type ComponentCheck, type ComponentEditorSettings, type ComponentEditScope,
   type ComponentType } from '../domain/component-editor.ts'
-import { entityAreas } from '../domain/catalogue.ts'
 import { compositionReactDownload } from './composition-download.ts'
 import { describeTypography, type PropertyValue } from '../domain/foundations.ts'
-import { elevationName } from '../domain/elevation.ts'
+import { elevationName, orderedElevationEntries } from '../domain/elevation.ts'
 import { typeStyleOptionLabel } from '../domain/typography.ts'
 import { buttonAccessibleName, buttonBindingRule, buttonColourOptions, buttonDimensions, buttonDimensionValue, buttonFields, buttonIconVisible,
   buttonLabel, buttonPartEnabled, isButtonContract } from '../domain/button-contract.ts'
@@ -38,7 +40,6 @@ import { TypographyDialog } from './typography-components.tsx'
 import { VersionHistory } from './version-history.tsx'
 import { VersionIssues } from './version-issues.tsx'
 import { formatHistoryDate, type HistoryVersion } from './history-components.tsx'
-import { downloadReact } from './download-file.ts'
 import type { DocsDownload } from './docs-template.tsx'
 import { tokenPath } from './token-mapping-row.tsx'
 import { appearanceLabels, ComponentChecksList, ComponentEditorRow, ComponentVersionField,
@@ -47,7 +48,7 @@ import { ComponentDocs, ComponentManualChecks, componentHistoryChanges } from '.
 import { behaviourDefinitions, componentTypeDefinitions, type ComponentBehaviour, type ComponentBehaviours } from '../domain/component-states.ts'
 import { additionalComponentTypes } from './component-family-preview.tsx'
 
-const tabs = ['Editor', 'Docs', 'Accessibility', 'Code', 'History'] as const
+const tabs = ['Editor', 'Docs', 'Accessibility', 'Code', 'Dependencies', 'History'] as const
 const groups = ['Bindings', 'Component', 'Documentation', 'Accessibility']
 const criteria = [
   { label: '1.4.3 Contrast (minimum)', check: 'Label on fill' },
@@ -186,6 +187,10 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
   const docsDownload = useRef<DocsDownload>(null)
   const tab = tabs.find(tab => tab.toLowerCase() === view) ?? 'Editor'
   const tabId = tab.toLowerCase()
+  const dependencyId = tab === 'Dependencies' ? decodeDependencySection(section) : undefined
+  const dependencyVersion = versions.find(item => item.id === dependencyId)
+  const linkedDraft = dependencyId === draftDependencyId(key) ? draft
+    : dependencyId === draftDependencyId(configuredKey) ? configuredDraft : undefined
   useEffect(() => {
     if (!fixTarget || tab !== 'Editor' || !inlineSettings.current) return
     const settings = inlineSettings.current
@@ -239,20 +244,28 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     if (configuredDraft) versionRows.unshift({ id: 'draft', label: configuredLabel + ' working draft', status: 'Unsaved' })
     if (earlierDraft) versionRows.unshift({ id: 'earlier-draft', label: 'Earlier working draft', status: 'Unsaved' })
   } else if (draft) versionRows.unshift({ id: 'draft', label: 'Working draft', status: 'Unsaved' })
+  const exportTarget = useMemo<ReactAssetExport>(() => {
+    const source = dependencyVersion ?? linkedDraft?.version ?? version
+    const sourceCell = source === version ? cell : firstComponentCell(openComponent(source))
+    const family = Boolean(source.editor?.inputVariants)
+    const selectedCell = family ? source : selectedComponentVersion(source, sourceCell)
+    const candidate = !family && selectedCell.structure.presentation === 'text-input' ? { ...selectedCell, properties: { ...selectedCell.properties,
+      inputState: { kind: 'text' as const, value: componentStateBehaviour(openComponent(source), sourceCell.state) } } } : selectedCell
+    const id = candidate.id || 'component-preview'
+    const targetEntity = { id: candidate.entityId, name: linkedDraft?.name ?? (dependencyVersion ? entity?.name ?? name : name), kind: 'component' } as const
+    const targetVersion = { ...candidate, id }
+    return { project: { ...release.project, entities: { ...release.project.entities, [candidate.entityId]: targetEntity },
+      versions: { ...release.project.versions, [id]: targetVersion } },
+    version: targetVersion, entity: targetEntity, ...(family ? { inputCell: sourceCell } : {}) }
+  }, [version, cell, release, name, dependencyVersion, linkedDraft, entity?.name])
+  const reactDownloadMenu = useReactAssetDownloadMenu(exportTarget, release,
+    unclassified ? 'Choose a component type before exporting.' : undefined)
   const download = useMemo(() => {
     try {
-      const family = Boolean(version.editor?.inputVariants)
-      const selectedCell = family ? version : selectedComponentVersion(version, cell)
-      const candidate = !family && selectedCell.structure.presentation === 'text-input' ? { ...selectedCell, properties: { ...selectedCell.properties,
-        inputState: { kind: 'text' as const, value: componentStateBehaviour(openComponent(version), cell.state) } } } : selectedCell
-      const id = candidate.id || 'component-preview'
-      return compositionReactDownload({ ...release.project, entities: { ...release.project.entities,
-        [candidate.entityId]: { id: candidate.entityId, name, kind: 'component' } },
-        versions: { ...release.project.versions, [id]: { ...candidate, id } } },
-      { ...candidate, id }, { id: candidate.entityId, name, kind: 'component' }, release.bindings, release.darkElevation,
-      undefined, undefined, family ? cell : undefined)
+      return compositionReactDownload(exportTarget.project, exportTarget.version, exportTarget.entity, release.bindings,
+        release.darkElevation, undefined, undefined, exportTarget.inputCell)
     } catch { return undefined }
-  }, [version, cell, release, name])
+  }, [exportTarget, release])
 
   function update(next: ComponentWorkingDraft | undefined) {
     if (keptDraft) return
@@ -435,6 +448,10 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     const kind = rule?.kind ?? bindingKind(property, value, version)
     const options = rule?.role ? buttonColourOptions(release.project.foundations, release.bindings, rule.role)
       : publishedBindingOptions(kind, release.project.foundations, release.bindings)
+    if (kind === 'elevation' && release.elevation) {
+      const rank = new Map(orderedElevationEntries(release.elevation.entries).map((entry, index) => [entry.id, index]))
+      options.sort(([a], [b]) => (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity))
+    }
     const custom = settings.custom?.find(item => item.name === property)
     const title = rule?.label ?? itemLabel(property)
     const enabled = custom?.options?.find(option => option.toLowerCase() === 'enabled')
@@ -494,8 +511,9 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
   }
 
   const usedBy = <><h3>Used by</h3>{consumers.length ? <ul className="component-dependencies">{consumers.map(item =>
-    <li key={item.id}><a href={'#' + entityAreas[item.kind] + '/' + encodeURIComponent(item.id)}>{item.name}</a> · {item.kind}</li>)}</ul>
-    : <p className="component-note">No patterns or layouts reference this component yet.</p>}</>
+    <li key={item.id}><a href={entityDependencyHref(item.kind, item.id)}>{item.name}</a> · {item.kind}</li>)}</ul>
+    : <p className="component-note">No patterns or layouts reference this component yet.</p>}
+    <a href={route + '/dependencies'}>View all dependencies</a></>
   const modeOptions = <SegmentedControl<PreviewMode> label="Appearance" value={mode} onChange={setMode}
     options={[{ label: appearanceLabels.light, value: 'light' }, { label: appearanceLabels.dark, value: 'dark' }]} />
   const selectedTitle = componentCellLabel(cell)
@@ -609,15 +627,22 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
         : tab === 'Accessibility' ? 'Check variants in Light and Dark and record manual accessibility reviews.'
         : tab === 'Code' ? 'Review the React export for the selected variant.'
         : tab === 'History' ? 'Compare, restore and publish saved component versions.'
+        : tab === 'Dependencies' ? 'See the assets this component uses and the versions that reference it.'
         : 'Edit properties, anatomy and token bindings for each variant and state.'}
-      status={dirty || !versions.length ? <SaveStatus state="unsaved" draftStored={persistDraft && dirty ? draftStored : undefined} />
+      status={!dependencyVersion && (dirty || !versions.length) ? <SaveStatus state="unsaved" draftStored={persistDraft && dirty ? draftStored : undefined} />
         : <SaveStatus state="saved" />}
       control={<div className="entity-header-controls"><ComponentVersionField versions={versions}
-        selected={saved.id} dirty={dirty} draftOptions={draftOptions} selectedDraft={selectedDraft}
+        selected={dependencyVersion?.id ?? saved.id} dirty={dirty && !dependencyVersion} draftOptions={draftOptions}
+        selectedDraft={dependencyVersion ? undefined : selectedDraft}
         heading={name + ' versions'} historyHref={route + '/history'} onSelect={id => {
-        if (id === 'earlier-draft' || id === 'configured-draft') { viewEarlierDraft(id === 'earlier-draft'); return }
+        if (id === 'earlier-draft' || id === 'configured-draft') {
+          viewEarlierDraft(id === 'earlier-draft')
+          if (dependencyId) window.location.hash = entityDependencyHref('component', key)
+          return
+        }
         const next = versions.find(item => item.id === id)
         if (!next) return
+        if (tab === 'Dependencies') { window.location.hash = entityDependencyHref('component', key, next.id); return }
         if (splitDrafts) {
           viewEarlierDraft(false)
           if (configuredDraft || id !== configuredSaved?.id) {
@@ -631,20 +656,26 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
       }} />{deleteAction}</div>}
       {...(setupAction ? { secondary: setupAction } : {})}
       editable={{
-        discard: { disabled: !dirty, disabledReason: 'There are no unsaved changes.', onClick: () => update(undefined) },
+        discard: { disabled: !dirty || Boolean(dependencyVersion), disabledReason: 'There are no unsaved changes for this version.', onClick: () => update(undefined) },
         download: tab === 'Docs' ? { label: 'Download Markdown', onClick: () => docsDownload.current?.download() }
-          : { label: 'Download React', disabled: unclassified || !download, disabledReason: unclassified ? 'Choose a component type before exporting.' : 'Resolve missing Foundation tokens before exporting.',
-            onClick: () => { if (download) downloadReact(download) } },
-        save: { label: 'Save version', onClick: save, disabled: unclassified || Boolean(saved.id && !dirty),
-          disabledReason: unclassified ? 'Choose a component type before saving.' : 'There are no unsaved changes.' },
+          : reactDownloadMenu,
+        save: { label: 'Save version', onClick: save, disabled: unclassified || Boolean(dependencyVersion || saved.id && !dirty),
+          disabledReason: unclassified ? 'Choose a component type before saving.' : 'There are no unsaved changes for this version.' },
       }} tabs={{ active: tabId, panelId, items: tabs.map(label => ({ label, id: label.toLowerCase(), href: route + '/' + label.toLowerCase() })), label: 'Component views' }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + tabId} tabIndex={0}>
-      <VersionIssues issues={[!name.trim() ? 'This component will be saved as Untitled component.' : undefined,
-        duplicateName ? 'Another component has the same name.' : undefined, ...currentIssues]} />
+      {tab === 'Editor' && <VersionIssues dismissKey={workspace.name + ':component:' + key + ':editor'}
+        issues={[!name.trim() ? 'This component will be saved as Untitled component.' : undefined,
+          duplicateName ? 'Another component has the same name.' : undefined]} />}
+      {tab === 'Accessibility' && <VersionIssues dismissKey={workspace.name + ':component:' + key + ':accessibility'}
+        revision={version.id} issues={currentIssues} />}
       {(keptDraft || earlierDraft) && <p className="component-note">{keptDraft ? `Reviewing saved version v${saved.number}. Choose a draft in Version to resume editing.`
         : editingEarlierDraft ? `Editing the earlier draft. Switch in Version to work on the configured ${configuredLabel}.`
           : `Your earlier draft is available in Version. Edits here are kept in the ${configuredLabel} working draft.`}</p>}
-      {unclassified ? <EditorPanel title={name} action={typeControl}>
+      {tab === 'Dependencies' ? <EntityDependencyPanel workspace={workspace} entity={entity ?? { id: version.entityId, name, kind: 'component' }}
+        version={version.id ? version : undefined} section={section} persistDraft={persistDraft}
+        draft={!unclassified && (activeDraft || !version.id) ?
+          { version, name, id: draftDependencyId(useConfiguredDraft ? configuredKey : key) } : undefined} />
+        : unclassified ? <EditorPanel title={name} action={typeControl}>
         <p className="component-note">This Figma draft has no matching component type. Choose a type to configure it.</p>
         {entity?.figmaDraft && <FigmaDraftDetails source={entity.figmaDraft} />}
       </EditorPanel> : <>
@@ -800,5 +831,5 @@ function summarizeComponentChecks(checks: readonly ComponentCheck[]) {
   const messages = [...new Set(checks.filter(check => check.result === 'fail' || check.result === 'warning')
     .map(check => check.label + ': ' + check.value))]
   return [...messages.slice(0, 4), ...(messages.length > 4
-    ? [`${messages.length - 4} more findings. Open Accessibility to review the checks.`] : [])]
+    ? [`${messages.length - 4} more findings.`] : [])]
 }

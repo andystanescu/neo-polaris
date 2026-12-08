@@ -8,15 +8,9 @@ import type { SimpleFoundation } from '../domain/foundation-publication.ts'
 import type { ComponentVersion } from '../domain/project.ts'
 import type { IconSettings } from '../domain/icon-library.ts'
 import type { Branding } from '../domain/branding.ts'
-import type { NavigatorProfile } from './user-menu.tsx'
+import { previewNavigator } from './preview-account.ts'
 import { cleanWorkspaceTokenNames, type StoredTokenDrafts } from '../domain/token-name-cleanup.ts'
 import { figmaFilterTagId, moveFilterTagGroupToPatterns } from '../domain/filter-tag-design.ts'
-
-export const previewNavigator: NavigatorProfile = {
-  name: 'Navigator Admin',
-  email: 'navigator@example.com',
-  role: 'Owner',
-}
 
 export const sessionKey = 'polaris.preview.session'
 const workspaceKey = 'polaris.preview.workspace'
@@ -169,6 +163,10 @@ export function writeSimpleFoundationDraft(workspace: WorkspaceDraft, category: 
 
 export function readComponentDraft(workspace: WorkspaceDraft, key: string) {
   return currentWorkspace(workspace)?.componentDrafts?.[key]
+}
+
+export function readComponentDrafts(workspace: WorkspaceDraft) {
+  return currentWorkspace(workspace)?.componentDrafts
 }
 
 export function writeComponentDraft(workspace: WorkspaceDraft, key: string, draft?: ComponentWorkingDraft) {

@@ -161,6 +161,8 @@
   .page-header h1 { font-size: 32px; line-height: 40px; }
   .page-header-actions { inline-size: 100%; }
   .page-header-action[data-primary='true'] { flex: 1; }
+  .page-header-menu[data-primary-action='true'] { flex: 1; }
+  .page-header-menu[data-primary-action='true'] > .page-header-action { inline-size: 100%; }
   .page-header-action[data-mobile-overflow='true'] { display: none; }
   .page-header-menu[data-narrow-only='true'] { display: block; }
   .page-header-menu-row[data-mobile-only='true'] { display: flex; }

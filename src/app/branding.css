@@ -71,10 +71,6 @@
 .branding-contrast { font-size: 12px; line-height: 16px; }
 .branding-attributes { display: grid; gap: 12px; border-block-start: 1px solid var(--polaris-color-border-subtle); padding-block-start: 12px; }
 .branding-legacy { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
-.polaris-island .branding-artwork { max-inline-size: 112px; max-block-size: 28px; object-fit: contain; }
-.login-wordmark .branding-artwork { width: auto; max-block-size: 52px; }
-.login-wordmark .branding-login-logo { display: grid; place-items: start; max-inline-size: 180px; padding: 8px; border-radius: 8px; background: #fbf8f3; }
-.login-wordmark .branding-login-logo[data-mode='dark'] { background: #0b1424; }
 
 @media (width < 1000px) { .branding-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (width < 520px) {

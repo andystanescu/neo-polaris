@@ -1,4 +1,5 @@
 import { useId, useRef, type Ref } from 'react'
+import { entityDependencyHref } from '../domain/asset-dependencies.ts'
 import { primitiveShadeParts, type Colours, type Palette, type SemanticBindings } from '../domain/colours.ts'
 import type { ColourToken } from '../domain/foundations.ts'
 import type { Project } from '../domain/project.ts'
@@ -164,5 +165,8 @@ export function SemanticTokenDetails({ token, colours, bindings, saved, savedBin
 }
 
 function UsageBadges({ users, project }: { users: ReadonlySet<string>; project: Project }) {
-  return <ul>{[...users].map(id => <li className="setup-badge" key={id}>{project.entities[id]?.name ?? id}</li>)}</ul>
+  return <ul>{[...users].map(id => {
+    const entity = project.entities[id]
+    return <li className="setup-badge" key={id}>{entity ? <a href={entityDependencyHref(entity.kind, id)}>{entity.name}</a> : id}</li>
+  })}</ul>
 }

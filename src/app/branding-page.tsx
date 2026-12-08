@@ -8,6 +8,7 @@ import { publishedVersions } from '../domain/foundation-publication.ts'
 import { logoAssetData, logoDataUrl, padSmallLogo, readLogoAsset, storeLogoAsset } from './branding-assets.ts'
 import { BrandingLogoPanels, type LogoSlot } from './branding-logo-panels.tsx'
 import { BrandingDocs } from './branding-docs.tsx'
+import { downloadPublishedFavicon } from './favicon-download.ts'
 import type { DocsDownload } from './docs-template.tsx'
 import { downloadFile } from './download-file.ts'
 import { formatHistoryDate, type HistoryVersion } from './history-components.tsx'
@@ -82,9 +83,10 @@ export function BrandingPage({ workspace, release, view, section, onSave, titleR
 }) {
   const [draft, setDraft] = useState(() => persistDraft ? readBrandingDraft(workspace) : undefined)
   const [draftStored, setDraftStored] = useState(true)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<{ tab: 'logo' | 'history'; message: string }>()
   const [padding, setPadding] = useState(false)
   const [paddingError, setPaddingError] = useState('')
+  const [downloadingFavicon, setDownloadingFavicon] = useState(false)
   const [pending, setPending] = useState<{ version: BrandingVersion; label: string; action: 'publish' | 'restore' }>()
   const id = useId()
   const docsDownload = useRef<DocsDownload>(null)
@@ -156,7 +158,7 @@ export function BrandingPage({ workspace, release, view, section, onSave, titleR
     finally { setPadding(false) }
   }
   async function downloadOriginal(asset: LogoAsset) {
-    setNotice('')
+    setNotice(undefined)
     try {
       const file = await readLogoAsset(asset)
       if (!file) throw new Error('Logo artwork unavailable in this browser.')
@@ -164,7 +166,15 @@ export function BrandingPage({ workspace, release, view, section, onSave, titleR
       link.href = await logoDataUrl(file)
       link.download = asset.filename
       link.click()
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not download the logo.') }
+    } catch (error) { setNotice({ tab: 'logo', message: error instanceof Error ? error.message : 'Could not download the logo.' }) }
+  }
+  async function downloadFavicon() {
+    if (!release.branding?.branding.small || downloadingFavicon) return
+    setNotice(undefined)
+    setDownloadingFavicon(true)
+    try { await downloadPublishedFavicon(release.branding.branding, tokens) }
+    catch (error) { setNotice({ tab: 'logo', message: error instanceof Error ? error.message : 'Could not download the favicon files.' }) }
+    finally { setDownloadingFavicon(false) }
   }
   function showDialog(key: string, action: 'publish' | 'restore') {
     const index = history.findIndex(version => version.savedAt === key)
@@ -194,15 +204,16 @@ export function BrandingPage({ workspace, release, view, section, onSave, titleR
         download: tab === 'docs' ? { label: 'Download Markdown', onClick: () => docsDownload.current?.download() }
           : { label: 'Download React', disabled: !published[0], disabledReason: 'Publish a version before downloading.', onClick: () => {
           if (!published[0]) return
-          setNotice('')
-          void downloadBranding(published[0].branding, tokens).catch(error => setNotice(error instanceof Error ? error.message : 'Could not download the logo.'))
+          setNotice(undefined)
+          void downloadBranding(published[0].branding, tokens).catch(error =>
+            setNotice({ tab, message: error instanceof Error ? error.message : 'Could not download the logo.' }))
         } },
         save: { label: 'Save version', onClick: saveVersion, disabled: !draft, disabledReason: 'No changes to save.' },
       }} />
     <div id={id} role="tabpanel" aria-labelledby={id + '-' + tab} tabIndex={0}>
-      {notice && <VersionIssues issues={[notice]} />}
+      {notice?.tab === tab && <VersionIssues issues={[notice.message]} onDismiss={() => setNotice(undefined)} />}
       {tab === 'history' ? <VersionHistory versions={versions} groups={['Logo files and colours', 'Logo attributes', 'Documentation']} preferDraft
-        versionsDescription="Working changes compare with the latest saved version. Publishing a saved version updates the artwork used across Polaris."
+        versionsDescription="Working changes compare with the latest saved version. Publish a version to make that artwork available for export."
         publishedIds={published.map(version => version.savedAt)}
         getChanges={(from, to) => brandingChanges(snapshot(from), snapshot(to))}
         onPublish={key => showDialog(key, 'publish')} onRestoreVersion={key => showDialog(key, 'restore')} />
@@ -210,10 +221,11 @@ export function BrandingPage({ workspace, release, view, section, onSave, titleR
           onChange={documentation => edit({ documentation })} />
         : <BrandingLogoPanels branding={current} tokens={tokens} name={workspace.name} mode={mode}
           onEdit={edit} onUpload={upload} onRemove={changeArtwork} onDownload={asset => { void downloadOriginal(asset) }}
+          faviconDownload={{ available: Boolean(release.branding?.branding.small), busy: downloadingFavicon, onDownload: () => { void downloadFavicon() } }}
           onPad={() => { void pad() }} padBusy={padding} paddingError={paddingError} />}
     </div>
     {pending && <TypographyDialog title={(pending.action === 'publish' ? 'Publish ' : 'Restore ') + pending.label + '?'}
-      description={pending.action === 'publish' ? 'This version becomes available to the rest of Polaris.'
+      description={pending.action === 'publish' ? 'This version becomes the source for Branding exports and published documentation.'
         : draft ? 'Save or discard the current changes before restoring this version as a draft.' : 'Restore this version as a working draft.'}
       onClose={() => setPending(undefined)}>
       {pending.action === 'publish' && <VersionIssues issues={brandingIssues(pending.version.branding)} />}

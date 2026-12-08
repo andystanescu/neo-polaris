@@ -38,8 +38,9 @@ export function publishedFoundationState(workspace: WorkspaceDraft) {
   // A published elevation snapshot owns its layer settings. Resolve named colours through the published colour release.
   const darkElevation = elevationDarkStyles(foundations, bindings, elevation)
   const colours = elevationColours(foundations)
+  const { iconDetails: _workingIconDetails, ...project } = workspace.project
   return {
-    project: { ...workspace.project, ...(icons?.iconSettings ? { iconDetails: icons.iconSettings.details } : {}),
+    project: { ...project, ...(icons?.iconSettings ? { iconDetails: icons.iconSettings.details } : {}),
       foundations: elevation ? { ...foundations, elevation: Object.fromEntries(elevation.entries.map(entry =>
       [entry.id, missingElevationColour(entry, colours) ? elevation.values?.[entry.id] ?? 'none' : shadowCss(entry, colours, 'light')])) } : foundations },
     bindings, darkElevation, typography, dimensions, colour, elevation, icons, branding,

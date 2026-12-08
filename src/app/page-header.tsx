@@ -10,6 +10,7 @@ import restore from './assets/icon-rotate-ccw.svg'
 import lock from './assets/icon-lock.svg'
 import discardIcon from './assets/icon-trash.svg'
 import downloadIcon from './assets/icon-export.svg'
+import chevronDown from './assets/icon-chevron-down.svg'
 import { Tooltip } from './tooltip.tsx'
 import './page-header.css'
 
@@ -18,9 +19,11 @@ export type HeaderAction = { label: string; icon?: string; iconOnly?: boolean; o
   { href: string; onClick?: never; disabled?: never } | { href?: never; onClick: () => void; disabled?: boolean; disabledReason?: string }
 )
 
+export type HeaderMenuAction = { label: string; menuActions: HeaderAction[]; icon?: string; iconOnly?: boolean;
+  disabled?: boolean; disabledReason?: string }
 type HeaderTab = { id: string; label: string; href: string }
 type EditAction = { onClick: () => void; disabled?: boolean; disabledReason?: string; opensDialog?: boolean; label?: string }
-type EditableActions = { discard: EditAction; download: EditAction; save: EditAction }
+type EditableActions = { discard: EditAction; download: EditAction | HeaderMenuAction; save: EditAction }
 
 function HeaderIcon({ src }: { src: string }) {
   return <span className="page-header-icon" aria-hidden="true"
@@ -28,9 +31,11 @@ function HeaderIcon({ src }: { src: string }) {
 }
 
 function HeaderButton({ action, primary = false, tertiary = false, mobileOverflow = false }: {
-  action: HeaderAction; primary?: boolean; tertiary?: boolean; mobileOverflow?: boolean
+  action: HeaderAction | HeaderMenuAction; primary?: boolean; tertiary?: boolean; mobileOverflow?: boolean
 }) {
   const tooltipId = useId()
+  if ('menuActions' in action) return <HeaderMenu label={action.label} actions={action.menuActions}
+    action={action} primary={primary} tertiary={tertiary} />
   const reason = action.disabled ? action.disabledReason : undefined
   const tooltip = reason ?? (action.iconOnly ? action.label : undefined)
   const props = {
@@ -51,8 +56,9 @@ function HeaderButton({ action, primary = false, tertiary = false, mobileOverflo
   return <Tooltip id={tooltipId} label={tooltip} {...(anchorClass ? { className: anchorClass } : {})}>{button}</Tooltip>
 }
 
-function HeaderMenu({ label, actions, breadcrumb = false, narrowAction }: {
+function HeaderMenu({ label, actions, breadcrumb = false, narrowAction, action, primary = false, tertiary = false }: {
   label: string; actions: HeaderAction[]; breadcrumb?: boolean; narrowAction?: HeaderAction
+  action?: HeaderMenuAction; primary?: boolean; tertiary?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -91,21 +97,27 @@ function HeaderMenu({ label, actions, breadcrumb = false, narrowAction }: {
       }}>{label}</button>
   }
 
-  return <div className="page-header-menu" ref={root} data-narrow-only={!actions.length} data-breadcrumb={breadcrumb}>
-    <button ref={trigger} type="button" className="page-header-menu-trigger" id={`${id}-trigger`} aria-label={label}
-      title={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
+  const toggle = <button ref={trigger} type="button" className={action ? 'onboarding-button page-header-action' : 'page-header-menu-trigger'}
+    data-primary={action && primary} data-tertiary={action && tertiary} data-icon-only={action?.iconOnly}
+    id={`${id}-trigger`} aria-label={label} title={action?.disabled ? action.disabledReason ?? label : label}
+    aria-disabled={action?.disabled || undefined} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={() => {
+        if (action?.disabled) return
         openingAtEnd.current = false
         if (open) dismiss()
         else setOpen(true)
       }} onKeyDown={event => {
-        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+        if (action?.disabled || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return
         event.preventDefault()
         openingAtEnd.current = event.key === 'ArrowUp'
         setOpen(true)
       }}>
-      <HeaderIcon src={more} />
+      {action ? <>{action.icon && <HeaderIcon src={action.icon} />}
+        {!action.iconOnly && <>{label}<HeaderIcon src={chevronDown} /></>}</> : <HeaderIcon src={more} />}
     </button>
+  return <div className="page-header-menu" ref={root} data-narrow-only={!action && !actions.length} data-breadcrumb={breadcrumb}
+    data-primary-action={Boolean(action && primary)}>
+    {toggle}
     {open && <div ref={menu} id={id} className="page-header-menu-panel" role="menu" tabIndex={-1}
       aria-labelledby={`${id}-trigger`} onKeyDown={event => {
         if (event.key === 'Escape') {
@@ -201,7 +213,7 @@ export type PageHeaderProps = {
   title: string; id: string; titleRef?: Ref<HTMLHeadingElement>; description?: string; meta?: string
   ancestors?: BreadcrumbLink[]; version?: string; status?: ReactNode
   control?: ReactNode
-  primary?: HeaderAction; secondary?: HeaderAction; secondaryActions?: HeaderAction[]; tertiary?: HeaderAction; tertiaryActions?: HeaderAction[]; overflow?: HeaderAction[]
+  primary?: HeaderAction | HeaderMenuAction; secondary?: HeaderAction; secondaryActions?: HeaderAction[]; tertiary?: HeaderAction; tertiaryActions?: HeaderAction[]; overflow?: HeaderAction[]
   editable?: EditableActions
   tabs?: { items: HeaderTab[]; active: string; panelId: string; label: string }
 }

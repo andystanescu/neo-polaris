@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { elevationChecks, elevationColours, elevationDarkStyles, elevationReactDownload, elevationUsers, elevationValues,
-  openElevation, shadowCss, starterElevation } from '../src/domain/elevation.ts'
+  openElevation, orderedElevationEntries, shadowCss, starterElevation } from '../src/domain/elevation.ts'
 import { resolveComposition } from '../src/domain/composition.ts'
 
 const foundations = { colours: {}, spacing: {}, radii: {}, breakpoints: {} }
@@ -66,4 +66,17 @@ test('a saved removal and working edits survive importing an unrelated shadow', 
   assert.ok(!reopened.draft.some(entry => entry.id === 'shadow.old'))
   assert.ok(reopened.draft.some(entry => entry.id === 'shadow.new'))
   assert.equal(reopened.draft.find(entry => entry.level === 3).name, 'Floats')
+})
+
+test('inserts intermediate elevation levels and orders effects independently', () => {
+  const small = starterElevation.find(entry => entry.level === 1)
+  const large = starterElevation.find(entry => entry.level === 2)
+  const middle = { ...large, id: 'elevation.between', level: 1.5 }
+  const broad = { ...large, id: 'elevation.broad', level: undefined }
+  const subtle = { ...small, id: 'elevation.subtle', level: undefined }
+  assert.deepEqual(orderedElevationEntries([broad, large, small, subtle, middle]).map(entry => entry.id),
+    [small.id, middle.id, large.id, subtle.id, broad.id])
+  const { source } = elevationReactDownload([large, middle, small], foundations, {})
+  assert.ok(source.indexOf('"elevation/1"') < source.indexOf('"elevation/between"'))
+  assert.ok(source.indexOf('"elevation/between"') < source.indexOf('"elevation/2"'))
 })

@@ -3,7 +3,7 @@ const sidePanelSelector = [
   '.docs-layout[data-reader="false"] > .doc-inspector', '.history-layout > .history-inspector',
   '.type-style-editor', '.type-scale-side', '.type-roles-summary', '.dimension-inspector',
   '.elevation-preview', '.icons-layout > :last-child', '.branding-preview', '.detailed-component-layout > :last-child',
-  '.reuse-grid > :last-child',
+  '.reuse-grid > :last-child', '.dependency-inspector',
 ].join(', ')
 
 const correctionProperty = '--side-panel-bottom-correction'

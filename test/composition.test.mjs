@@ -1,10 +1,27 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { listRegionOptions, resolveComposition } from '../src/domain/composition.ts'
+import { makeComponentVersion } from '../src/domain/component-editor.ts'
 import { entityDeletion, listPropertyTokenOptions } from '../src/domain/project.ts'
 import { configuredFilterTagDraftKey, readComponentDraft, readWorkspace, saveWorkspace, writeComponentDraft } from '../src/app/preview-session.ts'
 import { figmaFilterTagId } from '../src/domain/filter-tag-design.ts'
 import { phaseOneEntries, phaseOneProject } from '../src/fixtures/phase-one.ts'
+
+test('legacy component defaults resolve without relying on the Polaris interface theme', () => {
+  const project = structuredClone(phaseOneProject)
+  const reference = phaseOneEntries.component
+  const card = makeComponentVersion(reference.entityId, 'Independent card', 'Card')
+  assert.equal(card.properties.fill.value, '#fff')
+  assert.equal(card.properties.text.value, '#14213a')
+  project.versions[reference.versionId] = { ...card, id: reference.versionId, properties: {
+    ...card.properties,
+    fill: { kind: 'text', value: 'var(--polaris-color-bg-surface, #fff)' },
+    text: { kind: 'text', value: 'var(--polaris-color-text-primary, #14213a)' },
+  } }
+  const { element } = resolveComposition(project, reference)
+  assert.equal(element.styles.backgroundColor, '#fff')
+  assert.equal(element.styles.color, '#14213a')
+})
 
 test('deletes each kind and all its versions while keeping compositions available for repair', () => {
   const project = structuredClone(phaseOneProject)
@@ -82,21 +99,33 @@ test('resolves the Phase 1 composition with responsive arrangements and populate
   assert.equal(button.version.id, phaseOneEntries.component.versionId)
 })
 
-test('uses edits to foundation tokens and attributes from the same snapshot throughout the composition', () => {
+test('resolves direct foundation, component and pattern dependencies in a layout', () => {
   const draft = structuredClone(phaseOneProject)
+  draft.foundations.colours['colour.surface'] = '#245a72'
   draft.foundations.spacing['spacing.action'] = 20
+  draft.foundations.spacing['spacing.region'] = 32
   draft.foundations.breakpoints['breakpoint.wide'] = 840
   draft.versions[phaseOneEntries.component.versionId].properties.label.value = 'Continue'
+  const layoutRegion = draft.versions[phaseOneEntries.layout.versionId].regions[0]
+  layoutRegion.accepts.maxItems = 2
+  layoutRegion.items.push(phaseOneEntries.component)
 
   const layout = resolveComposition(draft, phaseOneEntries.layout)
   const [content] = layout.regions
-  const [action] = content.items[0].regions
+  const [pattern, directButton] = content.items
+  const [action] = pattern.regions
   const [button] = action.items
 
+  assert.equal(layout.properties.padding, 32)
+  assert.equal(pattern.version.id, phaseOneEntries.pattern.versionId)
+  assert.equal(pattern.properties.surface, '#245a72')
   assert.equal(content.responsive[0].minWidthPx, 840)
   assert.equal(action.responsive[0].minWidthPx, 840)
   assert.equal(button.element.styles.padding, 20)
   assert.equal(button.element.content, 'Continue')
+  assert.equal(button.version.id, phaseOneEntries.component.versionId)
+  assert.equal(directButton.version.id, button.version.id)
+  assert.deepEqual(directButton.element, button.element)
   assert.equal(phaseOneProject.foundations.spacing['spacing.action'], 16)
 })
 

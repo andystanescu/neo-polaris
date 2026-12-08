@@ -3,7 +3,7 @@ import type { LogoAsset } from '../domain/branding.ts'
 import { logoAssetData } from './branding-assets.ts'
 import './branding.css'
 
-export function useLogoArtwork(asset?: LogoAsset, colours?: Readonly<Record<string, string>>) {
+function useLogoArtwork(asset?: LogoAsset, colours?: Readonly<Record<string, string>>) {
   const paint = JSON.stringify(colours ?? {})
   const key = asset ? asset.id + paint : undefined
   const [image, setImage] = useState<{ key: string; url?: string }>()

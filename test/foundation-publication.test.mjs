@@ -113,6 +113,14 @@ test('composition uses only published dimensions and breakpoints, and other foun
   assert.equal(next.project.foundations.spacing['spacing.action'], 32)
 })
 
+test('legacy published icons do not acquire unpublished icon metadata', () => {
+  const release = publishedFoundationState({ ...workspace, project: { ...project, iconDetails: {
+    close: { label: 'Working name', sizeOverrides: { 18: 16 } },
+  } }, simpleFoundationHistory: { icons: [{ savedAt: date, publishedAt: date, values: { close: 'Released icon' } }] } })
+  assert.equal(release.project.foundations.icons.close, 'Released icon')
+  assert.equal(release.project.iconDetails, undefined)
+})
+
 test('onboarding starter colour bindings validate for explicit publication without changing their values', () => {
   const draft = mapStarterColours(workspace)
   const version = { savedAt: date, colours: draft.project.foundations.colours,

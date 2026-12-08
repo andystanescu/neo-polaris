@@ -295,8 +295,9 @@ export function FoundationEditor({ workspace, view, section, onSave, titleRef, p
       }} />
     <div id={id} role="tabpanel" aria-labelledby={id + '-' + tab} tabIndex={0}>
       {notice && <p className="icon-notice" role="status">{notice}</p>}
-      <VersionIssues issues={[...drawingIssues(audits), ...referencedRemovals(values),
-        blockedRetire && blockedRetire + ' is still in use. Review its uses before retiring it.']} />
+      {tab === 'style' && <VersionIssues dismissKey={workspace.name + ':icons:style'} issues={drawingIssues(audits)} />}
+      {tab === 'usage' && <VersionIssues dismissKey={workspace.name + ':icons:usage'} issues={[...referencedRemovals(values),
+        blockedRetire && blockedRetire + ' is still in use. Review its uses before retiring it.']} />}
       {tab === 'docs' && <DocsTemplate name="Icons" route={route + '/docs'} section={section} docs={docs} starter={{}}
         onChange={documentation => updateDraft({ ...current, documentation })} downloadRef={docsDownload} historyHref={route + '/history'}
         libraryHref={iconsLibraryDoc} content={iconsDocContent(values, settings, workspace.project)} />}
@@ -348,7 +349,7 @@ export function FoundationEditor({ workspace, view, section, onSave, titleRef, p
         }} />}
     </div>
     {pending && <TypographyDialog title={(pending.action === 'publish' ? 'Publish ' : 'Restore ') + pending.label + '?'}
-      description={pending.action === 'publish' ? 'This version becomes available to the rest of Polaris.'
+      description={pending.action === 'publish' ? 'This icon library becomes available to design-system components, patterns, layouts, and exports.'
         : 'This version will replace the current working draft.'} onClose={() => setPending(undefined)}>
       <VersionIssues issues={publishIssues} />
       <footer className="type-dialog-actions">

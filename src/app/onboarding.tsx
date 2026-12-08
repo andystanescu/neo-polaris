@@ -1,3 +1,6 @@
+import { decodeDependencySection, EntityDependencyPanel } from './asset-dependencies-panel.tsx'
+import { entityDependencyHref, foundationEditorHref, type FoundationAssetKind } from '../domain/asset-dependencies.ts'
+import { useReactAssetDownloadMenu } from './react-asset-download.ts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { keepSidePanelsPinned } from './workspace-side-panels.ts'
 import { readColourDraft, type SaveWorkspace } from './preview-session.ts'
@@ -336,7 +339,16 @@ const reviewAreas = [
 const workspaceRoutes = [...workspaceAreas, ...reviewAreas]
 
 function workspaceLocation() {
-  const [id, item, view, section] = window.location.hash.slice(1).split('?')[0]?.split('/') ?? []
+  let hash = window.location.hash.split('?')[0] ?? ''
+  const legacyFoundation = /^#foundations\/([^/]+)\/dependencies(?:\/([^/]+))?$/.exec(hash)
+  if (legacyFoundation) {
+    const oldTarget = decodeDependencySection(legacyFoundation[2])
+    const delimiter = oldTarget?.indexOf(':') ?? -1
+    hash = oldTarget && delimiter > 0
+      ? foundationEditorHref(oldTarget.slice(0, delimiter) as FoundationAssetKind, oldTarget.slice(delimiter + 1))
+      : '#foundations/' + legacyFoundation[1]
+  }
+  const [id, item, view, section] = hash.slice(1).split('/')
   if (id === 'foundations' && item === 'breakpoints') {
     return { area: workspaceAreas.find(area => area.id === 'foundations')!, item: undefined, view: undefined, section: undefined }
   }
@@ -352,6 +364,7 @@ const componentViews = [
   { id: 'configure', label: 'Configure' },
   { id: 'docs', label: 'Docs' },
   { id: 'accessibility', label: 'Accessibility' },
+  { id: 'dependencies', label: 'Dependencies' },
 ]
 
 function rememberedComponentView(id: string) {
@@ -482,8 +495,9 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const compositionVersions = canDelete && selectedEntity.kind !== 'component'
     ? Object.values(project.versions).filter((entry): entry is Version => entry?.entityId === selectedEntity.id && entry.kind === selectedEntity.kind)
     : []
-  const pickedVersion = versionSelection?.entityId === selectedEntity?.id &&
-    compositionVersions.find(entry => entry.id === versionSelection?.versionId)
+  const linkedVersion = view === 'dependencies' ? compositionVersions.find(entry => entry.id === decodeDependencySection(section)) : undefined
+  const pickedVersion = linkedVersion || (versionSelection?.entityId === selectedEntity?.id &&
+    compositionVersions.find(entry => entry.id === versionSelection?.versionId))
   const version = pickedVersion || (selectedEntity && (area.id === 'library' ? libraryVersion(project, selectedEntity) : currentVersion(project, selectedEntity)))
   const segmentedSetup = workspace && release && canDelete &&
     (selectedEntity.id === figmaSegmentId || selectedEntity.id === figmaSegmentedControlId)
@@ -545,23 +559,32 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
     try { sessionStorage.setItem(`polaris.component-view.${selectedEntity.id}`, activeView) } catch { /* Keep the view in the URL. */ }
   }, [selectedEntity, activeView, view])
   const panelId = 'workspace-component-panel'
+  const reactDownloadMenu = useReactAssetDownloadMenu(release && version && selectedEntity
+    ? { project: release.project, version, entity: selectedEntity } : undefined, release)
   const entityHeader = selectedEntity ? {
     title: selectedEntity.name, id: 'workspace-home', titleRef: title,
     ancestors: [{ label: area.label, href: '#' + area.id }],
     ...(canDelete && !componentEditor ? { control: <div className="entity-header-controls">
       <VersionPicker label="Version" heading={`${selectedEntity.name} versions`} versions={savedVersionOptions(compositionVersions)}
         selected={version?.id ?? ''} disabled={!compositionVersions.length}
-        onChange={versionId => setVersionSelection({ entityId: selectedEntity.id, versionId })} />
+        onChange={versionId => {
+          if (activeView === 'dependencies') window.location.hash = entityDependencyHref(selectedEntity.kind, selectedEntity.id, versionId)
+          else setVersionSelection({ entityId: selectedEntity.id, versionId })
+        }} />
       {deleteAction}
     </div> } : {}),
     ...(libraryComponent ? { secondary: { label: 'Open editor', href: '#components/' + item } } : {}),
+    ...(version && !componentEditor && activeView !== 'configure' && workspace && release
+      ? { primary: reactDownloadMenu } : {}),
     ...(componentSetup && !componentEditor ? (version ? { secondary: componentSetup } : { primary: componentSetup }) : {}),
-    ...(version ? {
-      description: version.contract.intendedUse,
-      version: version.number,
+    ...((version || selectedEntity.figmaDraft) ? {
+      ...(version ? { version: version.number } : {}),
+      ...(activeView === 'dependencies' ? { description: 'See what this asset uses and what uses it before making a change.' }
+        : version ? { description: version.contract.intendedUse } : {}),
       tabs: {
         active: activeView, panelId, label: `${selectedEntity.name} views`,
-        items: availableViews.map(tab => ({ ...tab, href: `#${area.id}/${item}/${tab.id}` })),
+        items: (version ? availableViews : availableViews.filter(tab => tab.id === 'overview' || tab.id === 'dependencies'))
+          .map(tab => ({ ...tab, href: `#${area.id}/${item}/${tab.id}` })),
       },
     } : {}),
   } : undefined
@@ -571,8 +594,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   return <div className="onboarding workspace-shell">
     <header className="onboarding-header" ref={workspaceHeader}>
       <FloatingNavigation items={workspace ? workspaceAreas : [homeArea]} current={area.id} profile={navigator.name}
-        workspace={workspace ? (workspace.madeBy ? `${workspace.name} by ${workspace.madeBy}` : workspace.name) : 'No workspace'} onNavigate={navigate}
-        branding={release?.branding?.branding} brandTokens={release?.branding ? brandingTokens(release.project.foundations.colours, release.bindings) : undefined} />
+        workspace={workspace ? (workspace.madeBy ? `${workspace.name} by ${workspace.madeBy}` : workspace.name) : 'No workspace'} onNavigate={navigate} />
       <div className="workspace-global-actions">
         {workspace && <WorkspaceSearch project={project} workspaceName={workspace.name} onOpen={entry => navigate(entry.area, entry)} />}
         <UserMenu navigator={navigator} onSignOut={onSignOut} hasUnsavedChanges={Boolean(workspace && !workspaceSaved)} />
@@ -661,7 +683,10 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         dimensions={workspace?.dimensionsSettings}
         brandingSaved={Boolean(workspace?.brandingHistory?.length)}
         colourDraft={workspace && !replayOnboarding ? readColourDraft(workspace) : undefined} />}
-      {selectedEntity && !componentEditor && !workbench && (version ? <section className="onboarding-panel workspace-search-target" id={panelId} role="tabpanel"
+      {selectedEntity && !componentEditor && !workbench && (activeView === 'dependencies' && workspace
+        ? <section id={panelId} role="tabpanel" aria-labelledby={`${panelId}-dependencies`} tabIndex={0}>
+          <EntityDependencyPanel {...{ workspace, version, section }} entity={selectedEntity} persistDraft={!replayOnboarding} />
+        </section> : version ? <section className="onboarding-panel workspace-search-target" id={panelId} role="tabpanel"
         aria-labelledby={`${panelId}-${activeView}`} data-search-target={item} tabIndex={0}>
         {activeView === 'overview' && <><h2>Overview</h2><p>Purpose: {version.contract.purpose}</p></>}
         {activeView === 'docs' && <><h2>Behaviour</h2>{version.contract.behaviour.length

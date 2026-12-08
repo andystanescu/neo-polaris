@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { resolveSemanticColours } from '../domain/colours.ts'
 import { elevationName } from '../domain/elevation.ts'
 import { typeStyleOptionLabel } from '../domain/typography.ts'
@@ -6,7 +6,7 @@ import type { publishedFoundationState } from '../domain/foundation-publication.
 import { componentContrastPairs } from '../domain/contrast-matrix.ts'
 import { resolveComposition, listRegionOptions } from '../domain/composition.ts'
 import { listPropertyTokenOptions, type Entity, type Project, type Version, type Reference } from '../domain/project.ts'
-import { compositionReactDownload } from './composition-download.ts'
+import { useReactAssetDownloadMenu } from './react-asset-download.ts'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import { readComponentDraft, writeComponentDraft, type SaveWorkspace } from './preview-session.ts'
 import { MissingFoundationToken, type PropertyValue, type SpacingToken } from '../domain/foundations.ts'
@@ -16,7 +16,6 @@ import { Switch } from './switch.tsx'
 import { ComplianceRow } from './compliance-row.tsx'
 import { tokenPath } from './token-mapping-row.tsx'
 import { PageHeader, type PageHeaderProps } from './page-header.tsx'
-import { downloadReact } from './download-file.ts'
 import { figmaFilterTagGroupId, toFilterPattern } from '../domain/filter-tag-design.ts'
 
 export function ComponentWorkbench({ workspace, release, entity, version, onSave, header, panelId, searchTarget }: {
@@ -38,12 +37,7 @@ export function ComponentWorkbench({ workspace, release, entity, version, onSave
   const [darkPreview, setDarkPreview] = useState(false)
   const dirty = JSON.stringify(draft) !== JSON.stringify(version)
   const project: Project = { ...release.project, versions: { ...release.project.versions, [draft.id]: draft } }
-  const exportVersion = filterGroup ? draft : version
-  const exportProject = filterGroup ? project : release.project
-  const reactDownload = useMemo(() => {
-    try { return compositionReactDownload(exportProject, exportVersion, entity, bindings, darkElevation) }
-    catch { return undefined }
-  }, [exportProject, exportVersion, entity, bindings, darkElevation])
+  const reactDownloadMenu = useReactAssetDownloadMenu({ project, version: draft, entity }, release)
   const owner = { entityId: draft.entityId, versionId: draft.id, kind: draft.kind }
   const disallowed = draft.kind === 'component' ? componentContrastPairs(draft)
     .filter(pair => release.colour?.settings?.excludedPairs?.includes(pair.key)) : []
@@ -107,8 +101,7 @@ export function ComponentWorkbench({ workspace, release, entity, version, onSave
   return <>
     <PageHeader {...header} version={version.number} editable={{
     discard: { onClick: () => { if (filterGroup) writeComponentDraft(workspace, entity.id); setDraft(undefined) }, disabled: !dirty, disabledReason: 'No unsaved changes to discard.' },
-      download: { label: 'Download React', onClick: () => { if (reactDownload) downloadReact(reactDownload) },
-        disabled: !reactDownload, disabledReason: 'The saved version must have a valid composition before downloading.' },
+      download: reactDownloadMenu,
       save: { onClick: () => { if (onSave({ ...workspace, project: { ...workspace.project, versions: project.versions } }, 'Library changes saved')) {
         if (filterGroup) writeComponentDraft(workspace, entity.id)
         setDraft(undefined)

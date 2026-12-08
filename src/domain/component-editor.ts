@@ -1,5 +1,5 @@
 import { resolveSemanticColours, contrastRatio, primitiveShadeParts, type SemanticBindings } from './colours.ts'
-import { resolveProperty, type Foundations, type PropertyValue } from './foundations.ts'
+import { listFoundationOptions, resolveProperty, type Foundations, type PropertyValue } from './foundations.ts'
 import type { ComponentVersion, Project } from './project.ts'
 import type { Documentation } from './documentation.ts'
 import type { DarkElevationStyles } from './elevation.ts'
@@ -260,8 +260,8 @@ export function makeComponentVersion(entityId: string, name: string, type: Compo
   const version: ComponentVersion = { id: '', entityId, number: '1.0', kind: 'component',
     contract: { purpose: ['Choice Control', 'Select', 'File Upload'].includes(type) ? 'input'
       : ['Button', 'Switch', 'Tab'].includes(type) ? 'action' : 'display', intendedUse: '', behaviour: [], accessibility: [] },
-    properties: { label: { kind: 'text', value: name }, fill: { kind: 'text', value: type === 'Button' ? '' : 'var(--polaris-color-bg-surface, #fff)' },
-      text: { kind: 'text', value: type === 'Button' ? '' : 'var(--polaris-color-text-primary, #14213a)' }, padding: { kind: 'text', value: '12px' },
+    properties: { label: { kind: 'text', value: name }, fill: { kind: 'text', value: type === 'Button' ? '' : '#fff' },
+      text: { kind: 'text', value: type === 'Button' ? '' : '#14213a' }, padding: { kind: 'text', value: '12px' },
       radius: { kind: 'text', value: type === 'Avatar' || type === 'Badge' ? '999px' : '8px' },
       height: { kind: 'text', value: type === 'Badge' ? '24px' : '44px' },
       focus: { kind: 'text', value: type === 'Button' ? 'currentColor' : '#165872' } },
@@ -719,9 +719,9 @@ export function renameComponentAxis(version: ComponentVersion, axis: ComponentAx
 }
 
 export function publishedBindingOptions(kind: PropertyValue['kind'], foundations: Foundations, bindings: SemanticBindings) {
-  const values = kind === 'text' ? {} : foundations[kind] ?? {}
-  return Object.entries(values).filter(([id, value]) => value !== undefined &&
-    (kind !== 'colours' || !primitiveShadeParts(id) || Object.hasOwn(bindings, id)))
+  return kind === 'text' ? [] : listFoundationOptions(foundations, kind).flatMap(({ token, value }) =>
+    value !== undefined && (kind !== 'colours' || !primitiveShadeParts(token) || Object.hasOwn(bindings, token))
+      ? [[token, value] as [string, typeof value]] : [])
 }
 
 export function resolvedComponentBindings(version: ComponentVersion, foundations: Foundations, bindings: SemanticBindings, mode: 'light' | 'dark') {

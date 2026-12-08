@@ -1,5 +1,5 @@
 import type { Ref } from 'react'
-import { elevationPath, elevationSurfaceLabel, darkSurfaceColor, type ElevationEntry, type ElevationVersion } from '../domain/elevation.ts'
+import { elevationPath, elevationSurfaceLabel, darkSurfaceColor, orderedElevationEntries, type ElevationEntry, type ElevationVersion } from '../domain/elevation.ts'
 import { changedDocSections, type DocStarter, type Documentation } from '../domain/documentation.ts'
 import { DocsTemplate, type DocsDownload, type DocSectionsContent } from './docs-template.tsx'
 import { docDataTable, docGuidance } from './doc-generated-content.tsx'
@@ -16,7 +16,7 @@ export function ElevationDocs({ route, section, entries, colours, docs, history,
   docs: Documentation; history: readonly ElevationVersion[]; downloadRef: Ref<DocsDownload>
   onChange: (docs: Documentation) => void
 }) {
-  const ordered = [...entries].sort((a, b) => (a.level ?? Infinity) - (b.level ?? Infinity))
+  const ordered = orderedElevationEntries(entries)
   const levels = ordered.filter(entry => entry.level !== undefined)
   const content: DocSectionsContent = {
     anatomy: { title: 'Scale', generated: [{
@@ -58,7 +58,7 @@ export function ElevationDocs({ route, section, entries, colours, docs, history,
       ]) }] },
     using: { generated: [{ id: 'maintain', label: 'Maintain a stable scale', source: 'Implementation guidance',
       ...docGuidance([
-        'Keep token identifiers stable. Add a new numbered level at the top of the scale and migrate consumers before retiring a token.',
+        'Keep token identifiers stable. Give a new level a number between its neighbours and migrate consumers before retiring a token.',
         'For adjacent levels, check that both the vertical offset and blur of the first visible layer increase.',
         'Version the token reference with the implementation so consumers can distinguish reviewed changes from work in progress.',
       ]) }] },

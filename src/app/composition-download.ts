@@ -12,5 +12,5 @@ import clear from './assets/icon-x.svg?raw'
 
 export function compositionReactDownload(...args: Parameters<typeof exportComposition>) {
   return exportComposition(args[0], args[1], args[2], args[3], args[4], { css, check, remove, chevron },
-    { css: inputCss, eye, eyeOff, alert, search, clear }, args[7])
+    { css: inputCss, eye, eyeOff, alert, search, clear }, args[7], args[8])
 }

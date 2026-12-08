@@ -19,7 +19,7 @@ import { ComplianceRow } from './compliance-row.tsx'
 import { savedVersionOptions, VersionPicker, type VersionOption } from './version-picker.tsx'
 import layers from './assets/icon-layers.svg'
 import send from './assets/component-send.svg'
-import previewSend from './assets/component-send-preview.svg'
+import { designStyleValue } from '../domain/foundations.ts'
 import focus from './assets/component-focus.svg'
 import book from './assets/icon-book-open.svg'
 import eye from './assets/eye.svg'
@@ -103,7 +103,7 @@ export function ComponentSpecimen({ version, cell, release, mode, compact = fals
         state={state} interaction={interaction} />
     } catch (error) { return <span>{error instanceof Error ? error.message : 'Filter preview unavailable.'}</span> }
   }
-  const base = Object.fromEntries(Object.entries(current.structure.styles).map(([name, property]) => [name, values[property]]))
+  const base = Object.fromEntries(Object.entries(current.structure.styles).map(([name, property]) => [name, designStyleValue(values[property])]))
   if (current.structure.presentation === 'segment') return <SegmentSpecimen label={String(values[current.structure.content ?? 'label'] ?? '')}
     style={segmentStyles(current, foundations, values, base)} interactive={Boolean(interaction) && !compact && behaviours.selectable !== false}
     key={cell.variant} selected={selected === true} state={state} interaction={interaction} />
@@ -123,9 +123,9 @@ export function ComponentSpecimen({ version, cell, release, mode, compact = fals
   const iconDetails = typeof values.icon === 'string' ? release.project.iconDetails?.[values.icon] : undefined
   const originalSize = Number.parseFloat(String(values.iconSize ?? '18')) || 18
   const iconSize = iconDetails?.sizeOverrides?.[originalSize] ?? originalSize
-  const icon = (button ? button.showIcon && iconChoice : values.showIcon === 'true' && settings.parts.find(part => part.id === 'icon')?.status !== 'na') &&
+  const icon = iconChoice && (button ? button.showIcon : values.showIcon === 'true' && settings.parts.find(part => part.id === 'icon')?.status !== 'na') &&
     <span className="component-specimen-icon" aria-hidden="true" style={{
-      '--part-icon': 'url("' + (iconChoice ? 'data:image/svg+xml,' + encodeURIComponent(iconChoice) : previewSend) + '")',
+      '--part-icon': 'url("data:image/svg+xml,' + encodeURIComponent(iconChoice) + '")',
       width: iconSize, height: iconSize, ...(values.iconColour ? { color: values.iconColour } : {}),
     } as CSSProperties} />
   const title = button ? buttonLabel(current, values) : values[current.structure.content ?? ''] ?? 'Component'

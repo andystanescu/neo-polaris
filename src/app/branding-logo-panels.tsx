@@ -13,8 +13,8 @@ import removeIcon from './assets/icon-x.svg'
 
 export type LogoSlot = 'full' | 'small'
 const slots = [
-  { id: 'full', label: 'Full logo', description: 'Your mark and name together. Shown in the sidebar and on the sign-in page. Wide logos fit best.' },
-  { id: 'small', label: 'Small logo / favicon', description: 'Just the mark, square. Shown in the browser tab and collapsed sidebar. Keep it simple at 16 px.' },
+  { id: 'full', label: 'Full logo', description: 'Your mark and name together. Use it where there’s room for the name, such as a sidebar or sign-in page.' },
+  { id: 'small', label: 'Small logo / favicon', description: 'Use a square mark for browser tabs and compact navigation. Keep it simple at 16 px.' },
 ] as const
 const filters = [{ value: 'both', label: 'Both files' }, { value: 'full', label: 'Full logo' }, { value: 'small', label: 'Small logo' }] as const
 const steps = [
@@ -22,7 +22,7 @@ const steps = [
   ['We find the colours', 'Polaris reads fills, strokes and gradient stops.'],
   ['Match them to tokens', 'Exact matches are applied. Review close matches, choose a token or keep the original colour.'],
   ['Check light and dark', 'See both modes and where your logos appear.'],
-  ['Save version', 'Publish from History to update the app.'],
+  ['Save version', 'Publish from History to make that version available to export.'],
 ]
 
 const tokenLabel = (token: string) => foundationTokenLabel('colours', token)
@@ -51,12 +51,14 @@ function LogoTile({ branding, tokens, slot, mode, width, alt }: {
     colours={resolvedLogoPaints(branding, tokens, mode)} /> : <span className="branding-preview-empty">No logo yet</span>
 }
 
-export function BrandingLogoPanels({ branding, tokens, name, mode, onEdit, onUpload, onRemove, onDownload, onPad, padBusy, paddingError }: {
+export function BrandingLogoPanels({ branding, tokens, name, mode, onEdit, onUpload, onRemove, onDownload,
+  onPad, padBusy, paddingError, faviconDownload }: {
   branding: Branding; tokens: LogoTokens; name: string; mode: LogoMode
   onEdit: (change: Partial<Branding>) => void
   onUpload: (slot: LogoSlot, files: readonly File[], signal: AbortSignal) => Promise<void>
   onRemove: (slot: LogoSlot) => void; onDownload: (asset: LogoAsset) => void; onPad: () => void
   padBusy: boolean; paddingError: string
+  faviconDownload: { available: boolean; busy: boolean; onDownload: () => void }
 }) {
   const id = useId()
   const [filter, setFilter] = useState<(typeof filters)[number]['value']>('both')
@@ -130,7 +132,14 @@ export function BrandingLogoPanels({ branding, tokens, name, mode, onEdit, onUpl
               onFiles={(files, signal) => onUpload(slot.id, files, signal)} />
             {asset && <button type="button" className="onboarding-button" data-tertiary="true" onClick={() => onDownload(asset)}>
               {asset.filename.toLowerCase().endsWith('.svg') ? 'Download SVG' : 'Download original'}</button>}
+            {slot.id === 'small' && (asset || faviconDownload.available) && <button type="button" className="onboarding-button" data-tertiary="true"
+              disabled={!faviconDownload.available || faviconDownload.busy} aria-describedby={id + '-favicon-description'} onClick={faviconDownload.onDownload}>
+              {faviconDownload.busy ? 'Preparing favicon files…' : 'Download favicon files'}
+            </button>}
           </div>
+          {slot.id === 'small' && (asset || faviconDownload.available) && <p className="branding-note" id={id + '-favicon-description'}>
+            {faviconDownload.available ? 'Downloads light and dark SVG, PNG and ICO files from the published small logo.' : 'Publish the small logo to download favicon files.'}
+          </p>}
         </section>
       })}
       <p className="branding-note">{count ? 'Previews use your colour decisions for each mode.' : 'The full logo contains your name. The small logo is the mark on its own.'}</p>
@@ -202,16 +211,16 @@ export function BrandingLogoPanels({ branding, tokens, name, mode, onEdit, onUpl
             </div>
           }) : <p className="branding-note">No SVG colours found in this selection.</p>}
         </div>
-        <section className="branding-placements" aria-label="Where your logo shows">
-          <h3>Where your logo shows</h3>
+        <section className="branding-placements" aria-label="Example placements">
+          <h3>Example placements</h3>
           <div>
             <figure><div className="branding-surface" data-mode="dark"><LogoTile {...{ branding, tokens }} slot="full" mode="dark" alt="" /></div>
-              <figcaption>Sidebar. Always uses dark-mode colours.</figcaption></figure>
+              <figcaption>Sidebar with a dark background.</figcaption></figure>
             <figure><div className="branding-surface" data-mode={mode}><LogoTile {...{ branding, tokens, mode }} slot="full" alt="" /></div>
-              <figcaption>Sign-in page. Follows the app theme.</figcaption></figure>
+              <figcaption>Sign-in page in {mode} mode.</figcaption></figure>
             <figure><div className="branding-surface" data-mode={mode}><span className="branding-browser-tab">
               {branding.small && <LogoTile {...{ branding, tokens, mode }} slot="small" alt="" />}<span>{branding.name || name}</span>
-            </span></div><figcaption>Browser tab. The small logo at 16 px.</figcaption></figure>
+            </span></div><figcaption>Browser tab with the small logo at 16 px.</figcaption></figure>
           </div>
         </section>
         <p className="branding-note">Logo contrast is advisory. It never blocks saving or publishing.</p>

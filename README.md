@@ -31,6 +31,18 @@ The login footer displays the platform version as `x.y.z.abcd`.
 
 Vite reads the version when a build or preview starts. Restart the preview after committing changes to see the updated count. Use a checkout with full Git history. The npm package version, project schema version and design-system item versions are maintained separately.
 
+## Platform and design-system assets
+
+Polaris has its own interface components, tokens, icons and branding. They are bundled with the app. A workspace’s design system is separate data that Polaris edits, previews, documents, versions and exports for use in other products. Saving or publishing a workspace asset never changes the Polaris interface, its sign-in page or its favicon.
+
+Inside the design system, dependencies can be direct at each level:
+
+- **Foundations feed Components, Patterns, and Layouts.** Each can bind directly to published Foundation values.
+- **Components feed Patterns and Layouts.** A layout can reference a component directly.
+- **Patterns feed Layouts.** A layout can reference a pattern and include the components it contains.
+
+Compositions reference specific asset versions. Drafts can be previewed in their editors, and consumers can use exported assets without connecting to Polaris.
+
 ## Phase 1 structure
 
 | Module | Responsibility |

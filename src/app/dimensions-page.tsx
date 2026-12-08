@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type Ref } from 'react'
 import { foundationTokenLabel, foundationTokenPrefixes } from '../domain/catalogue.ts'
 import { changedDocSections, docRequirements, docSectionRequirement, type DocStarter } from '../domain/documentation.ts'
-import { dimensionDownload, dimensionKinds, dimensionLabels, dimensionOrderIssue, dimensionTokenValue, dimensionValue,
+import { dimensionDownload, dimensionKinds, dimensionLabels, dimensionOrderIssue, dimensionTokenValue, dimensionValue, orderedDimensionSteps, orderedDimensionTokens,
   openDimensions, recoverDimensionsDraft, resolveDimensions, type DimensionKind, type DimensionSettings, type DimensionVersion } from '../domain/dimensions.ts'
 import { colourVersionLabel, type HistoryChange } from '../domain/colour-history.ts'
 import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
@@ -21,7 +21,7 @@ import './dimensions.css'
 
 function dimensionVersionIssues(settings: DimensionSettings) {
   return [
-    dimensionOrderIssue(settings) ? 'Scale steps should increase in order.' : undefined,
+    dimensionOrderIssue({ ...settings, steps: orderedDimensionSteps(settings) }) ? 'Some scale steps share a value.' : undefined,
     settings.steps.some(step => dimensionStepError(settings, step)) ? 'Use a unique name for every scale step.' : undefined,
   ]
 }
@@ -54,13 +54,13 @@ function DimensionsDocs({ settings, section, downloadRef, history, onChange }: {
   const content: DocSectionsContent = {
     anatomy: { title: 'Scale', generated: [
       { id: 'steps', label: 'Shared scale reference', source: 'Scale values', reference: true,
-        ...docDataTable(['Step', 'Pixels', 'Rule'], settings.steps.map(step => [step.name, dimensionValue(step, settings.base),
+        ...docDataTable(['Step', 'Pixels', 'Rule'], orderedDimensionSteps(settings).map(step => [step.name, dimensionValue(step, settings.base),
           step.lockedValue === undefined ? 'Base × ' + step.factor : 'Fixed value']), 'No steps are defined.') },
     ] },
     variants: { title: 'Token mappings', generatedEmpty: !dimensionKinds.some(kind => Object.keys(settings.mappings[kind]).length),
       generated: dimensionKinds.map(kind => ({
       id: kind, label: dimensionLabels[kind] + ' tokens', source: 'Resolved dimensions', reference: true,
-      ...docDataTable(['Token', 'Scale step', 'Pixels'], Object.entries(settings.mappings[kind]).flatMap(([token, id]) => {
+      ...docDataTable(['Token', 'Scale step', 'Pixels'], orderedDimensionTokens(settings, kind).flatMap(([token, id]) => {
         const step = settings.steps.find(entry => entry.id === id)
         return step ? [[foundationTokenPrefixes[kind] + '/' + foundationTokenLabel(kind, token), step.name,
           dimensionValue(step, settings.base)]] : []
@@ -204,7 +204,7 @@ export function DimensionsPage({ workspace, view, section, titleRef, onSave, per
         save: { onClick: save, disabled: !draft && !canSaveCurrent, disabledReason: 'No changes to save.' },
       }} tabs={{ items: tabs, active: tab, panelId, label: 'Dimensions views' }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + tab} tabIndex={0}>
-      <VersionIssues issues={dimensionVersionIssues(settings)} />
+      {tab === 'scale' && <VersionIssues dismissKey={workspace.name + ':dimensions:scale'} issues={dimensionVersionIssues(settings)} />}
       {tab === 'scale' && <DimensionScale key={section} target={section} settings={settings} project={project} onChange={setWorking} />}
       {kind && <DimensionMappings key={tab + (section ?? '')} kind={kind} target={section} settings={settings} project={project} onChange={setWorking} />}
       {tab === 'docs' && <DimensionsDocs settings={settings} section={section} downloadRef={docsDownload} history={history} onChange={setWorking} />}
@@ -223,7 +223,7 @@ export function DimensionsPage({ workspace, view, section, titleRef, onSave, per
       }} />}
     </div>
     {publishTarget && <TypographyDialog title={`Publish ${publishTarget.label}?`}
-      description="This version’s spacing, size, and radius tokens become available to the rest of Polaris." onClose={() => setPublishTarget(undefined)}>
+      description="This version’s spacing, size, and radius tokens become available to design-system components, patterns, layouts, and exports." onClose={() => setPublishTarget(undefined)}>
       <VersionIssues issues={dimensionVersionIssues(publishTarget.version.settings)} />
       <footer className="type-dialog-actions">
         <button className="onboarding-button" type="button" onClick={() => setPublishTarget(undefined)}>Cancel</button>

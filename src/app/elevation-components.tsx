@@ -1,4 +1,6 @@
 import { useState, type CSSProperties } from 'react'
+import { entityAreas } from '../domain/catalogue.ts'
+import type { Entity } from '../domain/project.ts'
 import { elevationChecks, elevationColourOptions, elevationPath, elevationSurfaceLabel, darkSurfaceColor, shadowCss,
   type ElevationEntry, type ShadowLayer } from '../domain/elevation.ts'
 import { ComplianceRow } from './compliance-row.tsx'
@@ -98,9 +100,9 @@ export function ElevationSamples({ entry, colours, mode, usage }: {
   </div>
 }
 
-export function ElevationPreview({ entry, entries, colours, usage, mode = 'both' }: {
+export function ElevationPreview({ entry, entries, colours, users, mode = 'both' }: {
   entry: ElevationEntry | undefined; entries: readonly ElevationEntry[]; colours: ElevationColours
-  usage: number; mode?: 'light' | 'dark' | 'both'
+  users: readonly Entity[]; mode?: 'light' | 'dark' | 'both'
 }) {
   const checks = entry ? elevationChecks(entry, entries, colours) : []
   const state = checks.map(check => check.label + ': ' + check.result).join('. ')
@@ -108,9 +110,12 @@ export function ElevationPreview({ entry, entries, colours, usage, mode = 'both'
     action={entry && <span className="setup-badge">{entry.level === undefined ? entry.name : 'Level ' + entry.level}</span>}>
     {() => entry ? <>
       <div className="elevation-preview-modes" data-dual={mode === 'both'}>
-        {mode !== 'dark' && <ElevationSamples mode="light" entry={entry} colours={colours} usage={usage} />}
-        {mode !== 'light' && <ElevationSamples mode="dark" entry={entry} colours={colours} usage={usage} />}
+        {mode !== 'dark' && <ElevationSamples mode="light" entry={entry} colours={colours} usage={users.length} />}
+        {mode !== 'light' && <ElevationSamples mode="dark" entry={entry} colours={colours} usage={users.length} />}
       </div>
+      <div className="elevation-checks"><h3>Used by</h3>{users.length ? <ul className="elevation-used">{users.map(user => <li key={user.id}>
+        <a className="setup-badge" href={'#' + entityAreas[user.kind] + '/' + encodeURIComponent(user.id)}>{user.name}</a>
+      </li>)}</ul> : <p className="elevation-note">No components, patterns or layouts reference this token.</p>}</div>
       <div className="elevation-checks"><h3>Checks</h3>
         <span className="sr-only" role="status">{state}</span>
         {checks.length ? <ul>{checks.map(check => <ComplianceRow key={check.label} size="compact"
