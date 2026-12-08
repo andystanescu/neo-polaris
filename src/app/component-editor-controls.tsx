@@ -1,10 +1,11 @@
-import { useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
 import { componentStateHas, matchingPreviewState } from '../domain/component-states.ts'
 import { availableComponentStates, canRemoveComponentState, componentCellKey, componentCellLabel, componentStateBehaviour,
   componentDarkElevation, componentStateLabel, componentStateRows, firstComponentCell, openComponent, componentCells, hasPersistentActiveState,
-  resolvedComponentBindings, selectedComponentVersion, showsComponentFocus, variantComponentStates,
+  componentVariantBehaviours, resolvedComponentBindings, selectedComponentVersion, showsComponentFocus, variantComponentStates,
   type ComponentAxis, type ComponentCell, type ComponentCheck } from '../domain/component-editor.ts'
 import type { ComponentVersion } from '../domain/project.ts'
+import { additionalComponentTypes, ComponentFamilyPreview } from './component-family-preview.tsx'
 import { buttonAccessibleName, buttonDimensions, buttonDimensionValue, buttonFields, buttonIconVisible, buttonLabel, buttonPresentation,
   isButtonContract } from '../domain/button-contract.ts'
 import { ComponentMeasurements, type ComponentMeasurement } from './component-measurements.tsx'
@@ -67,34 +68,44 @@ export function ComponentEditorRow({ title, detail, badge, selected, onSelect, p
   </button>
 }
 
-export function ComponentSpecimen({ version, cell, release, mode, compact = false, keyboardFocused = false, measured = false, interaction, onInputValue, onRevealChange }: {
+export function ComponentSpecimen({ version, cell, release, mode, compact = false, keyboardFocused = false, measured = false, interaction, onInputValue, onRevealChange,
+  onPreviewState, liveFeature }: {
   version: ComponentVersion; cell: ComponentCell; release: FoundationRelease; mode: PreviewMode; compact?: boolean
   keyboardFocused?: boolean; measured?: boolean; interaction?: HTMLAttributes<HTMLElement>
   onInputValue?: ((filled: boolean, valid: boolean) => void) | undefined
   onRevealChange?: ((revealed: boolean) => void) | undefined
+  onPreviewState?: ((state: string | undefined) => void) | undefined
+  liveFeature?: string | undefined
 }) {
   const current = selectedComponentVersion(version, cell)
   const settings = openComponent(current)
   const foundations = release.project.foundations
   const values = resolvedComponentBindings(current, foundations, release.bindings, mode)
-  const state = componentStateBehaviour(settings, cell.state)
+  const selectedState = componentStateBehaviour(settings, cell.state)
+  const state = liveFeature && !componentStateHas(selectedState, liveFeature) && !componentStateHas(selectedState, 'disabled')
+    ? selectedState + ' + ' + liveFeature : selectedState
+  const behaviours = componentVariantBehaviours(openComponent(version), cell.variant)
   const has = (feature: string) => componentStateHas(state, feature)
   const disabled = has('disabled')
-  const selected = interaction?.['aria-checked'] ?? interaction?.['aria-pressed'] ??
-    (has('selected') || has('current') || (!has('unselected') && values.selected === 'true'))
+  const selected = interaction?.['aria-selected'] ?? interaction?.['aria-checked'] ?? interaction?.['aria-pressed'] ??
+    (has('selected') || has('checked') || has('on') || has('active') || has('current') || (!has('unselected') && values.selected === 'true'))
   if (current.structure.presentation === 'text-input') return <TextInputPreview design={textInputPresentation(current, foundations, values)}
     interactive={Boolean(interaction) && !compact} state={state} interaction={interaction} onInputValue={onInputValue} onRevealChange={onRevealChange} />
   if (current.structure.presentation === 'filter-tag' || current.structure.presentation === 'filter-tag-group') {
     try {
       const project = { ...release.project, foundations: { ...foundations, colours: resolveSemanticColours(foundations.colours, release.bindings, mode) } }
-      const design = resolveFilterPresentation(current, project)
-      return <FilterTagPreview key={cell.variant + ':' + cell.size} design={design} interactive={Boolean(interaction) && !compact}
+      const { staticLabel: _staticLabel, ...design } = resolveFilterPresentation(current, project)
+      if (has('removed')) return <span className="component-specimen">Removed</span>
+      return <FilterTagPreview key={cell.variant + ':' + cell.size}
+        design={{ ...design, ...(!(behaviours.selectable || behaviours.disclosure || behaviours.removable) ? { staticLabel: true as const } : {}),
+          more: Boolean(behaviours.disclosure) }}
+        interactive={Boolean(interaction) && !compact}
         state={state} interaction={interaction} />
     } catch (error) { return <span>{error instanceof Error ? error.message : 'Filter preview unavailable.'}</span> }
   }
   const base = Object.fromEntries(Object.entries(current.structure.styles).map(([name, property]) => [name, values[property]]))
   if (current.structure.presentation === 'segment') return <SegmentSpecimen label={String(values[current.structure.content ?? 'label'] ?? '')}
-    style={segmentStyles(current, foundations, values, base)} interactive={Boolean(interaction) && !compact}
+    style={segmentStyles(current, foundations, values, base)} interactive={Boolean(interaction) && !compact && behaviours.selectable !== false}
     key={cell.variant} selected={selected === true} state={state} interaction={interaction} />
   const isButton = isButtonContract(current)
   if (mode === 'dark') Object.assign(base, componentDarkElevation(current, release.darkElevation))
@@ -128,29 +139,45 @@ export function ComponentSpecimen({ version, cell, release, mode, compact = fals
   const content = <>{settings.iconPosition !== 'Trailing' && icon}
     {measured && title ? <span className="component-measured-label">{title}</span> : title}
     {settings.iconPosition && settings.iconPosition !== 'Leading' && icon}</>
-  if (!interaction || settings.type === 'Tag') {
+  if (additionalComponentTypes.has(settings.type)) return <ComponentFamilyPreview type={settings.type} label={String(title)} content={content}
+    state={state} style={styles} behaviours={behaviours} disabled={disabled} selected={selected === true}
+    interaction={interaction} onPreviewState={onPreviewState} />
+  const interactive = interaction && (settings.type !== 'Tag' && settings.type !== 'List Item' ||
+    behaviours.actionable || behaviours.selectable || behaviours.navigation || behaviours.disclosure || behaviours.removable)
+  if (!interactive) {
     return <span {...props} {...interaction} role={accessibleName ? 'img' : undefined}>{content}</span>
   }
   if (settings.type === 'Text Input') return <input {...props} {...interaction} type="text" disabled={disabled}
     placeholder={String(title)} aria-label={String(title || 'Preview input')} />
-  return <button {...props} {...interaction} type="button" disabled={disabled} role={settings.type === 'Switch' ? 'switch' : undefined}
-    aria-label={props['aria-label'] || (String(title).trim() ? undefined : settings.type + ' preview')}>{content}</button>
+  const control = <button {...props} {...interaction} type="button" disabled={disabled || has('removed')} role={settings.type === 'Switch' ? 'switch' : undefined}
+    aria-label={props['aria-label'] || (String(title).trim() ? undefined : settings.type + ' preview')}>
+    {settings.type === 'Switch' && <span className="family-switch-track" data-on={selected || undefined} aria-hidden="true"><i /></span>}
+    {has('removed') ? 'Removed' : content}</button>
+  const expanded = interaction?.['aria-expanded'] === true
+  return behaviours.disclosure || behaviours.split ? <div className="family-preview-stack">
+    <div className="family-split-actions">{control}{behaviours.split && <button type="button" aria-label="More actions" aria-expanded={expanded}
+      disabled={disabled} onClick={() => onPreviewState?.(expanded ? 'collapsed' : 'expanded')}>⌄</button>}</div>
+    {expanded && <div className="family-preview-panel">More about {title}</div>}
+  </div> : control
 }
 
 function usePreviewInteraction(version: ComponentVersion, cell: ComponentCell) {
   const settings = openComponent(version)
+  const behaviours = componentVariantBehaviours(settings, cell.variant)
   const persistentActive = hasPersistentActiveState(settings, cell.variant)
   const base = componentStateBehaviour(settings, cell.state)
   const baseHas = (feature: string) => componentStateHas(base, feature)
   const current = selectedComponentVersion(version, cell)
-  const more = current.properties.kind?.kind === 'text' && current.properties.kind.value === 'more'
   const switchControl = settings.type === 'Switch'
-  const toggle = persistentActive || switchControl || settings.type === 'List Item' || settings.type === 'Segment' ||
-    (settings.tagBehaviour === 'filter' && !more)
-  const expandable = settings.tagBehaviour === 'filter' && more
-  const defaultSelected = baseHas('selected') || baseHas('current') || baseHas('on') || baseHas('active') ||
+  const choiceControl = settings.type === 'Choice Control'
+  const tab = settings.type === 'Tab'
+  const toggle = persistentActive || switchControl || choiceControl || tab || behaviours.selectable
+  const overlay = settings.type === 'Dialog' || settings.type === 'Tooltip'
+  const tooltip = settings.type === 'Tooltip'
+  const expandable = overlay || settings.type === 'Select' || behaviours.disclosure || behaviours.split
+  const defaultSelected = baseHas('selected') || baseHas('checked') || baseHas('current') || baseHas('on') || baseHas('active') ||
     (!baseHas('unselected') && current.properties.selected?.kind === 'text' && current.properties.selected.value === 'true')
-  const defaultExpanded = baseHas('expanded')
+  const defaultExpanded = baseHas('expanded') || baseHas('open')
   const [hovered, setHovered] = useState(false)
   const [pressed, setPressed] = useState(false)
   const [selected, setSelected] = useState(defaultSelected)
@@ -159,18 +186,27 @@ function usePreviewInteraction(version: ComponentVersion, cell: ComponentCell) {
   const [keyboardFocus, setKeyboardFocus] = useState(false)
   const [inputValue, setInputValue] = useState<{ filled: boolean; valid: boolean }>()
   const [revealed, setRevealed] = useState<boolean>()
+  const [previewState, setPreviewState] = useState<string>()
+  useEffect(() => {
+    if (!['Button', 'Select', 'File Upload'].includes(settings.type) || previewState !== 'loading') return
+    const timer = setTimeout(() => setPreviewState(settings.type === 'Select' ? undefined : 'success'), 650)
+    return () => clearTimeout(timer)
+  }, [previewState, settings.type])
   const states = variantComponentStates(settings, cell.variant)
   const selectedDisabled = baseHas('disabled')
   const features = new Set(base.split(' + ').filter(feature => !['default', 'hover', 'focus', 'focus visible', 'pressed'].includes(feature)))
   if (toggle) {
-    for (const feature of ['active', 'on', 'off', 'selected', 'unselected']) features.delete(feature)
-    if (persistentActive) { if (selected) features.add('active') }
+    for (const feature of ['active', 'on', 'off', 'selected', 'unselected', 'checked', 'unchecked']) features.delete(feature)
+    if (selected !== defaultSelected) features.delete('mixed')
+    if (persistentActive) { if (selected) features.add('active'); features.add(selected ? 'on' : 'off') }
     else if (switchControl) features.add(selected ? 'on' : 'off')
+    else if (choiceControl && !behaviours.radio) features.add(selected ? 'checked' : 'unchecked')
     else features.add(selected ? 'selected' : 'unselected')
   }
+  const visible = tooltip ? defaultExpanded || hovered || focused : expanded
   if (expandable) {
-    features.delete('expanded'); features.delete('collapsed')
-    features.add(expanded ? 'expanded' : 'collapsed')
+    for (const feature of ['expanded', 'collapsed', 'open', 'closed']) features.delete(feature)
+    features.add(overlay ? visible ? 'open' : 'closed' : visible ? 'expanded' : 'collapsed')
   }
   if (inputValue) {
     for (const feature of ['empty', 'filled', 'valid', 'invalid', 'error']) features.delete(feature)
@@ -182,27 +218,39 @@ function usePreviewInteraction(version: ComponentVersion, cell: ComponentCell) {
     features.delete('revealed'); features.delete('masked')
     features.add(revealed ? 'revealed' : 'masked')
   }
+  if (previewState) {
+    for (const feature of ['loading', 'success', 'error', 'dismissed', 'visible', 'empty', 'filled', 'no results']) features.delete(feature)
+    features.add(previewState)
+  }
   if (pressed) features.add('pressed')
   if (hovered) features.add('hover')
   if (focused) features.add('focus')
   if (keyboardFocus) features.add('focus visible')
-  const changed = selected !== defaultSelected || expanded !== defaultExpanded || inputValue !== undefined || revealed !== undefined
+  const changed = selected !== defaultSelected || visible !== defaultExpanded || inputValue !== undefined || revealed !== undefined || previewState !== undefined
   const state = selectedDisabled || (!changed && !pressed && !hovered && !focused) ? cell.state
     : matchingPreviewState(states.map(name => ({ name, behaviour: componentStateBehaviour(settings, name) })), features)
       ?? (changed ? states.find(name => componentStateBehaviour(settings, name) === 'default') : undefined) ?? cell.state
   const releasePress = () => setPressed(false)
   const interaction: HTMLAttributes<HTMLElement> = {
-    ...(toggle ? {
-      ...(switchControl || settings.type === 'Segment' ? { 'aria-checked': selected } : { 'aria-pressed': selected }),
-      onClick: () => setSelected(value => settings.type === 'Segment' || !value),
-    } : {}),
-    ...(expandable ? { 'aria-expanded': expanded, onClick: () => setExpanded(value => !value) } : {}),
+    ...(toggle ? tab ? { 'aria-selected': selected } : switchControl || choiceControl || settings.type === 'Segment'
+      ? { 'aria-checked': selected } : { 'aria-pressed': selected } : {}),
+    ...(expandable ? { 'aria-expanded': visible } : {}),
+    onClick: () => {
+      if (toggle) setSelected(value => (settings.type === 'Segment' && !behaviours.multiple) || tab || behaviours.radio || !value)
+      if (expandable && !tooltip && !behaviours.split) setExpanded(value => !value)
+      if (behaviours.removable) setPreviewState('removed')
+      if (settings.type === 'Button' && behaviours.async) setPreviewState('loading')
+      if (settings.type === 'Select' && behaviours.async) setPreviewState(expanded ? undefined : 'loading')
+    },
     onPointerEnter: event => { if (event.pointerType !== 'touch') setHovered(true) },
     onPointerLeave: () => { setHovered(false); releasePress() },
     onPointerDown: event => { if (event.button === 0) { setKeyboardFocus(false); setPressed(true) } },
     onPointerUp: releasePress,
     onPointerCancel: releasePress,
-    onFocus: event => { setFocused(true); setKeyboardFocus(event.currentTarget.matches(':focus-visible')) },
+    onFocus: event => {
+      setFocused(true); setKeyboardFocus(event.currentTarget.matches(':focus-visible'))
+      if (tab && !behaviours.manual) setSelected(true)
+    },
     onBlur: () => { setFocused(false); setKeyboardFocus(false); releasePress() },
     onKeyDown: event => {
       setKeyboardFocus(event.currentTarget.matches(':focus-visible'))
@@ -211,23 +259,31 @@ function usePreviewInteraction(version: ComponentVersion, cell: ComponentCell) {
     onKeyUp: releasePress,
   }
   return { previewCell: { ...cell, state }, keyboardFocused: !selectedDisabled && keyboardFocus, interaction,
-    onInputValue: (filled: boolean, valid: boolean) => setInputValue({ filled, valid }), onRevealChange: setRevealed }
+    onInputValue: (filled: boolean, valid: boolean) => setInputValue({ filled, valid }), onRevealChange: setRevealed, liveFeature: previewState,
+    onPreviewState: (state: string | undefined) => {
+      if (state === 'expanded' || state === 'collapsed') setExpanded(state === 'expanded')
+      else {
+        if (state === 'dismissed' && settings.type === 'Dialog') setExpanded(false)
+        setPreviewState(state)
+      }
+    } }
 }
 
 export function InteractiveCompositionSpecimen({ version, release, mode }: {
   version: ComponentVersion; release: FoundationRelease; mode: PreviewMode
 }) {
   const cell = firstComponentCell(openComponent(version))
-  const { previewCell, keyboardFocused, interaction, onInputValue, onRevealChange } = usePreviewInteraction(version, cell)
+  const { previewCell, keyboardFocused, interaction, onInputValue, onRevealChange, onPreviewState, liveFeature } = usePreviewInteraction(version, cell)
   return <ComponentSpecimen version={version} cell={previewCell} release={release} mode={mode}
-    keyboardFocused={keyboardFocused} interaction={interaction} onInputValue={onInputValue} onRevealChange={onRevealChange} />
+    keyboardFocused={keyboardFocused} interaction={interaction} onInputValue={onInputValue} onRevealChange={onRevealChange}
+    onPreviewState={onPreviewState} liveFeature={liveFeature} />
 }
 
 export function InteractiveComponentPreview({ version, cell, release, mode, zoom, measure }: {
   version: ComponentVersion; cell: ComponentCell; release: FoundationRelease; mode: PreviewMode
   zoom: number; measure: boolean
 }) {
-  const { previewCell, keyboardFocused, interaction, onInputValue, onRevealChange } = usePreviewInteraction(version, cell)
+  const { previewCell, keyboardFocused, interaction, onInputValue, onRevealChange, onPreviewState, liveFeature } = usePreviewInteraction(version, cell)
   const current = selectedComponentVersion(version, previewCell)
   const dimensions = isButtonContract(current) ? buttonDimensions(current) : []
   const values = measure ? resolvedComponentBindings(current, release.project.foundations, release.bindings, mode) : {}
@@ -249,7 +305,7 @@ export function InteractiveComponentPreview({ version, cell, release, mode, zoom
   }
   const specimen = <ComponentSpecimen version={version} cell={previewCell} release={release} mode={mode}
     keyboardFocused={keyboardFocused} measured={measurements.length > 0} interaction={interaction}
-    onInputValue={onInputValue} onRevealChange={onRevealChange} />
+    onInputValue={onInputValue} onRevealChange={onRevealChange} onPreviewState={onPreviewState} liveFeature={liveFeature} />
   return <>
     <div className="component-canvas" data-mode={mode} tabIndex={0} role="group" aria-label="Component preview canvas"
       onKeyDown={event => {

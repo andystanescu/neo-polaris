@@ -114,6 +114,7 @@ button.component-specimen[data-interactive="true"]:enabled { cursor: pointer; }
 .component-cell-marker { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
 .component-binding-editor { display: grid; gap: 10px; padding-block-end: 6px; }
 .component-input-property { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
+.variant-behaviours { display: grid; gap: 8px; min-width: 0; border: 0; padding: 0; margin: 0; }
 .component-inline-settings {
   display: grid;
   gap: 8px;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addComponentAxis, addInputContractProperty, availableComponentStates, changeComponentBinding, changeComponentCellDetails,
-  changeInputOption, configureInputVariant, selectedInputProperties,
+import { addComponentAxis, addInputContractProperty, availableComponentStates, changeComponentBinding, changeComponentCellDetails, changeVariantBehaviour,
+  changeInputOption, configureInputVariant, makeTextInputFamily, removeInputContractProperty, selectedInputProperties,
   changePersistentActiveState, componentCellKey, componentCells, componentChecks, componentStateBehaviour, componentStateLabel, componentStateRows, firstComponentCell,
   componentTypes, figmaIconButtonId, hasPersistentActiveState, makeComponentVersion, makeIconButtonVersion, openComponent, publishedBindingOptions, removeComponentAxis, renameComponentAxis,
   selectedComponentVersion, showsComponentFocus, variantComponentStates } from '../src/domain/component-editor.ts'
@@ -32,9 +32,60 @@ test('locally authored inputs can add built-in properties and configure a varian
   assert.equal(selectedComponentVersion(version, text).properties.height.value, '112px')
   assert.equal(selectedComponentVersion(version, password).properties.height.value, '44px')
   assert.equal(selectedComponentVersion(version, password).properties.inputFormat.value, 'password')
-  assert.deepEqual(variantComponentStates(openComponent(version), 'Text'), ['Default', 'Focus', 'Error', 'Disabled'])
+  assert.deepEqual(variantComponentStates(openComponent(version), 'Text'), ['Default', 'Focus', 'Filled', 'Disabled'])
   version = renameComponentAxis(version, 'variants', 'Password', 'Secret')
   assert.deepEqual(selectedInputProperties(openComponent(version), 'Secret', 'password'), ['inputFormat', 'startMasked'])
+})
+
+test('removing behavior restores defaults in every size and state of just one variant', () => {
+  const foundations = { colours: {}, spacing: {}, radii: {}, breakpoints: {} }
+  let version = makeTextInputFamily('field', 'Name', foundations)
+  const text = { variant: 'Text', size: 'M', state: 'Default' }
+  const textarea = { ...text, variant: 'Textarea' }
+  version = addComponentAxis(version, textarea, 'sizes', 'Large')
+  version = changeInputOption(version, text, 'required', 'true')
+  version = changeInputOption(version, textarea, 'required', 'true')
+  version = changeInputOption(version, textarea, 'maxLength', '40')
+  version = removeInputContractProperty(version, { ...text, state: 'Focus', size: 'Large' }, 'required', foundations)
+  version = removeInputContractProperty(version, textarea, 'maxLength', foundations)
+  for (const cell of componentCells(openComponent(version))) {
+    const properties = selectedComponentVersion(version, cell).properties
+    if (cell.variant === 'Text') assert.equal(properties.required, undefined)
+    if (cell.variant === 'Textarea') {
+      assert.equal(properties.required.value, 'true')
+      assert.equal(properties.maxLength.value, '280')
+    }
+  }
+  assert.ok(!selectedInputProperties(openComponent(version), 'Text', 'text').includes('required'))
+  assert.ok(selectedInputProperties(openComponent(version), 'Textarea', 'textarea').includes('required'))
+  assert.ok(!selectedInputProperties(openComponent(version), 'Textarea', 'textarea').includes('maxLength'))
+  const readded = addInputContractProperty(version, textarea, 'maxLength')
+  assert.equal(selectedComponentVersion(readded, textarea).properties.maxLength.value, '280')
+})
+
+test('removing Input type restores the variant preset and removing a custom property preserves siblings', () => {
+  const foundations = { colours: {}, spacing: {}, radii: {}, breakpoints: {} }
+  let version = makeTextInputFamily('family', 'Name', foundations)
+  const search = { variant: 'Search', size: 'M', state: 'Default' }
+  const text = { ...search, variant: 'Text' }
+  version = addInputContractProperty(version, search, 'inputFormat')
+  version = configureInputVariant(version, 'Search', 'password', foundations)
+  version = renameComponentAxis(version, 'variants', 'Search', 'Find')
+  const find = { ...search, variant: 'Find' }
+  version = removeInputContractProperty(version, find, 'inputFormat', foundations)
+  assert.equal(selectedComponentVersion(version, find).properties.inputFormat.value, 'search')
+  const settings = openComponent(version)
+  version = { ...version, editor: { ...settings,
+    parts: settings.parts.map(part => part.id === 'input-behaviour' ? { ...part, properties: ['submitWith'] } : part),
+    custom: [...settings.custom, { name: 'submitWith', kind: 'choice', options: ['Enter', 'Space'] }],
+  } }
+  version = changeComponentBinding(version, text, 'submitWith', { kind: 'text', value: 'Space' }, 'variant')
+  version = changeComponentBinding(version, find, 'submitWith', { kind: 'text', value: 'Space' }, 'variant')
+  version = removeInputContractProperty(version, find, 'submitWith', foundations)
+  assert.equal(selectedComponentVersion(version, find).properties.submitWith.value, 'Enter')
+  assert.equal(selectedComponentVersion(version, text).properties.submitWith.value, 'Space')
+  assert.deepEqual(openComponent(version).removedInputCustomProperties.Find, ['submitWith'])
+  assert.deepEqual(openComponent(addInputContractProperty(version, find, 'submitWith')).removedInputCustomProperties.Find, [])
 })
 
 test('new matrix cells copy the selected cell and keep later edits isolated', () => {
@@ -223,10 +274,45 @@ test('state choices are type-specific and a combined state matches selection and
   assert.equal(matchingPreviewState(candidates, new Set(['selected', 'focus'])), 'Focus')
   assert.equal(matchingPreviewState(candidates, new Set(['selected'])), 'Selected')
   const input = makeComponentVersion('new-input', 'Text', 'Text Input')
-  assert.ok(availableComponentStates(openComponent(input)).includes('Filled + Invalid + Focus visible'))
+  assert.ok(!availableComponentStates(openComponent(input)).includes('Filled + Invalid + Focus visible'))
+  const validating = changeVariantBehaviour(input, 'Text', 'validation', true)
+  assert.ok(availableComponentStates(openComponent(validating)).includes('Filled + Invalid + Focus visible'))
   assert.ok(!availableComponentStates(openComponent(input)).includes('Selected'))
   const toggle = makeComponentVersion('new-switch', 'Switch', 'Switch')
   assert.ok(availableComponentStates(openComponent(toggle)).includes('On + Disabled'))
+})
+
+test('variant capabilities gate states across the catalog and preserve dormant cell edits', () => {
+  assert.equal(componentTypes.length, 18)
+  for (const type of componentTypes) {
+    const version = makeComponentVersion('test-' + type, type, type)
+    assert.ok(firstComponentCell(openComponent(version)).state)
+    assert.ok(!availableComponentStates(openComponent(version)).includes('Disabled + Pressed'))
+  }
+  let version = makeComponentVersion('row', 'Example row', 'List Item')
+  const primary = firstComponentCell(openComponent(version))
+  version = addComponentAxis(version, primary, 'variants', 'Another row')
+  assert.ok(!availableComponentStates(openComponent(version), undefined, primary.variant).includes('Selected + Focus visible'))
+  version = changeVariantBehaviour(version, primary.variant, 'selectable', true)
+  const state = 'Selected + Focus visible'
+  assert.ok(availableComponentStates(openComponent(version), undefined, primary.variant).includes(state))
+  assert.ok(!availableComponentStates(openComponent(version), undefined, 'Another row').includes(state))
+  version = addComponentAxis(version, primary, 'states', state)
+  const combined = { ...primary, state }
+  const label = { kind: 'text', value: 'Keep me' }
+  version = changeComponentBinding(version, combined, 'label', label)
+  version = changeVariantBehaviour(version, primary.variant, 'selectable', false)
+  assert.ok(!variantComponentStates(openComponent(version), primary.variant).includes(state))
+  version = changeVariantBehaviour(version, primary.variant, 'selectable', true)
+  assert.deepEqual(selectedComponentVersion(version, combined).properties.label, label)
+  let choice = makeComponentVersion('choice-control', 'Choice', 'Choice Control')
+  const variant = firstComponentCell(openComponent(choice)).variant
+  choice = changeVariantBehaviour(choice, variant, 'mixed', true)
+  assert.ok(availableComponentStates(openComponent(choice)).includes('Mixed'))
+  choice = changeVariantBehaviour(choice, variant, 'radio', true)
+  assert.ok(!availableComponentStates(openComponent(choice)).includes('Mixed'))
+  assert.ok(!availableComponentStates(openComponent(choice)).includes('Checked'))
+  assert.ok(availableComponentStates(openComponent(choice)).includes('Selected'))
 })
 test('shared state rows are ordered and active cells follow variant eligibility', () => {
   const initial = makeComponentVersion('component-example', 'Example')

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
-import { addComponentAxis, addInputContractProperty, availableComponentStates, changeComponentBinding, changeComponentCellDetails, configureInputVariant,
+import { addComponentAxis, addInputContractProperty, availableComponentStates, changeComponentBinding, changeComponentCellDetails, changeVariantBehaviour,
+  componentVariantBehaviours, configureInputVariant,
   changePersistentActiveState, componentCellKey, componentCellLabel, componentCells,
   changeInputOption, changeTagBehaviour, componentChecks, componentConsumers, componentParts, componentStateBehaviour, componentStateLabel, componentTypes, figmaIconButtonId,
   firstComponentCell, hasPersistentActiveState, makeComponentVersion, makeIconButtonVersion, makeLocalTextInput, makeTextInputFamily, selectedInputProperties,
@@ -20,7 +21,8 @@ import { PageHeader, SaveStatus } from './page-header.tsx'
 import { FigmaDraftDetails } from './figma-draft-details.tsx'
 import { makeSegmentVersion } from '../domain/segmented-pattern.ts'
 import { figmaFilterTagId, tagBehaviour } from '../domain/filter-tag-design.ts'
-import { figmaInputVersion, figmaTextInputId, inputBehaviourPart, inputOptions, inputOptionKeys, inputOptionValue, inputVariants, inputVariantSources,
+import { mappedFigmaComponentDraft } from '../domain/figma-component-types.ts'
+import { figmaInputVersion, figmaTextInputId, inputBehaviourPart, inputFormatChoices, inputOptions, inputOptionKeys, inputOptionValue, inputVariantSources,
   keyboardEventShortcut, parseInputShortcut, textInputFormat, type InputContractProperty, type InputFormat, type InputOption } from '../domain/text-input-design.ts'
 import { NumberInput, SelectControl, TextArea, TextInput, SelectInput } from './form-fields.tsx'
 import { IconButton } from './icon-button.tsx'
@@ -42,16 +44,10 @@ import { tokenPath } from './token-mapping-row.tsx'
 import { appearanceLabels, ComponentChecksList, ComponentEditorRow, ComponentVersionField,
   EditorOptionGroup, EditorPanel, InteractiveComponentPreview, VariantMatrix, type FoundationRelease, type PreviewMode } from './component-editor-controls.tsx'
 import { ComponentDocs, ComponentManualChecks, componentHistoryChanges } from './component-editor-details.tsx'
+import { behaviourDefinitions, componentTypeDefinitions, type ComponentBehaviour, type ComponentBehaviours } from '../domain/component-states.ts'
+import { additionalComponentTypes } from './component-family-preview.tsx'
 
 const tabs = ['Editor', 'Docs', 'Accessibility', 'Code', 'History'] as const
-const componentTypeDescriptions: Record<ComponentType, string> = {
-  Button: 'Triggers an action',
-  'Text Input': 'Lets people enter text',
-  Switch: 'Turns a setting on or off',
-  'List Item': 'Displays an entry in a list',
-  Tag: 'Labels an item or toggles a filter',
-  Segment: 'Represents an option in a segmented control',
-}
 const groups = ['Bindings', 'Component', 'Documentation', 'Accessibility']
 const criteria = [
   { label: '1.4.3 Contrast (minimum)', check: 'Label on fill' },
@@ -116,9 +112,10 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
   })
   const configuredKey = inputInitial ? key + (key === figmaTextInputId ? '/variants' : '/configured') : configuredFilterTagDraftKey
   const configuredLabel = inputInitial ? entity!.name : 'Filter Tag'
+  const [mappedInitial] = useState(() => entity && !inputInitial ? mappedFigmaComponentDraft(entity, release.project.foundations) : undefined)
   const [initial] = useState(() => entity?.id === figmaIconButtonId
     ? makeIconButtonVersion(entity.id, release.project.foundations)
-    : inputInitial ?? makeComponentVersion(entity?.id ?? 'component-' + crypto.randomUUID(), entity?.name ?? 'New component'))
+    : inputInitial ?? mappedInitial ?? makeComponentVersion(entity?.id ?? 'component-' + crypto.randomUUID(), entity?.name ?? 'New component'))
   const [selected, setSelected] = useState(versions[0]?.id ?? '')
   const [draft, setDraft] = useState<ComponentWorkingDraft | undefined>(() => persistDraft ? readComponentDraft(workspace, key) : undefined)
   const [configuredDraft, setConfiguredDraft] = useState<ComponentWorkingDraft | undefined>(() => persistDraft && (inputInitial || key === figmaFilterTagId)
@@ -138,6 +135,7 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
   const saved = useConfiguredDraft ? versions.find(version => version.id === reviewedVersionId) ?? configured!
     : versions.find(version => version.id === selected) ?? versions[0] ?? initial
   const activeDraft = keptDraft ? undefined : useConfiguredDraft ? configuredDraft : draft
+  const unclassified = Boolean(entity?.figmaDraft && !activeDraft && !versions.length && !inputInitial && !mappedInitial)
   const draftOptions = splitDrafts ? [
     ...(configuredDraft || !configuredSaved ? [{ id: 'configured-draft', label: configuredLabel + ' working draft', status: 'Draft' as const,
       meta: configuredDraft ? 'Unsaved changes' : 'Ready to edit' }] : []),
@@ -177,8 +175,11 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
   const [dialogError, setDialogError] = useState('')
   const [customProperty, setCustomProperty] = useState(false)
   const [persistentActive, setPersistentActive] = useState(false)
+  const [variantBehaviours, setVariantBehaviours] = useState<ComponentBehaviours>({})
   const choosingState = (modal?.kind === 'axis' || modal?.kind === 'renameAxis') && modal.axis === 'states'
   const editingButtonVariant = (modal?.kind === 'axis' || modal?.kind === 'renameAxis') && modal.axis === 'variants' && settings.type === 'Button'
+  const editingVariant = (modal?.kind === 'axis' || modal?.kind === 'renameAxis') && modal.axis === 'variants'
+  const behaviourOptions: readonly ComponentBehaviour[] = componentTypeDefinitions[settings.type].behaviours
   const stateOptions = choosingState ? availableComponentStates(settings, modal.kind === 'renameAxis' ? modal.value : undefined,
     modal.kind === 'axis' ? cell.variant : undefined) : []
   const panelId = useId()
@@ -301,6 +302,9 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     setDialogError('')
     setCustomProperty(false)
     setPersistentActive(next?.kind === 'renameAxis' && next.axis === 'variants' && hasPersistentActiveState(settings, next.value))
+    if ((next?.kind === 'renameAxis' || next?.kind === 'axis') && next.axis === 'variants') {
+      setVariantBehaviours(componentVariantBehaviours(settings, next.kind === 'renameAxis' ? next.value : cell.variant))
+    }
     setModal(next)
   }
   function selectVersion(next: ComponentVersion) {
@@ -327,7 +331,9 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     if (modal.kind === 'axis') {
       const next = addComponentAxis(version, cell, modal.axis, label, editingButtonVariant ? { persistentActive } : undefined)
       if (next === version) { setDialogError('Enter a unique name.'); return }
-      revise(next)
+      revise(editingVariant ? behaviourOptions.reduce((draft, behaviour) => variantBehaviours[behaviour] ===
+        componentVariantBehaviours(openComponent(draft), label)[behaviour] ? draft
+        : changeVariantBehaviour(draft, label, behaviour, Boolean(variantBehaviours[behaviour])), next) : next)
       const nextCell = { ...cell, [axisLabel[modal.axis]]: label }
       const nextSettings = openComponent(next)
       const states = variantComponentStates(nextSettings, nextCell.variant)
@@ -343,6 +349,10 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
         if (cell[field] === modal.value) setSelection({ ...cell, [field]: label })
       }
       if (editingButtonVariant) next = changePersistentActiveState(next, label, persistentActive)
+      if (editingVariant) for (const behaviour of behaviourOptions) {
+        const enabled = Boolean(variantBehaviours[behaviour])
+        if (enabled !== Boolean(componentVariantBehaviours(openComponent(next), label)[behaviour])) next = changeVariantBehaviour(next, label, behaviour, enabled)
+      }
       if (next !== version) revise(next)
     } else if (modal.kind === 'renameComponent') {
       if (!label) { setDialogError('Enter a component name.'); return }
@@ -399,7 +409,8 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
       const template = modal.type === 'Segment' ? makeSegmentVersion(version.entityId, name, release.project.foundations)
         : modal.type === 'Text Input' ? makeLocalTextInput(version.entityId, name, release.project.foundations)
         : makeComponentVersion(version.entityId, name, modal.type)
-      if (template.structure.presentation || version.structure.presentation) {
+      if (unclassified || template.structure.presentation || version.structure.presentation || additionalComponentTypes.has(modal.type) ||
+        additionalComponentTypes.has(settings.type)) {
         const label = version.structure.content ? version.properties[version.structure.content] : undefined
         const next = { ...version, properties: { ...template.properties, ...(label?.kind === 'text' ? { label } : {}) },
           structure: template.structure, editor: { ...template.editor!, documentation: settings.documentation ?? {} },
@@ -546,7 +557,7 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     {inputProperties.includes('inputFormat') && inputPropertyRow('inputFormat', 'Input type', <div className="component-binding-editor" data-binding-editor="inputFormat">
       <SelectInput label="Input type" value={inputFormat} onChange={event =>
         revise(configureInputVariant(version, cell.variant, event.currentTarget.value as InputFormat, release.project.foundations))}>
-        {Object.entries(inputVariants).map(([label, format]) => <option key={format} value={format}>{label}</option>)}
+        {Object.entries(inputFormatChoices).map(([label, format]) => <option key={format} value={format}>{label}</option>)}
       </SelectInput>
     </div>)}
     {inputOptionKeys(inputFormat).filter(key => inputProperties.includes(key)).map(renderInputOption)}
@@ -585,6 +596,11 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     <h3>Versions</h3><p className="component-note">Saving creates a draft version. Publish a saved version from History.</p>
     <a href={route + '/history'}>Compare in History</a>
   </EditorPanel>
+  const typeControl = <SelectControl aria-label="Component type" leadingIcon={selectLayers} minMenuWidth={320} useAvailableHeight
+    value={unclassified ? '' : settings.type} placeholder="Choose a component type" disabled={keptDraft}
+    onChange={event => open({ kind: 'type', type: event.currentTarget.value as ComponentType })}>
+    {componentTypes.map(type => <option key={type} data-description={componentTypeDefinitions[type].description}>{type}</option>)}
+  </SelectControl>
 
   return <>
     <PageHeader title={name.trim() || 'New component'} id="workspace-home" titleRef={titleRef}
@@ -617,10 +633,10 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
       editable={{
         discard: { disabled: !dirty, disabledReason: 'There are no unsaved changes.', onClick: () => update(undefined) },
         download: tab === 'Docs' ? { label: 'Download Markdown', onClick: () => docsDownload.current?.download() }
-          : { label: 'Download React', disabled: !download, disabledReason: 'Resolve missing Foundation tokens before exporting.',
+          : { label: 'Download React', disabled: unclassified || !download, disabledReason: unclassified ? 'Choose a component type before exporting.' : 'Resolve missing Foundation tokens before exporting.',
             onClick: () => { if (download) downloadReact(download) } },
-        save: { label: 'Save version', onClick: save, disabled: Boolean(saved.id && !dirty),
-          disabledReason: 'There are no unsaved changes.' },
+        save: { label: 'Save version', onClick: save, disabled: unclassified || Boolean(saved.id && !dirty),
+          disabledReason: unclassified ? 'Choose a component type before saving.' : 'There are no unsaved changes.' },
       }} tabs={{ active: tabId, panelId, items: tabs.map(label => ({ label, id: label.toLowerCase(), href: route + '/' + label.toLowerCase() })), label: 'Component views' }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + tabId} tabIndex={0}>
       <VersionIssues issues={[!name.trim() ? 'This component will be saved as Untitled component.' : undefined,
@@ -628,6 +644,10 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
       {(keptDraft || earlierDraft) && <p className="component-note">{keptDraft ? `Reviewing saved version v${saved.number}. Choose a draft in Version to resume editing.`
         : editingEarlierDraft ? `Editing the earlier draft. Switch in Version to work on the configured ${configuredLabel}.`
           : `Your earlier draft is available in Version. Edits here are kept in the ${configuredLabel} working draft.`}</p>}
+      {unclassified ? <EditorPanel title={name} action={typeControl}>
+        <p className="component-note">This Figma draft has no matching component type. Choose a type to configure it.</p>
+        {entity?.figmaDraft && <FigmaDraftDetails source={entity.figmaDraft} />}
+      </EditorPanel> : <>
       {tab === 'Editor' && <div className="detailed-component-layout">
         <div className="component-editor-column">
           <EditorPanel title={(version.structure.presentation === 'segment' ? 'Segment' : settings.type) + ' contract'} badge={settings.parts.length + ' parts'}>
@@ -650,10 +670,7 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
           <EditorPanel title={name.trim() || 'New component'} className="component-canvas-panel"
             titleAction={!keptDraft && <IconButton variant="tertiary" label="Rename component" aria-haspopup="dialog"
               onClick={() => open({ kind: 'renameComponent' })}><img src={pencil} alt="" width={16} height={16} /></IconButton>}
-            action={<SelectControl aria-label="Component type" leadingIcon={selectLayers} value={settings.type} disabled={keptDraft}
-              onChange={event => open({ kind: 'type', type: event.currentTarget.value as ComponentType })}>
-              {componentTypes.map(type => <option key={type} data-description={componentTypeDescriptions[type]}>{type}</option>)}
-            </SelectControl>}>
+            action={typeControl}>
             <div className="component-canvas-controls">{modeOptions}<div className="component-canvas-actions">
               {settings.type === 'Tag' && <SelectInput label="Tag behaviour" value={tagBehaviour(version)} disabled={keptDraft}
                 onChange={event => {
@@ -715,9 +732,10 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
           return target ? componentHistoryChanges(versions.find(item => item.id === from), target, route) : []
         }} {...(!keptDraft ? { onRestoreVersion: id => { const version = versions.find(item => item.id === id); if (version) open({ kind: 'restore', version }) } } : {})}
         onPublish={id => { const version = versions.find(item => item.id === id && !item.publishedAt); if (version) open({ kind: 'publish', version }) }} />}
+      </>}
     </div>
     {modal && <TypographyDialog title={modal.kind === 'axis' ? 'Add ' + axisLabel[modal.axis]
-      : modal.kind === 'renameAxis' ? (choosingState ? 'Change state' : editingButtonVariant ? 'Edit variant' : 'Rename ' + axisLabel[modal.axis]) : modal.kind === 'renameComponent' ? 'Rename component'
+      : modal.kind === 'renameAxis' ? (choosingState ? 'Change state' : editingVariant ? 'Edit variant' : 'Rename ' + axisLabel[modal.axis]) : modal.kind === 'renameComponent' ? 'Rename component'
       : modal.kind === 'removeAxis' ? 'Remove ' + axisLabel[modal.axis] + ' “' + (modal.axis === 'states' ? componentStateLabel(modal.value) : modal.value) + '”?' : modal.kind === 'warning' ? 'Accept this warning?'
       : modal.kind === 'switch' ? 'Switch versions?' : modal.kind === 'restore' ? 'Restore as draft?' : modal.kind === 'property' ? 'Add property'
       : modal.kind === 'part' ? 'Add custom part' : modal.kind === 'type' ? 'Change to ' + modal.type + '?' : 'Publish component version?'}
@@ -747,6 +765,12 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
           <Switch label="Persistent active state" checked={persistentActive} onChange={setPersistentActive} />
           <p className="component-note">The button stays active after activation. The variant gets cells in the Active, Active Hover, and Active Focus rows when those rows exist.</p>
         </>}
+        {editingVariant && behaviourOptions.length > 0 && <fieldset className="variant-behaviours">
+          <legend>Behaviours</legend>
+          {behaviourOptions.filter(behaviour => behaviour !== 'mixed' || !variantBehaviours.radio).map(behaviour =>
+            <Switch key={behaviour} label={behaviourDefinitions[behaviour].label} checked={Boolean(variantBehaviours[behaviour])}
+              onChange={enabled => setVariantBehaviours(previous => ({ ...previous, [behaviour]: enabled }))} />)}
+        </fieldset>}
         {addingInputProperty && !customProperty && <SelectInput label="Property" name="inputProperty" required defaultValue=""
           {...(dialogError ? { error: dialogError } : {})} onChange={event => {
             if (event.currentTarget.value === 'custom') setCustomProperty(true)
@@ -765,7 +789,7 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
         <footer className="type-dialog-actions"><button type="button" className="onboarding-button" onClick={() => setModal(undefined)}>Cancel</button>
           <button className="onboarding-button" data-primary="true" type="submit">{modal.kind === 'publish' ? 'Publish' : modal.kind === 'warning'
             ? 'Accept' : modal.kind === 'restore' ? 'Restore' : modal.kind === 'removeAxis' ? 'Remove'
-              : modal.kind === 'renameAxis' || modal.kind === 'renameComponent' ? choosingState ? 'Change' : editingButtonVariant ? 'Save changes' : 'Rename'
+              : modal.kind === 'renameAxis' || modal.kind === 'renameComponent' ? choosingState ? 'Change' : editingVariant ? 'Save changes' : 'Rename'
                 : modal.kind === 'type' || modal.kind === 'switch' ? 'Continue' : 'Add'}</button></footer>
       </form>
     </TypographyDialog>}

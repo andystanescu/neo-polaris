@@ -1,6 +1,6 @@
 export const touchDropdownLayout = '(width < 680px), (pointer: coarse)'
 
-export function dropdownBounds(trigger: HTMLElement, preferredWidth: number, fieldBottom?: number) {
+export function dropdownBounds(trigger: HTMLElement, preferredWidth: number, fieldBottom?: number, belowOnly = false) {
   const rect = trigger.getBoundingClientRect()
   const viewport = window.visualViewport
   const viewTop = viewport?.offsetTop ?? 0
@@ -12,7 +12,7 @@ export function dropdownBounds(trigger: HTMLElement, preferredWidth: number, fie
   const anchorTop = Math.min(rect.top, viewBottom)
   const below = viewBottom - anchorBottom - 2 * inset
   const above = anchorTop - viewTop - 2 * inset
-  const flip = below < 260 && above > below
+  const flip = !belowOnly && below < 260 && above > below
   const width = Math.max(0, Math.min(preferredWidth, viewRight - viewLeft - 2 * inset))
   const left = Math.max(viewLeft + inset, Math.min(rect.left, viewRight - inset - width))
   return { left: left + 'px', width: width + 'px', top: flip ? 'auto' : (anchorBottom + inset) + 'px',

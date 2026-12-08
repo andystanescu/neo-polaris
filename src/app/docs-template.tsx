@@ -207,7 +207,7 @@ export function DocsTemplate({ name, route, section, defaultSection = 'overview'
               title={entry.title} selected={entry.id === id} status={entry.status} meta={readOnly ? '' : meta(entry)} />)}</ul>
           </div>
         })}
-        {!readOnly && !component && <p className="doc-muted doc-outline-note">Every Polaris doc uses these 12 sections in four groups. Foundations use Scale and Tokens &amp; modes for sections 2 and 3.</p>}
+        {!readOnly && !component && <p className="doc-muted doc-outline-note">Every Polaris doc uses these 12 sections in four groups. Sections 2 and 3 are {content.anatomy?.title ?? 'Scale'} and {content.variants?.title ?? 'Tokens & modes'}.</p>}
       </nav>
       {libraryHref && <aside className="onboarding-panel doc-library-card"><h2>Doc page</h2>
         <p className="doc-muted">Read the saved documentation in the Library. Draft edits stay in the workspace until you save a version.</p>

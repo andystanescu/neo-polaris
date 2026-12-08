@@ -11,7 +11,7 @@ export function textInputReactRuntime(assets?: TextInputExportAssets): string {
 
 type InputDesign = {
   password: boolean; search: boolean; label: string; placeholder: string; error: string; helper: string; state: string
-  multiline: boolean; showCounter: boolean; maxLength?: number
+  multiline: boolean; showCounter: boolean; maxLength?: number; pattern?: string
   behaviour: { required: boolean; readOnly: boolean; startMasked: boolean; showVisibilityToggle: boolean; showClear: boolean;
     minRows: number; maxRows: number; growth: 'fixed' | 'resize' | 'auto'; autoComplete: string;
     inputMode: InputHTMLAttributes<HTMLInputElement>['inputMode']; shortcut?: { mac: string; other: string } }
@@ -78,7 +78,7 @@ function InputDesignField({ design, options = {} }: { design: InputDesign; optio
     field.dispatchEvent(new Event('input', { bubbles: true }))
     field.focus()
   }
-  const field = createElement('input', { ...input, id, placeholder, disabled, ref: fieldRef, value, defaultValue, maxLength, required, readOnly, inputMode,
+  const field = createElement('input', { pattern: design.pattern, ...input, id, placeholder, disabled, ref: fieldRef, value, defaultValue, maxLength, required, readOnly, inputMode,
     type: design.search ? 'search' : design.password && !revealed ? 'password' : 'text', style: design.valueStyle,
     'aria-label': input['aria-label'] ?? (design.search && !input['aria-labelledby'] ? label : undefined),
     'aria-keyshortcuts': design.search ? chord : input['aria-keyshortcuts'],

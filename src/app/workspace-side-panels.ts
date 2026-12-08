@@ -2,7 +2,7 @@ const sidePanelSelector = [
   '.home-side', '.palette-context', '.semantic-token-details', '.matrix-side-panel',
   '.docs-layout[data-reader="false"] > .doc-inspector', '.history-layout > .history-inspector',
   '.type-style-editor', '.type-scale-side', '.type-roles-summary', '.dimension-inspector',
-  '.elevation-preview', '.icons-layout > :last-child', '.detailed-component-layout > :last-child',
+  '.elevation-preview', '.icons-layout > :last-child', '.branding-preview', '.detailed-component-layout > :last-child',
   '.reuse-grid > :last-child',
 ].join(', ')
 

@@ -135,7 +135,7 @@ function linearRgb(lightness: number, a: number, b: number) {
     -.0041960863*l - .7034186147*m + 1.707614701*s]
 }
 
-function hexToOklab(hex: string) {
+export function hexToOklab(hex: string) {
   const [red, green, blue] = channels(hex).map(linearize) as [number, number, number]
   const l = Math.cbrt(.4122214708*red + .5363325363*green + .0514459929*blue)
   const m = Math.cbrt(.2119034982*red + .6806995451*green + .1073969566*blue)

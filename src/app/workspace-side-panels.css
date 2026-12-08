@@ -6,7 +6,7 @@
   .home-side, .palette-context, .semantic-token-details, .matrix-side-panel,
   .docs-layout[data-reader='false'] > .doc-inspector, .history-layout > .history-inspector,
   .type-style-editor, .type-scale-side, .type-roles-summary, .dimension-inspector,
-  .elevation-preview, .icons-layout > :last-child,
+  .elevation-preview, .icons-layout > :last-child, .branding-preview,
   .detailed-component-layout > :last-child, .reuse-grid > :last-child
 ) {
   position: var(--side-panel-position, static);
@@ -45,6 +45,14 @@
 
   @media (width >= 1000px) {
     .type-style-editor, .type-scale-side {
+      --side-panel-position: sticky;
+      --side-panel-height: var(--side-panel-available-height);
+      --side-panel-overflow: auto;
+    }
+  }
+
+  @media (width >= 1000px) {
+    .branding-preview {
       --side-panel-position: sticky;
       --side-panel-height: var(--side-panel-available-height);
       --side-panel-overflow: auto;

@@ -8,6 +8,8 @@ type OptionState = { kind: 'loading' } | { kind: 'error'; retry?: () => void }
 export type SelectControlProps = Omit<ComponentPropsWithRef<'select'>, 'placeholder'> & {
   placeholder?: string
   density?: 'medium' | 'small'
+  minMenuWidth?: number
+  useAvailableHeight?: boolean
   leadingIcon?: string
   loading?: boolean
   optionState?: OptionState
@@ -59,8 +61,8 @@ function readGroups(children: ReactNode) {
 }
 
 
-export function SelectControl({ children, placeholder, density = 'medium', leadingIcon, loading = false, optionState, emptyAction,
-  value, defaultValue, ref, onChange, onFocus, ...props }: SelectControlProps) {
+export function SelectControl({ children, placeholder, density = 'medium', leadingIcon, loading = false, optionState, emptyAction, minMenuWidth = 0,
+  useAvailableHeight = false, value, defaultValue, ref, onChange, onFocus, ...props }: SelectControlProps) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -122,9 +124,9 @@ export function SelectControl({ children, placeholder, density = 'medium', leadi
     const button = trigger.current
     const panel = popup.current
     if (!button || !panel) return
-    const width = Math.max(button.getBoundingClientRect().width, window.matchMedia(touchDropdownLayout).matches ? 160 : 0)
+    const width = Math.max(minMenuWidth, button.getBoundingClientRect().width, window.matchMedia(touchDropdownLayout).matches ? 160 : 0)
     const fieldBottom = button.closest('.select-field')?.getBoundingClientRect().bottom
-    Object.assign(panel.style, dropdownBounds(button, width, fieldBottom))
+    Object.assign(panel.style, dropdownBounds(button, width, fieldBottom, useAvailableHeight))
   }
 
   function show(keyboard = false, first?: 'first' | 'last') {
@@ -226,7 +228,7 @@ export function SelectControl({ children, placeholder, density = 'medium', leadi
         onClick={event => open ? close() : show(event.detail === 0)} onKeyDown={event => navigate(event, false)}>
         {icon}<span className="select-value">{colourPreviewText(selectedText)}</span>{chevron}
       </button>
-      <div className="select-popup" popover="auto" ref={popup} onToggle={event => {
+      <div className="select-popup" data-available-height={useAvailableHeight || undefined} popover="auto" ref={popup} onToggle={event => {
         if (!event.currentTarget.matches(':popover-open')) setOpen(false)
       }} onKeyDown={event => {
         if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); close(true) }

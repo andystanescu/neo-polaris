@@ -9,7 +9,8 @@ export const figmaTextareaId = 'figma-6eQHhPZIzeMDLg1kzTbUL4-17-346'
 export const textInputStates = ['Default', 'Hover', 'Focus', 'Filled', 'Error', 'Disabled'] as const
 export const passwordInputStates = ['Default', 'Hover', 'Focus', 'Filled', 'Revealed', 'Error', 'Disabled'] as const
 export const searchFieldStates = ['Default', 'Hover', 'Focus', 'Filled', 'Disabled'] as const
-export const inputStates = { text: textInputStates, textarea: ['Default', 'Focus', 'Error', 'Disabled'], password: passwordInputStates, search: searchFieldStates } as const
+export const inputStates = { text: textInputStates, textarea: ['Default', 'Focus', 'Error', 'Disabled'], password: passwordInputStates,
+  search: searchFieldStates, number: textInputStates, colour: textInputStates } as const
 export type InputFormat = keyof typeof inputStates
 export const inputBehaviourPart = 'input-behaviour'
 export const inputOptions = {
@@ -38,6 +39,7 @@ export function inputOptionKeys(format: InputFormat): InputOption[] {
   const variant: Record<InputFormat, InputOption[]> = {
     text: ['autocomplete', 'keyboard'], textarea: ['growth', 'minRows', 'maxRows', 'showCounter'],
     password: ['showVisibilityToggle', 'startMasked', 'autocomplete'], search: ['showClear', 'shortcut'],
+    number: ['autocomplete'], colour: [],
   }
   return ['required', 'readOnly', 'maxLength', ...variant[format]]
 }
@@ -73,6 +75,7 @@ export function shortcutHint(chord: string, mac: boolean) {
     : chord.replaceAll('Control', 'Ctrl').replaceAll('Meta', 'Win').replaceAll('+', ' ')
 }
 export const inputVariants = { Text: 'text', Textarea: 'textarea', Password: 'password', Search: 'search' } as const
+export const inputFormatChoices = { ...inputVariants, Numeric: 'number', Colour: 'colour' } as const
 export const inputVariantSources = { Text: figmaTextInputId, Textarea: figmaTextareaId, Password: figmaPasswordInputId, Search: figmaSearchFieldId } as const
 
 export function legacyInputVariant(entityId: string) {
@@ -95,7 +98,7 @@ const colours = {
 
 export function textInputFormat(version: ComponentVersion): InputFormat {
   const value = version.properties.inputFormat
-  return value?.kind === 'text' && (value.value === 'password' || value.value === 'search' || value.value === 'textarea') ? value.value : 'text'
+  return value?.kind === 'text' && Object.hasOwn(inputStates, value.value) ? value.value as InputFormat : 'text'
 }
 
 export function makeTextInputVersion(entityId: string, label: string, foundations: Foundations, format: InputFormat = 'text'): ComponentVersion {
@@ -118,8 +121,10 @@ export function makeTextInputVersion(entityId: string, label: string, foundation
       behaviour: [search ? 'Clear search or press Escape to clear the query.' : 'Password format adds a control that reveals or hides the value.'],
       accessibility: [search ? 'Provide an accessible name for the search input.' : 'Use a visible label and associate instructions or error text with the field.'] },
     properties: { ...properties, inputFormat: text(format), label: text(label),
-      placeholder: text(search ? 'Search components, tokens…' : password ? 'Enter your password' : multiline ? 'Explain why this change is needed…' : 'e.g. Primary button'),
-      example: text(search ? 'button' : password ? '' : multiline ? 'Raises hover contrast so the state is visible on sand backgrounds.' : 'e.g. Primary button'),
+      placeholder: text(search ? 'Search components, tokens…' : password ? 'Enter your password' : multiline ? 'Explain why this change is needed…'
+        : format === 'number' ? 'e.g. 24' : format === 'colour' ? '#14506A' : 'e.g. Primary button'),
+      example: text(search ? 'button' : password ? '' : multiline ? 'Raises hover contrast so the state is visible on sand backgrounds.'
+        : format === 'number' ? '24' : format === 'colour' ? '#14506A' : 'e.g. Primary button'),
       helper: text(search ? '' : password ? 'Case-sensitive.' : multiline ? 'Shown to reviewers with your contribution.' : 'Shown in the library and generated code.'),
       error: text(password ? 'Enter your password.' : multiline ? 'Add a rationale before submitting.' : 'Shown in the library and generated code.'), showHelper: text('true'),
       height: multiline ? text('112px') : publishedDimension(foundations, 'sizes', ['control/m', 'control/medium'], 44),
@@ -180,9 +185,11 @@ export function textInputPresentation(version: ComponentVersion, foundations: Fo
     showVisibilityToggle: enabled('showVisibilityToggle'), showClear: enabled('showClear'), minRows, maxRows,
     growth: growth === 'auto' || growth === 'fixed' ? growth : 'resize' as const,
     autoComplete: option('autocomplete'),
-    inputMode: (keyboard in inputOptions.keyboard.choices ? keyboard : 'text') as keyof typeof inputOptions.keyboard.choices,
+    inputMode: (format === 'number' ? 'decimal' : keyboard in inputOptions.keyboard.choices ? keyboard : 'text') as keyof typeof inputOptions.keyboard.choices,
     shortcut: shortcut ? { mac: shortcut.mac, other: shortcut.other } : undefined }
-  return { password, search, multiline: format === 'textarea', showCounter: enabled('showCounter'), behaviour,
+  const pattern = format === 'colour' ? '#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{4}|[a-fA-F0-9]{6}|[a-fA-F0-9]{8})'
+    : format === 'number' ? '[+\\-]?(?:[0-9]+(?:[.][0-9]+)?|[.][0-9]+)' : undefined
+  return { password, search, multiline: format === 'textarea', showCounter: enabled('showCounter'), behaviour, pattern,
     maxLength: Number.isSafeInteger(maxLength) && maxLength > 0 ? maxLength : undefined,
     style, label: String(values.label || (search ? 'Search' : 'Text input')), placeholder: String(values.placeholder ?? ''),
     example: password ? '' : String(values.example ?? ''), state: String(values.inputState ?? 'default'),

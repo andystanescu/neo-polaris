@@ -7,6 +7,7 @@ import type { Documentation } from '../domain/documentation.ts'
 import type { SimpleFoundation } from '../domain/foundation-publication.ts'
 import type { ComponentVersion } from '../domain/project.ts'
 import type { IconSettings } from '../domain/icon-library.ts'
+import type { Branding } from '../domain/branding.ts'
 import type { NavigatorProfile } from './user-menu.tsx'
 import { cleanWorkspaceTokenNames, type StoredTokenDrafts } from '../domain/token-name-cleanup.ts'
 import { figmaFilterTagId, moveFilterTagGroupToPatterns } from '../domain/filter-tag-design.ts'
@@ -21,7 +22,7 @@ export const sessionKey = 'polaris.preview.session'
 const workspaceKey = 'polaris.preview.workspace'
 export type SaveWorkspace = (draft: WorkspaceDraft, notice?: string, colourDraft?: ColourWorkingDraft | null,
   expectedColourHistory?: readonly ColourHistory[], options?: { requirePersistence: true }) => boolean
-type StoredWorkspace = WorkspaceDraft & StoredTokenDrafts
+type StoredWorkspace = WorkspaceDraft & StoredTokenDrafts & { brandingDraft?: Branding | undefined }
 export type ComponentWorkingDraft = { name: string; version: ComponentVersion; earlierFilterTagDraft?: true }
 export const configuredFilterTagDraftKey = figmaFilterTagId + '/configured'
 export type SimpleFoundationDraft = {
@@ -64,7 +65,8 @@ export function readWorkspace(): WorkspaceDraft | undefined {
     }
   } catch { /* Keep the saved workspace and its drafts together if storage cannot be updated. */ }
   const { colourDraft: _colourDraft, typographyDraft: _typographyDraft, dimensionsDraft: _dimensionsDraft,
-    elevationDraft: _elevationDraft, simpleFoundationDrafts: _simpleFoundationDrafts, componentDrafts: _componentDrafts, ...workspace } = saved
+    elevationDraft: _elevationDraft, simpleFoundationDrafts: _simpleFoundationDrafts, componentDrafts: _componentDrafts,
+    brandingDraft: _brandingDraft, ...workspace } = saved
   const completed = recordSetupCompletion(workspace)
   if (completed !== workspace) saveWorkspace(completed)
   return completed
@@ -140,6 +142,19 @@ export function readSimpleFoundationDraft(workspace: WorkspaceDraft, category: S
   return currentWorkspace(workspace)?.simpleFoundationDrafts?.[category]
 }
 
+export function readBrandingDraft(workspace: WorkspaceDraft) {
+  return currentWorkspace(workspace)?.brandingDraft
+}
+
+export function writeBrandingDraft(workspace: WorkspaceDraft, brandingDraft: Branding | undefined) {
+  const saved = currentWorkspace(workspace)
+  if (!saved) return false
+  try {
+    localStorage.setItem(workspaceKey, JSON.stringify({ ...saved, brandingDraft }))
+    return true
+  } catch { return false }
+}
+
 export function writeSimpleFoundationDraft(workspace: WorkspaceDraft, category: SimpleFoundation, draft?: SimpleFoundationDraft) {
   const saved = currentWorkspace(workspace)
   if (!saved) return false
@@ -177,7 +192,7 @@ export function saveWorkspace(workspace: WorkspaceDraft, draft?: ColourWorkingDr
     const colourDraft = draft === undefined ? readColourDraft(workspace) : draft ?? undefined
     localStorage.setItem(workspaceKey, JSON.stringify({ ...recordSetupCompletion(workspace), colourDraft,
       typographyDraft: readTypographyDraft(workspace), dimensionsDraft: readDimensionsDraft(workspace), elevationDraft: readElevationDraft(workspace),
-      simpleFoundationDrafts: previous?.simpleFoundationDrafts, componentDrafts }))
+      simpleFoundationDrafts: previous?.simpleFoundationDrafts, brandingDraft: previous?.brandingDraft, componentDrafts }))
     return true
   } catch {
     return false

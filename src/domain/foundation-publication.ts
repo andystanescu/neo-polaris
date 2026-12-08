@@ -25,6 +25,7 @@ export function publishedFoundationState(workspace: WorkspaceDraft) {
   const dimensions = publishedVersions(workspace.dimensionsHistory)[0]
   const elevation = publishedElevation(workspace.elevationHistory)[0]
   const icons = publishedVersions(workspace.simpleFoundationHistory?.icons)[0]
+  const branding = publishedVersions(workspace.brandingHistory)[0]
   const bindings = colour?.settings?.bindings ?? {}
   const foundations: Foundations = {
     colours: resolveSemanticColours(colour?.colours ?? {}, bindings, 'light'),
@@ -41,6 +42,6 @@ export function publishedFoundationState(workspace: WorkspaceDraft) {
     project: { ...workspace.project, ...(icons?.iconSettings ? { iconDetails: icons.iconSettings.details } : {}),
       foundations: elevation ? { ...foundations, elevation: Object.fromEntries(elevation.entries.map(entry =>
       [entry.id, missingElevationColour(entry, colours) ? elevation.values?.[entry.id] ?? 'none' : shadowCss(entry, colours, 'light')])) } : foundations },
-    bindings, darkElevation, typography, dimensions, colour, elevation, icons,
+    bindings, darkElevation, typography, dimensions, colour, elevation, icons, branding,
   }
 }

@@ -108,7 +108,7 @@ test('one Text Input version exports all four native variants and keeps their se
   const version = { ...makeTextInputFamily(entity.id, 'Title', foundations, { Search: source }), id: 'input-family-v1' }
   const settings = openComponent(version)
   assert.deepEqual(settings.variants, ['Text', 'Textarea', 'Password', 'Search'])
-  assert.deepEqual(variantComponentStates(settings, 'Textarea'), ['Default', 'Focus', 'Error', 'Disabled'])
+  assert.deepEqual(variantComponentStates(settings, 'Textarea'), ['Default', 'Focus', 'Filled', 'Error', 'Disabled'])
   assert.deepEqual(variantComponentStates(settings, 'Search'), ['Default', 'Hover', 'Focus', 'Filled', 'Disabled'])
   assert.equal(variantComponentStates(settings, 'Password').includes('Revealed'), true)
   const renamed = renameComponentAxis(version, 'variants', 'Search', 'Find')

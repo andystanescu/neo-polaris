@@ -18,7 +18,7 @@ import { TypographyDialog } from './typography-components.tsx'
 import { savedVersionOptions, VersionPicker } from './version-picker.tsx'
 import { FirstTimeSetupPanel, setupItems } from './first-time-setup-panel.tsx'
 import { SetupDestination } from './setup-destination.tsx'
-import { currentVersion, libraryVersion, EntityCard, FoundationCards, FoundationDetails } from './catalogue.tsx'
+import { currentVersion, libraryVersion, ComponentsCatalogue, EntityCard, FoundationCards, FoundationDetails } from './catalogue.tsx'
 import { categories, categoryNames, entityAreas } from '../domain/catalogue.ts'
 import { useWorkspaceScan } from './use-workspace-scan.ts'
 import { HealthByArea } from './health-by-area.tsx'
@@ -28,6 +28,9 @@ import { NeedsAttentionPanel } from './needs-attention-panel.tsx'
 import { ComponentWorkbench } from './component-workbench.tsx'
 import { DetailedComponentEditor } from './detailed-component-editor.tsx'
 import { FoundationEditor, iconsLibraryDoc, PublishedIconsDocs } from './foundation-editor.tsx'
+import { BrandingPage } from './branding-page.tsx'
+import { BrandingDocs, brandingLibraryDoc } from './branding-docs.tsx'
+import { brandingTokens } from '../domain/branding.ts'
 import { TypographyPage } from './typography-page.tsx'
 import { DimensionsPage } from './dimensions-page.tsx'
 import { ElevationPage } from './elevation-page.tsx'
@@ -382,8 +385,9 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
     : { area: homeArea, item: undefined, view: undefined, section: undefined }
   const typographyLibrary = area.id === 'library' && item === 'typography-doc'
   const iconsLibrary = area.id === 'library' && item === 'icons-doc'
-  const libraryDocument = typographyLibrary || iconsLibrary || area.id === 'library' && item === 'colours-doc'
-  const libraryFoundation = typographyLibrary ? 'Typography' : iconsLibrary ? 'Icons' : 'Colours'
+  const brandingLibrary = area.id === 'library' && item === 'branding-doc'
+  const libraryDocument = typographyLibrary || iconsLibrary || brandingLibrary || area.id === 'library' && item === 'colours-doc'
+  const libraryFoundation = typographyLibrary ? 'Typography' : iconsLibrary ? 'Icons' : brandingLibrary ? 'Branding' : 'Colours'
   const isHome = area.id === 'home' && !setupItem
   const release = useMemo(() => workspace ? publishedFoundationState(workspace) : undefined, [workspace])
   const theme = useTheme()
@@ -511,6 +515,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const typographyPage = workspace && category === 'typography'
   const dimensionsPage = workspace && area.id === 'foundations' && !setupItem && item === 'dimensions'
   const elevationPage = workspace && category === 'elevation'
+  const brandingPage = workspace && area.id === 'foundations' && !setupItem && item === 'branding'
   const previousRoute = useRef(location)
   useEffect(() => {
     const previous = previousRoute.current
@@ -566,7 +571,8 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   return <div className="onboarding workspace-shell">
     <header className="onboarding-header" ref={workspaceHeader}>
       <FloatingNavigation items={workspace ? workspaceAreas : [homeArea]} current={area.id} profile={navigator.name}
-        workspace={workspace ? (workspace.madeBy ? `${workspace.name} by ${workspace.madeBy}` : workspace.name) : 'No workspace'} onNavigate={navigate} />
+        workspace={workspace ? (workspace.madeBy ? `${workspace.name} by ${workspace.madeBy}` : workspace.name) : 'No workspace'} onNavigate={navigate}
+        branding={release?.branding?.branding} brandTokens={release?.branding ? brandingTokens(release.project.foundations.colours, release.bindings) : undefined} />
       <div className="workspace-global-actions">
         {workspace && <WorkspaceSearch project={project} workspaceName={workspace.name} onOpen={entry => navigate(entry.area, entry)} />}
         <UserMenu navigator={navigator} onSignOut={onSignOut} hasUnsavedChanges={Boolean(workspace && !workspaceSaved)} />
@@ -600,6 +606,8 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
           titleRef={title} onSave={onSaveWorkspace} persistDraft={!replayOnboarding} />
         : elevationPage ? <ElevationPage workspace={workspace} view={view}
           section={section ?? (item !== 'elevation' ? item : view && !['levels', 'preview', 'docs', 'history'].includes(view) ? view : undefined)}
+          titleRef={title} onSave={onSaveWorkspace} persistDraft={!replayOnboarding} />
+        : brandingPage && release ? <BrandingPage workspace={workspace} release={release} view={view} section={section}
           titleRef={title} onSave={onSaveWorkspace} persistDraft={!replayOnboarding} />
         : libraryDocument ? <PageHeader title={libraryFoundation + ' documentation'} id="workspace-home" titleRef={title}
           description={'Read the ' + libraryFoundation + ' documentation for the current published version.'}
@@ -647,10 +655,11 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       {isHome && workspace && <HomeJumpIn />}
       {workspace && area.id === 'proposals' && <WorkspaceProposals docs={publishedColourSettings?.documentation} />}
       {workspace && area.id === 'completeness' && <WorkspaceCompleteness project={project} />}
-      {!setupItem && !category && !dimensionsPage && area.id === 'foundations' && <FoundationCards foundations={{
+      {!setupItem && !category && !dimensionsPage && !brandingPage && area.id === 'foundations' && <FoundationCards foundations={{
         ...project.foundations, elevation: { ...release?.project.foundations.elevation, ...project.foundations.elevation },
       }} bindings={workspace?.semanticColourBindings} release={release}
         dimensions={workspace?.dimensionsSettings}
+        brandingSaved={Boolean(workspace?.brandingHistory?.length)}
         colourDraft={workspace && !replayOnboarding ? readColourDraft(workspace) : undefined} />}
       {selectedEntity && !componentEditor && !workbench && (version ? <section className="onboarding-panel workspace-search-target" id={panelId} role="tabpanel"
         aria-labelledby={`${panelId}-${activeView}`} data-search-target={item} tabIndex={0}>
@@ -666,13 +675,21 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
       </> : <p>No version details yet.</p>}</section>)}
       {libraryDocument && workspace && release && (typographyLibrary ? <PublishedTypographyDocs workspace={workspace} section={view} />
         : iconsLibrary ? <PublishedIconsDocs workspace={workspace} section={view} />
+        : brandingLibrary ? release.branding ? <BrandingDocs branding={release.branding.branding}
+            tokens={brandingTokens(release.project.foundations.colours, release.bindings)} section={view} />
+          : <section className="onboarding-panel"><h2>No published branding yet</h2>
+            <p>Branding documentation appears here after a version is published.</p></section>
         : <PublishedColoursDocs release={release} section={view} />)}
       {area.id === 'library' && !item && workspace && <section className="onboarding-panel">
         <h2>Foundation documentation</h2><p><a href={coloursLibraryDoc}>Colours documentation</a></p>
         <p><a href={typographyLibraryDoc}>Typography documentation</a></p>
         <p><a href={iconsLibraryDoc}>Icons documentation</a></p>
+        <p><a href={brandingLibraryDoc}>Branding documentation</a></p>
       </section>}
-      {!setupItem && !selectedEntity && !componentEditor && !libraryDocument && ['components','patterns','layouts','library'].includes(area.id) && (release && visibleEntities.length
+      {!setupItem && !selectedEntity && !componentEditor && !libraryDocument && ['components','patterns','layouts','library'].includes(area.id) && (
+        release && area.id === 'components' ? <ComponentsCatalogue release={release} mode={theme}
+          entities={visibleEntities.filter(entity => !hasTextInputFamily || !legacyInputVariant(entity.id))} />
+        : release && visibleEntities.length
         ? <ul className="catalogue-grid" aria-label={area.label}>{visibleEntities.filter(entity => !hasTextInputFamily || !legacyInputVariant(entity.id)).map(entity =>
           <EntityCard key={entity.id} release={release} entity={entity} mode={theme} library={area.id === 'library' && entity.kind === 'component'} />)}</ul>
         : <p>This workspace has no {area.id === 'library' ? 'library items' : area.id} yet.</p>)}

@@ -4,6 +4,73 @@ import { parseFigmaLink } from '../src/domain/figma-link.ts'
 import { prepareFigmaImport } from '../src/domain/figma-import.ts'
 import { prepareFigmaLibraryImport } from '../src/domain/figma-library.ts'
 import { polarisFigmaLibrary } from '../src/fixtures/polaris-figma-library.ts'
+import { figmaComponentType, mappedFigmaComponentDraft } from '../src/domain/figma-component-types.ts'
+import { changePersistentActiveState, componentVariantBehaviours, firstComponentCell, makeComponentVersion, openComponent } from '../src/domain/component-editor.ts'
+import { catalogueStateCategories, componentStateCategories } from '../src/domain/component-state-categories.ts'
+import { textInputFormat } from '../src/domain/text-input-design.ts'
+
+test('uses the source node to assign catalogue components to editable type templates', () => {
+  const foundations = { colours: {}, spacing: {}, radii: {}, breakpoints: {} }
+  const project = { schemaVersion: 1, foundations, entities: {}, versions: {} }
+  const imported = prepareFigmaLibraryImport(project, polarisFigmaLibrary, {}).project
+  const entity = name => Object.values(imported.entities).find(entry => entry.name === name)
+  const draft = name => mappedFigmaComponentDraft(entity(name), foundations)
+  for (const [name, type] of [['Checkbox', 'Choice Control'], ['Radio Button', 'Segment'], ['Toggle', 'Switch'],
+    ['Select (open)', 'Select'], ['Version Option', 'List Item'], ['Status Chip', 'Badge'], ['Colour Picker', 'Dialog'],
+    ['Spinner', 'Progress'], ['File Upload', 'File Upload'], ['Filter Tag', 'Tag'], ['Token Mapping Row', 'List Item']]) {
+    assert.equal(figmaComponentType(entity(name)), type)
+    assert.equal(openComponent(draft(name)).type, type)
+  }
+  assert.equal(textInputFormat(draft('Colour Input')), 'colour')
+  assert.equal(textInputFormat(draft('Number Input')), 'number')
+  assert.deepEqual(openComponent(draft('Text Input')).variants, ['Text', 'Textarea', 'Password', 'Search'])
+  assert.equal(openComponent(draft('Icon Button')).type, 'Button')
+  const radio = openComponent(draft('Radio'))
+  assert.equal(componentVariantBehaviours(radio, firstComponentCell(radio).variant).radio, true)
+  assert.equal(figmaComponentType({ ...entity('Radio'), name: 'Renamed option' }), 'Choice Control')
+  assert.equal(figmaComponentType({ ...entity('Radio'), id: 'legacy-local-id' }), 'Choice Control')
+  for (const name of ['Breadcrumb', 'Search Results Panel', 'Radio Group', 'Brand/Polaris Logo', 'Filter Tag Group']) {
+    assert.equal(figmaComponentType(entity(name)), undefined)
+    assert.equal(draft(name), undefined)
+  }
+  assert.deepEqual(imported.versions, {})
+})
+
+test('catalogue groups imported components by shared state categories', () => {
+  const foundations = { colours: {}, spacing: {}, radii: {}, breakpoints: {} }
+  const project = { schemaVersion: 1, foundations, entities: {}, versions: {} }
+  const imported = prepareFigmaLibraryImport(project, polarisFigmaLibrary, {}).project
+  const groups = name => {
+    const entity = Object.values(imported.entities).find(entry => entry.name === name)
+    return catalogueStateCategories(entity, undefined, mappedFigmaComponentDraft(entity, foundations))
+  }
+
+  assert.deepEqual(componentStateCategories, ['Interaction', 'Selection', 'Toggle', 'Disclosure', 'Input',
+    'Validation', 'Feedback', 'Data and progress', 'Drag and drop'])
+  assert.deepEqual(groups('Radio'), ['Interaction', 'Selection'])
+  assert.deepEqual(groups('Radio Button'), ['Interaction', 'Selection'])
+  assert.deepEqual(groups('Checkbox'), ['Interaction', 'Toggle'])
+  assert.deepEqual(groups('Search Result Row'), ['Interaction', 'Selection'])
+  assert.deepEqual(groups('Tooltip'), ['Interaction', 'Disclosure'])
+  assert.ok(groups('Text Input').includes('Validation'))
+  assert.ok(groups('Text Input').includes('Input'))
+  assert.ok(!groups('Text Input').includes('Data and progress'))
+  assert.ok(groups('Toast').includes('Feedback'))
+  assert.ok(groups('File Upload').includes('Drag and drop'))
+  assert.ok(groups('Doc Block').includes('Drag and drop'))
+  assert.ok(groups('Search Results Panel').includes('Data and progress'))
+  assert.deepEqual(groups('Brand/Polaris Logo'), [])
+})
+
+test('catalogue state categories follow configured component behaviours', () => {
+  const entity = { id: 'button', name: 'Button', kind: 'component' }
+  const button = makeComponentVersion(entity.id, entity.name)
+  const { variant } = firstComponentCell(openComponent(button))
+  const toggle = changePersistentActiveState(button, variant, true)
+  assert.deepEqual(catalogueStateCategories(entity, button), ['Interaction'])
+  assert.deepEqual(catalogueStateCategories(entity, toggle), ['Interaction', 'Toggle'])
+  assert.deepEqual(catalogueStateCategories(entity, changePersistentActiveState(toggle, variant, false)), ['Interaction'])
+})
 
 test('populates each library area without changing existing versions or foundation bindings', () => {
   const sourceId = id => `figma-${polarisFigmaLibrary.key}-${id.replace(':', '-')}`

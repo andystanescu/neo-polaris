@@ -1,11 +1,14 @@
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Login } from './login.tsx'
 import { Onboarding, WorkspaceHome } from './onboarding.tsx'
 import { recordSetupCompletion, type WorkspaceDraft } from '../domain/first-time-setup.ts'
 import type { ReviewedJsonFile, ReviewedJsonImport } from '../domain/workspace-import.ts'
-import { initializeTheme } from './theme.ts'
+import { initializeTheme, useTheme } from './theme.ts'
+import { brandLogo, brandingTokens, resolvedLogoPaints } from '../domain/branding.ts'
+import { publishedFoundationState } from '../domain/foundation-publication.ts'
+import { useLogoArtwork } from './logo-artwork.tsx'
 import { PolarisHelp } from './user-menu.tsx'
 import { ToastProvider, useToast } from './toast.tsx'
 import { isWorkspaceDefined, previewNavigator, readSession, readWorkspace, saveWorkspace, sessionKey, writeSession, type SaveWorkspace } from './preview-session.ts'
@@ -36,6 +39,24 @@ function App() {
   const [jsonImport, setJsonImport] = useState<ReviewedJsonImport>()
   const [returnToImport, setReturnToImport] = useState<ReviewedJsonFile[]>()
   const definedWorkspace = isWorkspaceDefined(workspace) ? workspace : undefined
+  const loginWorkspace = useMemo(() => signedIn ? undefined : restoreWorkspace(), [signedIn])
+  const brandWorkspace = workspace ?? loginWorkspace
+  const brandRelease = useMemo(() => brandWorkspace?.brandingHistory?.length ? publishedFoundationState(brandWorkspace) : undefined, [brandWorkspace])
+  const branding = brandRelease?.branding?.branding
+  const mode = useTheme()
+  const paints = branding && brandRelease ? resolvedLogoPaints(branding,
+    brandingTokens(brandRelease.project.foundations.colours, brandRelease.bindings), mode) : undefined
+  const favicon = useLogoArtwork(branding?.small, paints)
+  const loginLogo = useLogoArtwork(!signedIn && branding ? brandLogo(branding, mode) : undefined, paints)
+
+  useEffect(() => {
+    if (!favicon?.url) return
+    const link = document.createElement('link')
+    link.rel = 'icon'
+    link.href = favicon.url
+    document.head.append(link)
+    return () => link.remove()
+  }, [favicon?.url])
 
   useEffect(() => {
     function syncSession(event: StorageEvent) {
@@ -111,7 +132,8 @@ function App() {
     window.scrollTo(0, 0)
   }
 
-  if (!signedIn) return <Login onComplete={signIn} />
+  if (!signedIn) return <Login onComplete={signIn} logo={loginLogo?.url
+    ? { src: loginLogo.url, alt: branding?.alt || branding?.name || loginWorkspace?.name || 'Polaris', mode } : undefined} />
   if (jsonImport && definedWorkspace) {
     return <Onboarding navigator={previewNavigator} onComplete={completeOnboarding} onSignOut={signOut}
       jsonImportWorkspace={definedWorkspace} initialImport={jsonImport}

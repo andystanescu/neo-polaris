@@ -81,6 +81,6 @@ export function TextInputPreview({ design, interactive, state = design.state, in
       disabled={props.disabled} onClick={clear}>{clearIcon}</button> : !value && shortcut} />
   const field = design.password ? <PasswordInput {...props} revealed={revealed} showVisibilityToggle={behaviour.showVisibilityToggle}
     onReveal={() => { setVisibility({ initial: passwordDefault, revealed: !revealed }); onRevealChange?.(!revealed) }} />
-    : <TextInput {...props} type="text" />
+    : <TextInput {...props} type="text" pattern={design.pattern} />
   return field
 }
