@@ -57,6 +57,9 @@ export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUp
         if (!controller.signal.aborted) setSnapshot(polarisFigmaLibrary)
         return
       }
+      if (import.meta.env.MODE === 'pages') {
+        throw new Error('Live Figma links require the local Polaris preview. Upload a JSON file here to import tokens.')
+      }
       const response = await fetch('/api/import/figma', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: link }), signal: controller.signal,

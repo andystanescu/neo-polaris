@@ -20,6 +20,8 @@ const commitCount = git('rev-list', '--count', 'HEAD').padStart(4, '0')
 const polarisVersion = [majorRelease, completedFeatures.length, phaseVersion, commitCount].join('.')
 
 export default defineConfig(({ mode }) => ({
-  plugins: [figmaImportPlugin(process.env.FIGMA_ACCESS_TOKEN ?? loadEnv(mode, repository, 'FIGMA_').FIGMA_ACCESS_TOKEN)],
+  base: mode === 'pages' ? '/neo-polaris/' : '/',
+  plugins: mode === 'pages' ? []
+    : [figmaImportPlugin(process.env.FIGMA_ACCESS_TOKEN ?? loadEnv(mode, repository, 'FIGMA_').FIGMA_ACCESS_TOKEN)],
   define: { __POLARIS_VERSION__: JSON.stringify(polarisVersion) },
 }))

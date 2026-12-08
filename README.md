@@ -18,6 +18,14 @@ Run `npm run preview` and open [localhost:5173](http://localhost:5173/) for the 
 
 The Phase 1 sample is available at [localhost:5173/phase-one.json](http://localhost:5173/phase-one.json), including available tokens, eligible region contents and the resolved composition.
 
+## GitHub Pages preview
+
+In the repository settings, go to **Pages → Build and deployment** and choose **GitHub Actions** as the source. The deployment workflow builds and publishes [the Polaris preview](https://andystanescu.github.io/neo-polaris/) on pushes to `main`. You can also run **Deploy Polaris preview to GitHub Pages** from the Actions tab.
+
+To check the Pages build locally, run `npm run build:pages` and then `npx vite preview --mode pages`. Open the preview at `/neo-polaris/`.
+
+The hosted preview uses the same demo sign-in as the local preview. Workspaces and uploaded assets are stored in the current browser for the hosted site. JSON file imports and the bundled Polaris Figma snapshot work on Pages. Live Figma link imports require the local preview server.
+
 ## Platform version
 
 The login footer displays the platform version as `x.y.z.abcd`.

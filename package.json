@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "vite build",
+    "build:pages": "vite build --mode pages",
     "preview": "node scripts/preview.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test"
