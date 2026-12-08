@@ -25,6 +25,10 @@ export function readLogoAsset(asset: LogoAsset) {
   return requestAsset<Blob | undefined>('readonly', store => store.get(asset.id))
 }
 
+export function clearStoredLogoAssets() {
+  return requestAsset('readwrite', store => store.clear())
+}
+
 export function logoDataUrl(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()

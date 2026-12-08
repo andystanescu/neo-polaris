@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { firstTimeSetup, recordSetupCompletion, saveFirstSystemVersion } from '../src/domain/first-time-setup.ts'
 import { phaseOneProject } from '../src/fixtures/phase-one.ts'
+import { clearWorkspace, readSession, readWorkspace, saveWorkspace, workspaceKey, writeSession } from '../src/app/preview-session.ts'
 
 test('skipped setup and completed onboarding expose outstanding steps', () => {
   assert.equal(firstTimeSetup().showSection, true)
@@ -28,4 +29,26 @@ test('all foundation groups and a system save complete setup permanently for thi
       project: { ...draft.project, foundations: { ...foundations, [kind]: {} } } }
     assert.equal(firstTimeSetup(recordSetupCompletion(partial)).showSection, true, kind)
   }
+})
+
+test('clearing a workspace removes saved data without signing out or clearing browser preferences', t => {
+  const storage = new Map([['unrelated-preference', 'keep']])
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
+    removeItem: key => storage.delete(key),
+  } })
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original)
+    else delete globalThis.localStorage
+  })
+
+  writeSession(true)
+  assert.equal(saveWorkspace({ name: 'Reset test', madeBy: 'QA', project: phaseOneProject }), true)
+  assert.equal(readWorkspace()?.name, 'Reset test')
+  assert.equal(clearWorkspace(), true)
+  assert.equal(readWorkspace(), undefined)
+  assert.equal(storage.has(workspaceKey), false)
+  assert.equal(readSession(), true)
+  assert.equal(storage.get('unrelated-preference'), 'keep')
 })

@@ -93,8 +93,9 @@ function Action({ children, direction = 'forward', primary = true, onClick, type
   </button>
 }
 
-export function Onboarding({ navigator, onComplete, onSignOut, jsonImportWorkspace, initialImport, onReturnToImport }: {
+export function Onboarding({ navigator, onComplete, onSignOut, onClearWorkspace, startEmpty = false, jsonImportWorkspace, initialImport, onReturnToImport }: {
   navigator: NavigatorProfile; onComplete: SaveWorkspace; onSignOut: () => void
+  onClearWorkspace?: () => boolean; startEmpty?: boolean
   jsonImportWorkspace?: WorkspaceDraft; initialImport?: ReviewedJsonImport; onReturnToImport?: () => void
 }) {
   const importingJson = Boolean(jsonImportWorkspace)
@@ -102,7 +103,7 @@ export function Onboarding({ navigator, onComplete, onSignOut, jsonImportWorkspa
   const [name, setName] = useState(jsonImportWorkspace?.name ?? '')
   const [madeBy, setMadeBy] = useState(jsonImportWorkspace?.madeBy ?? '')
   const [nameError, setNameError] = useState<string>()
-  const [start, setStart] = useState<StartChoice>(importingJson ? 'json' : 'defaults')
+  const [start, setStart] = useState<StartChoice>(importingJson ? 'json' : startEmpty ? 'empty' : 'defaults')
   const [files, setFiles] = useState<ReviewedJsonFile[]>(initialImport?.files ?? [])
   const [reading, setReading] = useState(false)
   const [imported, setImported] = useState<JsonImportReview | undefined>(initialImport?.result)
@@ -174,8 +175,8 @@ export function Onboarding({ navigator, onComplete, onSignOut, jsonImportWorkspa
     <header className="onboarding-header">
       <PolarisIsland />
       <Stepper steps={activeSteps} current={String(step)} label={importingJson ? 'JSON import progress' : 'Onboarding progress'} />
-      <UserMenu navigator={navigator} onboarding={!importingJson} onSignOut={onSignOut}
-        hasUnsavedChanges={importingJson ? files.length > 0 : Boolean(name || madeBy || files.length || start !== 'defaults')} />
+      <UserMenu navigator={navigator} onboarding={!importingJson} onSignOut={onSignOut} onClearWorkspace={onClearWorkspace}
+        hasUnsavedChanges={importingJson ? files.length > 0 : Boolean(name || madeBy || files.length || start !== (startEmpty ? 'empty' : 'defaults'))} />
     </header>
     <main className="onboarding-body" data-wide={step === 3} aria-labelledby="onboarding-title">
       <div className="onboarding-heading">
@@ -382,9 +383,10 @@ const areaDescriptions = {
 }
 
 export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnboarding, onSaveWorkspace, onDefineWorkspace,
-  onImportJson, returnToImport, onImportDialogOpened, onSignOut }: {
+  onImportJson, returnToImport, onImportDialogOpened, onSignOut, onClearWorkspace }: {
   navigator: NavigatorProfile; workspace: WorkspaceDraft | undefined; workspaceSaved: boolean; replayOnboarding: boolean
   onSaveWorkspace: SaveWorkspace; onDefineWorkspace: () => void; onSignOut: () => void
+  onClearWorkspace: (() => boolean) | undefined
   onImportJson: (reviewed: ReviewedJsonImport) => void; returnToImport: ReviewedJsonFile[] | undefined; onImportDialogOpened: () => void
 }) {
   const title = useRef<HTMLHeadingElement>(null)
@@ -597,7 +599,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         workspace={workspace ? (workspace.madeBy ? `${workspace.name} by ${workspace.madeBy}` : workspace.name) : 'No workspace'} onNavigate={navigate} />
       <div className="workspace-global-actions">
         {workspace && <WorkspaceSearch project={project} workspaceName={workspace.name} onOpen={entry => navigate(entry.area, entry)} />}
-        <UserMenu navigator={navigator} onSignOut={onSignOut} hasUnsavedChanges={Boolean(workspace && !workspaceSaved)} />
+        <UserMenu navigator={navigator} onSignOut={onSignOut} onClearWorkspace={onClearWorkspace} hasUnsavedChanges={Boolean(workspace && !workspaceSaved)} />
       </div>
     </header>
     <main className="onboarding-body" data-first-time-setup={area.id === 'home'

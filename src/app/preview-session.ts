@@ -13,7 +13,7 @@ import { cleanWorkspaceTokenNames, type StoredTokenDrafts } from '../domain/toke
 import { figmaFilterTagId, moveFilterTagGroupToPatterns } from '../domain/filter-tag-design.ts'
 
 export const sessionKey = 'polaris.preview.session'
-const workspaceKey = 'polaris.preview.workspace'
+export const workspaceKey = 'polaris.preview.workspace'
 export type SaveWorkspace = (draft: WorkspaceDraft, notice?: string, colourDraft?: ColourWorkingDraft | null,
   expectedColourHistory?: readonly ColourHistory[], options?: { requirePersistence: true }) => boolean
 type StoredWorkspace = WorkspaceDraft & StoredTokenDrafts & { brandingDraft?: Branding | undefined }
@@ -34,6 +34,15 @@ export function writeSession(signedIn: boolean) {
     if (signedIn) localStorage.setItem(sessionKey, previewNavigator.email)
     else localStorage.removeItem(sessionKey)
   } catch { /* The current tab still tracks sign-in when storage is unavailable. */ }
+}
+
+export function clearWorkspace() {
+  try {
+    localStorage.removeItem(workspaceKey)
+    return true
+  } catch {
+    return false
+  }
 }
 
 function readStoredWorkspace(): StoredWorkspace | undefined {

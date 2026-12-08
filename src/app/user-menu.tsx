@@ -15,6 +15,7 @@ import sun from './assets/menu-sun.svg'
 import monitor from './assets/menu-monitor.svg'
 import check from './assets/menu-check.svg'
 import chevron from './assets/icon-chevron-down.svg'
+import trash from './assets/icon-trash.svg'
 
 export type NavigatorProfile = { name: string; email: string; role: string }
 
@@ -36,12 +37,13 @@ function Icon({ src, className = '' }: { src: string; className?: string }) {
     style={{ '--user-menu-icon': `url("${src}")` } as CSSProperties} />
 }
 
-export function UserMenu({ navigator, onboarding = false, hasUnsavedChanges = false, onSignOut }: {
+export function UserMenu({ navigator, onboarding = false, hasUnsavedChanges = false, onSignOut, onClearWorkspace }: {
   navigator: NavigatorProfile; onboarding?: boolean; hasUnsavedChanges?: boolean; onSignOut: () => void
+  onClearWorkspace?: (() => boolean) | undefined
 }) {
   const [open, setOpen] = useState(false)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
-  const [dialog, setDialog] = useState<keyof typeof settings | 'signout'>()
+  const [dialog, setDialog] = useState<keyof typeof settings | 'signout' | 'clear-workspace'>()
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -222,15 +224,19 @@ export function UserMenu({ navigator, onboarding = false, hasUnsavedChanges = fa
       <a className="user-menu-item" role="menuitem" tabIndex={-1} href="?help=1" target="_blank" rel="noopener"
         aria-label="Help and docs, opens in a new tab" onClick={() => closeMenu()}><Icon src={help} />Help and docs</a>
       <div className="user-menu-divider" role="separator" />
+      {onClearWorkspace && <button className="user-menu-item user-menu-destructive" type="button" role="menuitem" tabIndex={-1}
+        aria-haspopup="dialog" onClick={() => showDialog('clear-workspace')}><Icon src={trash} />Clear workspace</button>}
       <button className="user-menu-item" type="button" role="menuitem" tabIndex={-1}
         onClick={() => hasUnsavedChanges ? showDialog('signout') : onSignOut()}><Icon src={logout} />Sign out</button>
     </div>}
-    <dialog className="user-menu-dialog" ref={dialogRef} aria-labelledby={`${id}-dialog-title`} onClose={() => {
+    <dialog className="user-menu-dialog" ref={dialogRef} aria-labelledby={`${id}-dialog-title`}
+      aria-describedby={dialog === 'clear-workspace' ? `${id}-clear-description` : undefined} onClose={() => {
       setDialog(undefined)
       trigger.current?.focus()
     }}>
       {dialog && <>
-        <h2 id={`${id}-dialog-title`}>{dialog === 'signout' ? 'Sign out and lose unsaved changes?' : settings[dialog].label}</h2>
+        <h2 id={`${id}-dialog-title`}>{dialog === 'signout' ? 'Sign out and lose unsaved changes?'
+          : dialog === 'clear-workspace' ? 'Clear this workspace?' : settings[dialog].label}</h2>
         {dialog === 'profile' && <dl><dt>Name</dt><dd>{navigator.name}</dd><dt>Email</dt><dd>{navigator.email}</dd><dt>Role</dt><dd>{navigator.role}</dd></dl>}
         {dialog === 'account' && <><p>Signed in as {navigator.email}.</p><p>This preview uses a local account. Account management is unavailable.</p></>}
         {dialog === 'notifications' && <p>Polaris shows action results in the bottom-right corner. Press F6 or Alt + Shift + N to reach them.</p>}
@@ -243,9 +249,13 @@ export function UserMenu({ navigator, onboarding = false, hasUnsavedChanges = fa
           <dt>Close a menu</dt><dd><kbd>Esc</kbd></dd>
         </dl>}
         {dialog === 'signout' && <p>Your current unsaved workspace changes will be discarded.</p>}
+        {dialog === 'clear-workspace' && <p id={`${id}-clear-description`}>This permanently deletes the workspace and its drafts, saved versions, and published versions from this browser. You’ll stay signed in and return to setup.</p>}
         <div className="user-menu-dialog-actions">
-          <button type="button" className="onboarding-button" onClick={() => dialogRef.current?.close()}>{dialog === 'signout' ? 'Keep editing' : 'Close'}</button>
+          <button type="button" className="onboarding-button" onClick={() => dialogRef.current?.close()}>
+            {dialog === 'signout' ? 'Keep editing' : dialog === 'clear-workspace' ? 'Cancel' : 'Close'}</button>
           {dialog === 'signout' && <button type="button" className="onboarding-button" data-primary="true" onClick={onSignOut}>Sign out</button>}
+          {dialog === 'clear-workspace' && <button type="button" className="onboarding-button entity-delete-button"
+            onClick={() => { if (onClearWorkspace?.()) dialogRef.current?.close() }}>Clear workspace</button>}
         </div>
       </>}
     </dialog>

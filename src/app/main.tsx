@@ -9,7 +9,7 @@ import { initializeTheme } from './theme.ts'
 import { PolarisHelp } from './user-menu.tsx'
 import { ToastProvider, useToast } from './toast.tsx'
 import { previewNavigator } from './preview-account.ts'
-import { isWorkspaceDefined, readSession, readWorkspace, saveWorkspace, sessionKey, writeSession, type SaveWorkspace } from './preview-session.ts'
+import { clearWorkspace, isWorkspaceDefined, readSession, readWorkspace, saveWorkspace, sessionKey, workspaceKey, writeSession, type SaveWorkspace } from './preview-session.ts'
 import './tokens.css'
 import './login.css'
 import './onboarding.css'
@@ -23,6 +23,7 @@ initializeTheme()
 const previewParams = new URLSearchParams(window.location.search)
 const replayOnboarding = previewParams.get('onboarding') === 'replay'
 const skipOnboarding = previewParams.get('onboarding') === 'skip'
+const emptySetupHash = '#start-empty'
 
 function restoreWorkspace() {
   return replayOnboarding ? undefined : readWorkspace()
@@ -34,11 +35,16 @@ function App() {
   const [workspace, setWorkspace] = useState(() => signedIn ? restoreWorkspace() : undefined)
   const [workspaceSaved, setWorkspaceSaved] = useState(true)
   const [definingWorkspace, setDefiningWorkspace] = useState(false)
+  const [startingEmpty, setStartingEmpty] = useState(() => window.location.hash === emptySetupHash)
   const [jsonImport, setJsonImport] = useState<ReviewedJsonImport>()
   const [returnToImport, setReturnToImport] = useState<ReviewedJsonFile[]>()
   const definedWorkspace = isWorkspaceDefined(workspace) ? workspace : undefined
   useEffect(() => {
     function syncSession(event: StorageEvent) {
+      if (event.key === workspaceKey && event.newValue === null && !replayOnboarding && readSession()) {
+        startEmptySetup()
+        return
+      }
       if (event.key !== sessionKey && event.key !== null) return
       if (readSession()) {
         setWorkspace(restoreWorkspace())
@@ -56,6 +62,32 @@ function App() {
     window.addEventListener('storage', syncSession)
     return () => window.removeEventListener('storage', syncSession)
   }, [toast])
+
+  function startEmptySetup() {
+    setWorkspace(undefined)
+    setWorkspaceSaved(true)
+    setDefiningWorkspace(true)
+    setStartingEmpty(true)
+    setJsonImport(undefined)
+    setReturnToImport(undefined)
+    window.location.hash = emptySetupHash
+    window.scrollTo(0, 0)
+  }
+
+  function resetWorkspace() {
+    if (!replayOnboarding && !clearWorkspace()) {
+      toast.show({ tone: 'danger', title: 'Workspace could not be cleared', message: 'Check the browser’s storage settings and try again.' })
+      return false
+    }
+    if (!replayOnboarding) {
+      void import('./branding-assets.ts').then(({ clearStoredLogoAssets }) => clearStoredLogoAssets()).catch(() => {
+        toast.show({ tone: 'danger', title: 'Stored logo files could not be removed' })
+      })
+    }
+    startEmptySetup()
+    toast.show({ tone: 'success', title: 'Workspace cleared' })
+    return true
+  }
 
   function signIn() {
     function restoreSession() {
@@ -101,6 +133,8 @@ function App() {
       message: 'Your changes are available in this tab. Keep it open to avoid losing them.', stacked: true })
     setWorkspace(completed)
     setDefiningWorkspace(false)
+    setStartingEmpty(false)
+    if (window.location.hash === emptySetupHash) window.location.hash = 'home'
     setJsonImport(undefined)
     return saved || replayOnboarding
   }
@@ -113,18 +147,18 @@ function App() {
 
   if (!signedIn) return <Login onComplete={signIn} />
   if (jsonImport && definedWorkspace) {
-    return <Onboarding navigator={previewNavigator} onComplete={completeOnboarding} onSignOut={signOut}
+    return <Onboarding key="import" navigator={previewNavigator} onComplete={completeOnboarding} onSignOut={signOut} onClearWorkspace={resetWorkspace}
       jsonImportWorkspace={definedWorkspace} initialImport={jsonImport}
       onReturnToImport={() => { setJsonImport(undefined); setReturnToImport(jsonImport.files) }} />
   }
-  if (definedWorkspace || (!replayOnboarding && !definingWorkspace
+  if (definedWorkspace || (!replayOnboarding && !definingWorkspace && !startingEmpty
     && (workspace || skipOnboarding || window.location.hash === '#home' || /^#(home|foundations|library)\/setup\//.test(window.location.hash)))) {
     return <WorkspaceHome navigator={previewNavigator} workspace={definedWorkspace} workspaceSaved={workspaceSaved}
       replayOnboarding={replayOnboarding} onDefineWorkspace={defineWorkspace} onSaveWorkspace={completeOnboarding}
       onImportJson={setJsonImport} returnToImport={returnToImport} onImportDialogOpened={() => setReturnToImport(undefined)}
-      onSignOut={signOut} />
+      onSignOut={signOut} onClearWorkspace={definedWorkspace ? resetWorkspace : undefined} />
   }
-  return <Onboarding navigator={previewNavigator} onComplete={completeOnboarding} onSignOut={signOut} />
+  return <Onboarding key="setup" navigator={previewNavigator} onComplete={completeOnboarding} onSignOut={signOut} startEmpty={startingEmpty} />
 }
 
 createRoot(root).render(<ToastProvider>{previewParams.has('help') ? <PolarisHelp /> : <App />}</ToastProvider>)
