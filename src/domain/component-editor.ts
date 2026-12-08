@@ -7,11 +7,15 @@ import { buttonAccessibleName, buttonDimensionValue, buttonDimensions, buttonFie
   isButtonContract } from './button-contract.ts'
 
 import { makeSegmentVersion } from './segmented-pattern.ts'
-import { makeFilterDesignVersion } from './filter-tag-design.ts'
+import { makeFilterDesignVersion, tagBehaviour } from './filter-tag-design.ts'
+import { foundationTokenLabel } from './catalogue.ts'
+import { publishedBinding, publishedDimension, textBinding as text } from './published-bindings.ts'
+import { componentStateChoices, componentStateHas, componentStateKey, isStandardComponentState } from './component-states.ts'
+import { figmaTextInputId, inputBehaviourPart, inputOptionKeys, inputOptionValue, inputStates, inputVariants, makeTextInputVersion, parseInputShortcut,
+  textInputFormat, type InputContractProperty, type InputFormat, type InputOption } from './text-input-design.ts'
 
-export const componentTypes = ['Button', 'Text Input', 'Switch', 'List Item', 'Tag', 'Segment', 'Filter Tag'] as const
-const interactiveComponentStates = ['Default', 'Hover', 'Pressed', 'Focus', 'Disabled'] as const
-const activeComponentStates = ['Active', 'Active + Hover', 'Active + Focus'] as const
+export const componentTypes = ['Button', 'Text Input', 'Switch', 'List Item', 'Tag', 'Segment'] as const
+export const figmaIconButtonId = 'figma-6eQHhPZIzeMDLg1kzTbUL4-7-164'
 const componentStateOrder = ['default', 'hover', 'focus', 'active', 'disabled', 'active + hover', 'active + focus']
 export type ComponentType = typeof componentTypes[number]
 export type ComponentAxis = 'variants' | 'sizes' | 'states'
@@ -32,6 +36,12 @@ export type ComponentEditorSettings = {
   persistentActive?: Readonly<Record<string, boolean>>
   cellDetails?: Readonly<Record<string, ComponentCellDetails>>
   stateBehaviours?: Readonly<Record<string, string>>
+  tagBehaviour?: 'label' | 'filter'
+  inputFormat?: InputFormat
+  inputVariants?: Readonly<Record<string, InputFormat>>
+  inputOptionSelections?: Readonly<Record<string, readonly InputContractProperty[]>>
+  inputFormatDefaults?: Readonly<Record<string, InputFormat>>
+  removedInputCustomProperties?: Readonly<Record<string, readonly string[]>>
   parts: readonly ComponentPart[]; custom?: readonly ComponentCustomProperty[]
   iconPosition?: 'Leading' | 'Trailing' | 'Both'; documentation?: Documentation
   accepted?: Readonly<Record<string, { signature: string; reason: string }>>
@@ -47,22 +57,24 @@ export const componentStateLabel = (state: string) => state.replace(/^active\s*\
   (_, action: string) => `Active ${action[0]!.toUpperCase()}${action.slice(1).toLowerCase()}`)
 export const componentCellLabel = ({ variant, size, state }: ComponentCell) => [variant, size, componentStateLabel(state)].join(' · ')
 const axisFields = { variants: 'variant', sizes: 'size', states: 'state' } as const
-const stateName = (state: string) => state.trim().toLowerCase().replace(/^active\s*\+?\s*(hover|focus)$/, 'active + $1')
+const stateName = componentStateKey
 
 export function componentStateBehaviour(settings: ComponentEditorSettings, state: string) {
   const name = stateName(state)
-  if ([...interactiveComponentStates, ...activeComponentStates].some(standard => standard.toLowerCase() === name)) return name
+  if (isStandardComponentState(name)) return name
   const behaviours = settings.stateBehaviours
   return behaviours && Object.hasOwn(behaviours, state) ? behaviours[state]! : name
 }
 export function showsComponentFocus(settings: ComponentEditorSettings, state: string, keyboardFocused = false) {
   const status = settings.parts.find(part => part.id === 'focus')?.status
   const behaviour = componentStateBehaviour(settings, state)
-  return status !== 'na' && (status === 'provided' || behaviour === 'focus' || behaviour === 'active + focus' || keyboardFocused)
+  return status !== 'na' && (status === 'provided' || componentStateHas(behaviour, 'focus') || componentStateHas(behaviour, 'focus visible') || keyboardFocused)
 }
 
 export function componentStateRows(settings: ComponentEditorSettings) {
-  const order = settings.type === 'Filter Tag' ? ['default', 'hover', 'focus', 'pressed', 'disabled'] : componentStateOrder
+  const order = settings.inputVariants ? inputStates.password.map(state => state.toLowerCase())
+    : settings.inputFormat ? inputStates[settings.inputFormat].map(state => state.toLowerCase())
+    : settings.tagBehaviour ? ['default', 'hover', 'focus', 'pressed', 'disabled'] : componentStateOrder
   const rank = (state: string) => {
     const index = order.indexOf(componentStateBehaviour(settings, state))
     return index === -1 ? order.length : index
@@ -70,10 +82,22 @@ export function componentStateRows(settings: ComponentEditorSettings) {
   return [...settings.states].sort((a, b) => rank(a) - rank(b))
 }
 
+function stateChoices(settings: ComponentEditorSettings, variant: string) {
+  return componentStateChoices(settings.type, { inputFormat: settings.inputVariants?.[variant] ?? settings.inputFormat,
+    filter: settings.tagBehaviour === 'filter', more: tagIsMore(settings, variant),
+    persistent: hasPersistentActiveState(settings, variant) })
+}
+
+function tagIsMore(settings: ComponentEditorSettings, variant: string) {
+  const kind = settings.cells[componentCellKey({ variant, size: settings.sizes[0]!, state: settings.states[0]! })]?.kind
+  return kind?.kind === 'text' && kind.value === 'more'
+}
+
 function stateAppliesToVariant(settings: ComponentEditorSettings, state: string, variant: string) {
-  if (settings.type === 'Filter Tag' && componentStateBehaviour(settings, state) === 'disabled') {
-    const kind = settings.cells[componentCellKey({ variant, size: settings.sizes[0]!, state: settings.states[0]! })]?.kind
-    return kind?.kind !== 'text' || kind.value !== 'more'
+  const behaviour = componentStateBehaviour(settings, state)
+  if (settings.tagBehaviour && componentStateHas(behaviour, 'disabled') && tagIsMore(settings, variant)) return false
+  if (settings.inputVariants || settings.tagBehaviour === 'filter') {
+    return stateChoices(settings, variant).some(choice => stateName(choice) === behaviour)
   }
   return settings.type !== 'Button' || !isActiveState(settings, state) || hasPersistentActiveState(settings, variant)
 }
@@ -99,20 +123,18 @@ export function changePersistentActiveState(version: ComponentVersion, variant: 
 }
 
 export function isActiveState(settings: ComponentEditorSettings, state: string) {
-  const behaviour = componentStateBehaviour(settings, state)
-  return activeComponentStates.some(name => name.toLowerCase() === behaviour)
+  return componentStateHas(componentStateBehaviour(settings, state), 'active')
 }
 
-export function availableComponentStates(settings: ComponentEditorSettings, replacing?: string) {
-  const names = new Set(settings.states.map(stateName))
-  const canAddActive = (!replacing || canRemoveComponentState(settings, replacing)) &&
-    settings.variants.some(variant => hasPersistentActiveState(settings, variant))
-  const choices = canAddActive
-    ? [...interactiveComponentStates, ...activeComponentStates] : interactiveComponentStates
-  return componentStateRows({ ...settings, states: choices.filter(state => !names.has(stateName(state))) })
+export function availableComponentStates(settings: ComponentEditorSettings, replacing?: string, variant?: string) {
+  const names = new Set(settings.states.map(state => componentStateBehaviour(settings, state)))
+  const choices = [...new Set((variant ? [variant] : settings.variants).flatMap(name => stateChoices(settings, name)))]
+  return componentStateRows({ ...settings, states: choices.filter(state => !names.has(stateName(state)) &&
+    (!replacing || !isActiveState(settings, state) || canRemoveComponentState(settings, replacing))) })
 }
 
 export function canRemoveComponentState(settings: ComponentEditorSettings, state: string) {
+  if (settings.inputVariants) return settings.variants.every(variant => variantComponentStates(settings, variant).some(other => other !== state))
   return settings.states.some(other => other !== state && (settings.type !== 'Button' || !isActiveState(settings, other)))
 }
 
@@ -155,9 +177,22 @@ export function componentParts(type: ComponentType, version: ComponentVersion): 
 
 export function openComponent(version: ComponentVersion): ComponentEditorSettings {
   if (version.editor) {
-    const { variantStates, ...settings } = version.editor
+    const { variantStates, tagBehaviour: _tagBehaviour, inputFormat: _inputFormat, ...settings } = version.editor
     if (variantStates) settings.states = [...new Set(settings.variants.flatMap(variant =>
       Object.hasOwn(variantStates, variant) ? variantStates[variant]! : settings.states))]
+    if (version.structure.presentation === 'filter-tag' || String(settings.type) === 'Filter Tag') {
+      return { ...settings, type: 'Tag', tagBehaviour: tagBehaviour(version) }
+    }
+    if (version.structure.presentation === 'text-input') {
+      const existing = settings.parts.find(part => part.id === inputBehaviourPart)
+      const parts = [...settings.parts.filter(part => part.id !== inputBehaviourPart),
+        existing ?? { id: inputBehaviourPart, label: 'Behavior and constraints', properties: [] }]
+      if (settings.inputVariants) return { ...settings, type: 'Text Input', parts }
+      const inputFormat = textInputFormat(version)
+      return { ...settings, type: 'Text Input', inputFormat, parts,
+        states: settings.states.filter(state => inputFormat === 'password' ||
+          (stateName(state) !== 'revealed' && (inputFormat !== 'search' || stateName(state) !== 'error'))) }
+    }
     if (settings.type !== 'Button') return settings
     if (settings.states.every(state => isActiveState(settings, state))) settings.states = [...settings.states, 'Default']
     return { ...settings, parts: buttonParts(version, settings.parts),
@@ -169,8 +204,7 @@ export function openComponent(version: ComponentVersion): ComponentEditorSetting
 
 export function makeComponentVersion(entityId: string, name: string, type: ComponentType = 'Button'): ComponentVersion {
   if (type === 'Segment') return makeSegmentVersion(entityId, name, { colours: {}, spacing: {}, radii: {}, breakpoints: {} })
-  if (type === 'Filter Tag') return makeFilterDesignVersion(entityId, name,
-    { colours: {}, spacing: {}, radii: {}, breakpoints: {} }, false)
+  if (type === 'Text Input') return makeLocalTextInput(entityId, name, { colours: {}, spacing: {}, radii: {}, breakpoints: {} })
   const version: ComponentVersion = { id: '', entityId, number: '1.0', kind: 'component',
     contract: { purpose: type === 'Button' || type === 'Switch' ? 'action' : 'display', intendedUse: '', behaviour: [], accessibility: [] },
     properties: { label: { kind: 'text', value: name }, fill: { kind: 'text', value: type === 'Button' ? '' : '#f97316' },
@@ -181,6 +215,245 @@ export function makeComponentVersion(entityId: string, name: string, type: Compo
       styles: { backgroundColor: 'fill', color: 'text', paddingInline: 'padding', borderRadius: 'radius', minHeight: 'height' } },
   }
   return { ...version, editor: { ...openComponent(version), type, parts: componentParts(type, version) } }
+}
+
+export function makeLocalTextInput(entityId: string, label: string, foundations: Foundations): ComponentVersion {
+  const version = makeTextInputVersion(entityId, label, foundations)
+  return { ...version, editor: { ...version.editor!, variants: ['Text'], inputVariants: { Text: 'text' },
+    inputOptionSelections: { Text: [] }, inputFormatDefaults: { Text: 'text' } } }
+}
+
+export function selectedInputProperties(settings: ComponentEditorSettings, variant: string, format: InputFormat): readonly InputContractProperty[] {
+  return settings.inputOptionSelections?.[variant] ?? inputOptionKeys(format)
+}
+
+export function addInputContractProperty(version: ComponentVersion, cell: ComponentCell, property: string): ComponentVersion {
+  if (version.structure.presentation !== 'text-input') return version
+  const editor = openComponent(version)
+  const format = textInputFormat(selectedComponentVersion(version, cell))
+  const properties = selectedInputProperties(editor, cell.variant, format)
+  const hidden = editor.removedInputCustomProperties?.[cell.variant]
+  if (hidden?.includes(property)) return { ...version, editor: { ...editor,
+    removedInputCustomProperties: { ...editor.removedInputCustomProperties, [cell.variant]: hidden.filter(name => name !== property) },
+  } }
+  const builtIn = property === 'inputFormat' && editor.inputVariants ? property : inputOptionKeys(format).find(option => option === property)
+  if (!builtIn || properties.includes(builtIn)) return version
+  return { ...version, editor: { ...editor, inputOptionSelections: { ...editor.inputOptionSelections, [cell.variant]: [...properties, builtIn] },
+    ...(builtIn === 'inputFormat' ? { inputFormatDefaults: { ...editor.inputFormatDefaults,
+      [cell.variant]: editor.inputFormatDefaults?.[cell.variant] ?? format } } : {}),
+  } }
+}
+
+export function removeInputContractProperty(version: ComponentVersion, cell: ComponentCell, property: string, foundations: Foundations): ComponentVersion {
+  if (version.structure.presentation !== 'text-input') return version
+  const editor = openComponent(version)
+  const format = textInputFormat(selectedComponentVersion(version, cell))
+  const shown = selectedInputProperties(editor, cell.variant, format)
+  const builtIn = shown.find(option => option === property)
+  const hidden = editor.removedInputCustomProperties?.[cell.variant] ?? []
+  const custom = !builtIn && !hidden.includes(property) && editor.parts.find(part => part.id === inputBehaviourPart)?.properties.includes(property)
+    ? editor.custom?.find(item => item.name === property) : undefined
+  if (!builtIn && !custom) return version
+  if (builtIn === 'inputFormat') {
+    const importedDefault = version.entityId === figmaTextInputId && Object.hasOwn(inputVariants, cell.variant)
+      ? inputVariants[cell.variant as keyof typeof inputVariants] : 'text'
+    const reset = configureInputVariant(version, cell.variant, editor.inputFormatDefaults?.[cell.variant] ?? importedDefault, foundations)
+    const settings = openComponent(reset)
+    return { ...reset, editor: { ...settings,
+      inputOptionSelections: { ...settings.inputOptionSelections, [cell.variant]: shown.filter(option => option !== builtIn) },
+    } }
+  }
+  const fallback = builtIn ? makeTextInputVersion(version.entityId, '', foundations, format).properties[builtIn] : undefined
+  const defaultValue = custom ? text(custom.kind === 'boolean' ? 'false' : custom.options?.[0] ?? '') : fallback
+  const targets = storedComponentCells(editor).filter(item => item.variant === cell.variant).map(componentCellKey)
+  const reset = replaceComponentBinding(version, editor, targets, property, defaultValue)
+  const settings = openComponent(reset)
+  return { ...reset, editor: { ...settings,
+    ...(builtIn ? { inputOptionSelections: { ...settings.inputOptionSelections, [cell.variant]: shown.filter(option => option !== builtIn) } }
+      : { removedInputCustomProperties: { ...settings.removedInputCustomProperties, [cell.variant]: [...hidden, property] } }),
+  } }
+}
+
+export function configureInputVariant(version: ComponentVersion, variant: string, format: InputFormat, foundations: Foundations): ComponentVersion {
+  const editor = openComponent(version)
+  const previous = editor.inputVariants?.[variant]
+  if (!previous || previous === format) return version
+  const before = makeTextInputVersion(version.entityId, '', foundations, previous).properties
+  const preset = makeTextInputVersion(version.entityId, '', foundations, format)
+  const after = preset.properties
+  const next = { ...editor, inputVariants: { ...editor.inputVariants, [variant]: format },
+    states: [...new Set([...editor.states, ...inputStates[format]])],
+    parts: editor.parts.map(part => ({ ...part, properties: [...new Set([
+      ...part.properties, ...(preset.editor?.parts.find(item => item.id === part.id)?.properties ?? []),
+    ])] })) }
+  const root = baseComponentCell(next)
+  const originalCells = new Set(componentCells(editor).map(componentCellKey))
+  const cells = { ...editor.cells }
+  let properties = version.properties
+  for (const cell of componentCells(next)) {
+    const id = componentCellKey(cell)
+    if (cell.variant !== variant) continue
+    const source = originalCells.has(id) || Object.hasOwn(cells, id) ? cell
+      : { ...cell, state: variantComponentStates(editor, variant)[0]! }
+    const current = selectedComponentVersion(version, source).properties
+    const bindings: Record<string, PropertyValue> = { ...current, inputFormat: text(format) }
+    for (const key of ['height', 'radius', 'padding', 'placeholder', 'example', 'helper', 'error', 'showCounter', 'maxLength', 'shortcutBorder', 'shortcutSurface']) {
+      if (JSON.stringify(current[key]) !== JSON.stringify(before[key])) continue
+      const nextBinding = after[key]
+      if (nextBinding) bindings[key] = nextBinding
+      else delete bindings[key]
+    }
+    cells[id] = snapshotCellBindings(bindings, properties)
+  }
+  if (root.variant === variant) {
+    const rootId = componentCellKey(root)
+    const rootBindings = cells[rootId]
+    if (rootBindings) {
+      properties = Object.fromEntries(Object.entries(rootBindings).filter((entry): entry is [string, PropertyValue] => entry[1] !== null))
+      delete cells[rootId]
+      for (const cell of storedComponentCells(next)) {
+        const id = componentCellKey(cell)
+        if (cell.variant !== variant && (originalCells.has(id) || Object.hasOwn(editor.cells, id))) {
+          cells[id] = snapshotCellBindings(selectedComponentVersion(version, cell).properties, properties)
+        }
+      }
+    }
+  }
+  return { ...version, properties, editor: { ...next, cells } }
+}
+
+export function makeTextInputFamily(entityId: string, label: string, foundations: Foundations,
+  sources: Partial<Record<keyof typeof inputVariants, ComponentVersion>> = {}): ComponentVersion {
+  const defaults = { Text: label, Textarea: 'Change rationale', Password: 'Password', Search: 'Search' }
+  const names = Object.keys(inputVariants) as (keyof typeof inputVariants)[]
+  const presets = names.map(name => {
+    const format = inputVariants[name]
+    const starter = makeTextInputVersion(entityId, defaults[name], foundations, format)
+    const source = sources[name]
+    return { name, format, starter, source, settings: source && openComponent(source) }
+  })
+  const primary = presets[0]!.starter
+  const sizes = [...new Set(['M', ...presets.flatMap(entry => entry.settings?.sizes ?? [])])]
+  const cells: Record<string, CellBindings> = {}
+  const cellDetails: Record<string, ComponentCellDetails> = {}
+  const readCell = (entry: typeof presets[number], size: string, state: string) => {
+    const { settings, source, starter, format } = entry
+    if (!source || !settings) return { properties: starter.properties, details: undefined }
+    const variant = settings.variants[0]!
+    const states = variantComponentStates(settings, variant)
+    const oldCell = { variant, size: settings.sizes.includes(size) ? size : settings.sizes[0]!,
+      state: states.find(value => componentStateBehaviour(settings, value) === state.toLowerCase()) ?? states[0]! }
+    const selected = selectedComponentVersion(source, oldCell)
+    const sourceFormat = textInputFormat(source)
+    const native = source.structure.presentation === 'text-input'
+    const defaults = native ? makeTextInputVersion(entityId, '', foundations, sourceFormat).properties
+      : makeComponentVersion(entityId, '', 'Tag').properties
+    const bindings = native && sourceFormat === format ? selected.properties :
+      Object.fromEntries(Object.entries(selected.properties).filter(([key, binding]) =>
+        (!Object.hasOwn(starter.properties, key) || JSON.stringify(binding) !== JSON.stringify(defaults[key])) &&
+        !(key === 'label' && binding.kind === 'text' && binding.value === entry.name)))
+    return { properties: { ...starter.properties, ...bindings, inputFormat: text(format) },
+      details: settings.cellDetails?.[componentCellKey(oldCell)] }
+  }
+  const properties = readCell(presets[0]!, 'M', 'Default').properties
+  for (const entry of presets) for (const size of sizes) for (const state of inputStates[entry.format]) {
+    const key = componentCellKey({ variant: entry.name, size, state })
+    const item = readCell(entry, size, state)
+    if (entry.name !== 'Text' || size !== 'M' || state !== 'Default') cells[key] = snapshotCellBindings(item.properties, properties)
+    if (item.details) cellDetails[key] = item.details
+  }
+  const parts = primary.editor!.parts.map(part => ({ ...part, properties: [...new Set(presets.flatMap(({ starter, settings }) =>
+    [...(starter.editor?.parts.find(candidate => candidate.id === part.id)?.properties ?? []),
+      ...(settings?.parts.find(candidate => candidate.id === part.id)?.properties ?? [])]))] }))
+  return { ...primary, properties, contract: { purpose: 'input', intendedUse: 'Collect text, multiline text, passwords, or search queries.',
+    behaviour: ['Password has a visibility control. Search can be cleared. Textarea accepts multiple lines.'],
+    accessibility: ['Give each input an accessible name and associate any helper or error text.'] },
+  editor: { ...primary.editor!, variants: names, inputVariants, inputFormatDefaults: inputVariants, sizes, states: inputStates.password, cells, cellDetails, parts,
+    custom: [{ name: 'showHelper', kind: 'boolean' }, { name: 'showCounter', kind: 'boolean' }] } }
+}
+
+export function changeTextInputFormat(version: ComponentVersion, format: InputFormat, foundations?: Foundations): ComponentVersion {
+  if (version.structure.presentation !== 'text-input' || !version.editor || textInputFormat(version) === format) return version
+  const properties: Record<string, PropertyValue> = { ...version.properties, inputFormat: text(format) }
+  const previous = textInputFormat(version)
+  if (foundations && (format === 'search' || previous === 'search')) {
+    const before = makeTextInputVersion(version.entityId, '', foundations, previous).properties
+    const after = makeTextInputVersion(version.entityId, '', foundations, format).properties
+    for (const key of ['radius', 'padding', 'placeholder', 'example', 'shortcutBorder', 'shortcutSurface']) {
+      if (after[key] && (properties[key] === undefined || JSON.stringify(properties[key]) === JSON.stringify(before[key]))) properties[key] = after[key]
+    }
+  }
+  const states = [...new Set([...version.editor.states, ...inputStates[format].filter(state =>
+    !inputStates[previous].some(prior => prior === state))])]
+  return { ...version, properties, editor: { ...version.editor, states } }
+}
+
+export function makeIconButtonVersion(entityId: string, foundations: Foundations): ComponentVersion {
+  const base = makeComponentVersion(entityId, 'Search')
+  const colour = (path: string, fallback: string) => publishedBinding(foundations, 'colours', [path]) ?? text(fallback)
+  const variants = ['Ghost', 'Secondary']
+  const states = ['Default', 'Hover', 'Focus', 'Disabled']
+  const icons = Object.keys(foundations.icons ?? {})
+  const icon = ['search', 'icon-search'].map(name => icons.filter(id => foundationTokenLabel('icons', id).toLowerCase() === name))
+    .find(matches => matches.length === 1)?.[0]
+  const surface = colour('bg/subtle', '#f5f0e8')
+  const cells = Object.fromEntries(variants.flatMap(variant => states.flatMap(state => {
+    if (variant === 'Ghost' && (state === 'Default' || state === 'Focus')) return []
+    const disabled = state === 'Disabled'
+    const fill = variant === 'Secondary' && (state === 'Hover' || disabled) ? colour('bg/disabled', '#ebe4d8')
+      : disabled ? text('transparent') : surface
+    return [[componentCellKey({ variant, size: 'M', state }), { fill,
+      ...(disabled ? { iconColour: colour('text/disabled', '#8e8473') } : {}) }]]
+  })))
+  return { ...base, properties: {
+    ...base.properties, showIcon: text('true'), ...(icon ? { icon: text(icon) } : {}),
+    fill: text('transparent'), iconColour: colour('icon/default', '#14213a'), iconSize: text('20'),
+    padding: text('0px'), paddingBlock: text('0px'), radius: text('999px'), focus: colour('border/focus', '#2b8ca3'),
+    focusWidth: text('3px'), height: publishedDimension(foundations, 'sizes', ['control/m', 'control/medium'], 44), alignment: text('center'),
+  }, structure: { ...base.structure, styles: { ...base.structure.styles, width: 'height', justifyContent: 'alignment' } },
+  editor: { ...openComponent(base), variants, states, cells, parts: openComponent(base).parts.map(part =>
+    part.id === 'label' ? { ...part, status: 'na', reason: 'The icon is the visible label.' } : part) } }
+}
+
+export function changeTagBehaviour(version: ComponentVersion, behaviour: 'label' | 'filter', published: Foundations): ComponentVersion {
+  const current = openComponent(version)
+  if (current.type !== 'Tag' || tagBehaviour(version) === behaviour) return version
+  if (version.structure.presentation === 'filter-tag') {
+    return { ...version, structure: { ...version.structure, tagBehaviour: behaviour },
+      contract: { ...version.contract, purpose: behaviour === 'filter' ? 'selection' : 'display' } }
+  }
+  const labelKey = version.structure.content ?? 'label'
+  const label = version.properties[labelKey]
+  const template = makeFilterDesignVersion(version.entityId, label?.kind === 'text' ? label.value : 'Tag', published, false)
+  const preset = openComponent(template)
+  const starter = current.variants.join() === 'Primary' && current.sizes.join() === 'M' && current.states.join() === 'Default'
+    && Object.keys(current.cells).length === 0 && Object.keys(current.cellDetails ?? {}).length === 0
+  const merge = (base: readonly string[], additions: readonly string[]) => [...new Set([...base, ...additions])]
+  const originalDefaults = makeComponentVersion(version.entityId, '', 'Tag').properties
+  const mappedProperties: Record<string, PropertyValue> = {
+    ...Object.fromEntries(Object.entries(version.properties).filter(([key, value]) => !Object.hasOwn(template.properties, key)
+      || JSON.stringify(value) !== JSON.stringify(originalDefaults[key]))),
+    label: label ?? template.properties.label!,
+  }
+  const addBinding = (name: string, field: string) => {
+    const key = version.structure.styles[field]
+    const property = key ? version.properties[key] : undefined
+    if (key && property && JSON.stringify(property) !== JSON.stringify(originalDefaults[key])) mappedProperties[name] = property
+  }
+  addBinding('ink', 'color')
+  addBinding('surface', 'backgroundColor')
+  const parts = preset.parts.map(part => {
+    const previous = current.parts.find(item => item.id === part.id)
+    return previous ? { ...previous, ...part, properties: merge(part.properties, previous.properties) } : part
+  })
+  return { ...version, structure: template.structure, properties: { ...template.properties, ...mappedProperties },
+    contract: { ...version.contract, purpose: template.contract.purpose },
+    editor: { ...current, type: 'Tag', tagBehaviour: 'filter',
+      variants: starter ? preset.variants : merge(current.variants, preset.variants), sizes: starter ? preset.sizes : merge(current.sizes, preset.sizes),
+      states: starter ? preset.states : merge(current.states, preset.states), cells: { ...preset.cells, ...current.cells },
+      parts: [...parts, ...current.parts.filter(part => !parts.some(item => item.id === part.id))],
+      custom: [...(current.custom ?? []), ...(preset.custom ?? []).filter(item => !current.custom?.some(old => old.name === item.name))],
+    } }
 }
 
 export function selectedComponentVersion(version: ComponentVersion, cell: ComponentCell): ComponentVersion {
@@ -208,10 +481,14 @@ function editCellKeys(editor: ComponentEditorSettings, cell: ComponentCell, scop
 export function changeComponentBinding(version: ComponentVersion, cell: ComponentCell, key: string, value: PropertyValue,
   scope: ComponentEditScope = 'cell'): ComponentVersion {
   const editor = openComponent(version)
+  return replaceComponentBinding(version, editor, editCellKeys(editor, cell, scope), key, value)
+}
+
+function replaceComponentBinding(version: ComponentVersion, editor: ComponentEditorSettings, targets: readonly string[],
+  key: string, value: PropertyValue | undefined): ComponentVersion {
   const base = componentCellKey(baseComponentCell(editor))
-  const targets = editCellKeys(editor, cell, scope)
   const cells = { ...editor.cells }
-  for (const id of targets) if (id !== base) cells[id] = { ...cells[id], [key]: value }
+  for (const id of targets) if (id !== base) cells[id] = { ...cells[id], [key]: value ?? null }
   if (!targets.includes(base)) return { ...version, editor: { ...editor, cells } }
   // Older cells can inherit the base value. Preserve that value (or its absence) before updating the base cell.
   for (const candidate of storedComponentCells(editor)) {
@@ -224,7 +501,16 @@ export function changeComponentBinding(version: ComponentVersion, cell: Componen
   const { [key]: _previous, ...remaining } = cells[base] ?? {}
   if (Object.keys(remaining).length) cells[base] = remaining
   else delete cells[base]
-  return { ...version, properties: { ...version.properties, [key]: value }, editor: { ...editor, cells } }
+  const properties = { ...version.properties }
+  if (value === undefined) delete properties[key]
+  else properties[key] = value
+  return { ...version, properties, editor: { ...editor, cells } }
+}
+
+export function changeInputOption(version: ComponentVersion, cell: ComponentCell, key: InputOption, value: string): ComponentVersion {
+  if (version.structure.presentation !== 'text-input') return version
+  return openComponent(version).sizes.reduce((next, size) =>
+    changeComponentBinding(next, { ...cell, size }, key, text(value), 'variant'), version)
 }
 
 export function changeComponentCellDetails(version: ComponentVersion, cell: ComponentCell, details: ComponentCellDetails,
@@ -269,6 +555,16 @@ export function addComponentAxis(version: ComponentVersion, cell: ComponentCell,
   if (axis === 'variants' && options.persistentActive && editor.type === 'Button') {
     next.persistentActive = { ...editor.persistentActive, [label]: true }
   }
+  if (axis === 'variants' && editor.inputVariants) next.inputVariants = { ...editor.inputVariants, [label]: editor.inputVariants[cell.variant]! }
+  if (axis === 'variants' && editor.inputOptionSelections?.[cell.variant]) {
+    next.inputOptionSelections = { ...editor.inputOptionSelections, [label]: editor.inputOptionSelections[cell.variant]! }
+  }
+  if (axis === 'variants' && editor.inputFormatDefaults?.[cell.variant]) {
+    next.inputFormatDefaults = { ...editor.inputFormatDefaults, [label]: editor.inputFormatDefaults[cell.variant]! }
+  }
+  if (axis === 'variants' && editor.removedInputCustomProperties?.[cell.variant]) {
+    next.removedInputCustomProperties = { ...editor.removedInputCustomProperties, [label]: editor.removedInputCustomProperties[cell.variant]! }
+  }
   const targets = (axis === 'sizes' ? storedComponentCells(next) : componentCells(next))
     .filter(candidate => candidate[axisFields[axis]] === label && (axis !== 'sizes' ||
       stateAppliesToVariant(next, candidate.state, candidate.variant) || hasStoredCell(editor, componentCellKey({ ...candidate, size: cell.size }))))
@@ -278,6 +574,7 @@ export function addComponentAxis(version: ComponentVersion, cell: ComponentCell,
       const states = variantComponentStates(editor, target.variant)
       return { ...target, state: states.includes(cell.state) ? cell.state : states[0]! }
     }
+    if (editor.inputVariants) return { ...target, variant: cell.variant }
     if (stateAppliesToVariant(next, cell.state, target.variant)) return cell
     return { ...cell, state: variantComponentStates(editor, cell.variant).find(state => !isActiveState(editor, state)) ?? cell.state }
   })
@@ -289,6 +586,10 @@ export function removeComponentAxis(version: ComponentVersion, axis: ComponentAx
   const next = { ...editor, [axis]: editor[axis].filter(value => value !== name) }
   if (axis === 'variants') {
     if (editor.persistentActive) next.persistentActive = Object.fromEntries(Object.entries(editor.persistentActive).filter(([key]) => key !== name))
+    if (editor.inputVariants) next.inputVariants = Object.fromEntries(Object.entries(editor.inputVariants).filter(([key]) => key !== name))
+    if (editor.inputOptionSelections) next.inputOptionSelections = Object.fromEntries(Object.entries(editor.inputOptionSelections).filter(([key]) => key !== name))
+    if (editor.inputFormatDefaults) next.inputFormatDefaults = Object.fromEntries(Object.entries(editor.inputFormatDefaults).filter(([key]) => key !== name))
+    if (editor.removedInputCustomProperties) next.removedInputCustomProperties = Object.fromEntries(Object.entries(editor.removedInputCustomProperties).filter(([key]) => key !== name))
   }
   const base = baseComponentCell(next)
   const baseId = componentCellKey(base)
@@ -322,6 +623,13 @@ export function renameComponentAxis(version: ComponentVersion, axis: ComponentAx
   const next = { ...editor, [axis]: editor[axis].map(value => value === previous ? label : value) }
   if (axis === 'variants') {
     if (editor.persistentActive) next.persistentActive = Object.fromEntries(Object.entries(editor.persistentActive).map(([key, value]) => [key === previous ? label : key, value]))
+    if (editor.inputVariants) next.inputVariants = Object.fromEntries(Object.entries(editor.inputVariants).map(([key, value]) => [key === previous ? label : key, value]))
+    if (editor.inputOptionSelections) next.inputOptionSelections = Object.fromEntries(Object.entries(editor.inputOptionSelections).map(([key, value]) =>
+      [key === previous ? label : key, value]))
+    if (editor.inputFormatDefaults) next.inputFormatDefaults = Object.fromEntries(Object.entries(editor.inputFormatDefaults).map(([key, value]) =>
+      [key === previous ? label : key, value]))
+    if (editor.removedInputCustomProperties) next.removedInputCustomProperties = Object.fromEntries(Object.entries(editor.removedInputCustomProperties).map(([key, value]) =>
+      [key === previous ? label : key, value]))
   }
 
   const field = axisFields[axis]
@@ -379,6 +687,23 @@ export function componentChecks(version: ComponentVersion, cell: ComponentCell, 
   const labelColourProperty = button?.ink ?? styles.color
   const provided = (partId: string) => editor.parts.find(part => part.id === partId)?.status !== 'na'
   const values = resolvedComponentBindings(selected, foundations, bindings, 'light')
+  if (selected.structure.presentation === 'text-input' && textInputFormat(selected) === 'search') {
+    const raw = inputOptionValue('shortcut', values.shortcut, 'search').trim()
+    const shortcut = parseInputShortcut(raw)
+    const otherVariant = shortcut && editor.inputVariants && Object.entries(editor.inputVariants).some(([variant, format]) => {
+      if (variant === cell.variant || format !== 'search') return false
+      const other = selectedComponentVersion(version, { variant, size: cell.size, state: variantComponentStates(editor, variant)[0]! })
+      const property = other.properties.shortcut
+      const binding = parseInputShortcut(inputOptionValue('shortcut', property?.kind === 'text' ? property.value : undefined, 'search'))
+      return binding?.mac === shortcut.mac || binding?.other === shortcut.other
+    })
+    const message = raw && !shortcut ? 'Enter a valid key combination.'
+      : otherVariant ? 'Another Search variant uses this shortcut.'
+        : shortcut && (shortcut.mac === 'Meta+K' || shortcut.mac === 'Control+K' || shortcut.other === 'Control+K')
+          ? 'This overlaps with Polaris workspace search.' : undefined
+    if (message) checks.push({ id: id + ':shortcut', label: 'Focus shortcut', result: 'warning', value: message,
+      fix: { partId: inputBehaviourPart, property: 'shortcut' } })
+  }
   const iconVisible = button ? buttonIconVisible(selected) && typeof values.icon === 'string' && Boolean(foundations.icons?.[values.icon])
     : provided('icon') && values.showIcon === 'true'
   const labelText = button ? buttonLabel(selected, values) : provided('label') ? values[selected.structure.content ?? ''] : undefined
@@ -414,7 +739,7 @@ export function componentChecks(version: ComponentVersion, cell: ComponentCell, 
       const signature = JSON.stringify([selected.properties[property], fillProperty && selected.properties[fillProperty], foreground, backdrop,
         ...(typeof backdrop === 'string' && /^#(?:[\da-f]{4}|[\da-f]{8})$/i.test(backdrop) ? [surface] : [])])
       const decorative = kind === 'Icon on fill' && decorativeIcon
-      const result = state === 'disabled' ? 'info' : ratio === undefined ? 'pending'
+      const result = componentStateHas(state, 'disabled') ? 'info' : ratio === undefined ? 'pending'
         : ratio < threshold && !decorative ? 'fail' : ratio < threshold + .5 ? 'warning' : 'pass'
       const accepted = result === 'warning' && editor.accepted?.[key]?.signature === signature
       checks.push({ id: key, label: kind + ' · ' + (mode === 'light' ? 'Light' : 'Dark'), signature,
@@ -434,6 +759,10 @@ export function componentChecks(version: ComponentVersion, cell: ComponentCell, 
   if (button && iconOnly && !buttonAccessibleName(selected, values)) checks.push({ id: id + ':accessible-name',
     label: 'Accessible name', result: 'fail', value: 'Name the icon-only button’s action',
     fix: { partId: 'label', property: button.accessibleName } })
+  if (button && !provided('label') && buttonIconVisible(selected) && !iconVisible) checks.push({
+    id: id + ':missing-icon', label: 'Icon binding', result: 'warning', value: 'Choose a published icon',
+    fix: { partId: 'icon', property: 'icon' },
+  })
   const missingParts = editor.parts.filter(part => part.required && !(iconOnly && part.id === 'label') &&
     (part.status === 'na' ? part.id !== 'focus' && !part.reason?.trim() :
     Boolean(version.editor) && !(button && part.id === 'container') && !part.properties.some(property => {

@@ -34,7 +34,7 @@ type FilterProps = {
 
 type Style = Record<string, string | number>
 type Design = { group: boolean; label: string; style: Style; countStyle: CSSProperties; resultStyle: CSSProperties;
-  count?: number; moreLabel: string; selected: boolean; more: boolean; collapsed: boolean; tag?: Design; medium: Style; large: Style }
+  count?: number; moreLabel: string; selected: boolean; more: boolean; collapsed: boolean; tag?: Design; medium: Style; large: Style; staticLabel?: true }
 const filterCss = ${JSON.stringify(portableFilterCss(assets))}
 const sample = ${JSON.stringify(filterDemoTopics)}
 
@@ -71,6 +71,9 @@ function FilterDesign({ design, ...props }: FilterProps & { design: Design }) {
       if (available) Object.assign(style, available)
     }
     const count = props.showCount === false ? undefined : props.count ?? design.count
+    if (design.staticLabel) return h(Fragment, null, stylesheet, h('span', { className: 'filter-tag', style: style as CSSProperties },
+      h('span', { className: 'filter-tag-label' }, props.label ?? design.label),
+      count !== undefined && h('span', { className: 'filter-tag-count', style: design.countStyle }, count)))
     const demo = more && !props.controls && !props.onExpandedChange
     return h(Fragment, null, stylesheet, h(Tag, { label: props.label ?? (more ? design.moreLabel : design.label),
       selected, count: more ? undefined : count, state: props.state?.toLowerCase(), style: style as CSSProperties, countStyle: design.countStyle,

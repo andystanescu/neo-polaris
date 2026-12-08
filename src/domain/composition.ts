@@ -1,6 +1,7 @@
 import { resolveProperty, resolveToken } from './foundations.ts'
 import { segmentTypography } from './segmented-pattern.ts'
-import { filterPresentation, resolveFilterValues, type FilterPresentation } from './filter-tag-design.ts'
+import { filterPresentation, resolveFilterValues, tagBehaviour, type FilterPresentation } from './filter-tag-design.ts'
+import { textInputPresentation, type TextInputPresentation } from './text-input-design.ts'
 import type { Foundations } from './foundations.ts'
 import { resolveVersion } from './project.ts'
 import type { Arrangement, ComponentVersion, LayoutVersion, PatternVersion, Project, Reference, Region, Version } from './project.ts'
@@ -22,6 +23,7 @@ type ResolvedElement = {
   readonly segment?: true
   readonly segmentSelected?: boolean
   readonly filter?: FilterPresentation
+  readonly textInput?: TextInputPresentation
   readonly icon?: { src: string; position: 'Leading' | 'Trailing' | 'Both'; size: number; colour?: string; label?: string }
 }
 
@@ -64,7 +66,7 @@ function regionAccepts(
 ): child is ComponentVersion | PatternVersion {
   return child.kind !== 'layout' &&
     (owner.kind !== 'pattern' || owner.presentation !== 'filter-tag-group' ||
-      (child.kind === 'component' && child.structure.presentation === 'filter-tag')) &&
+      (child.kind === 'component' && tagBehaviour(child) === 'filter')) &&
     (owner.kind !== 'pattern' || owner.presentation !== 'segmented-control' ||
       (child.kind === 'component' && child.structure.presentation === 'segment')) &&
     (owner.kind === 'layout' || child.kind === 'component') &&
@@ -87,6 +89,9 @@ export function listRegionOptions(project: Project, owner: Reference<'pattern' |
 
 function resolveElement(version: ComponentVersion, properties: ResolvedProperties, project: Project, darkElevation?: DarkElevationStyles): ResolvedElement {
   const { element, content, styles } = version.structure
+  if (version.structure.presentation === 'text-input') {
+    return { element, styles: {}, textInput: textInputPresentation(version, project.foundations, properties) }
+  }
   if (version.structure.presentation === 'filter-tag' || version.structure.presentation === 'filter-tag-group') {
     return { element, styles: {}, filter: resolveFilterPresentation(version, project, properties) }
   }
@@ -130,7 +135,7 @@ function resolveElement(version: ComponentVersion, properties: ResolvedPropertie
 export function resolveFilterPresentation(version: ComponentVersion, project: Project, properties: ResolvedProperties = resolveFilterValues(version, project.foundations)) {
   const reference = version.structure.filterTag
   const tag = reference ? resolveVersion(project, reference) : undefined
-  if (tag && (tag.kind !== 'component' || tag.structure.presentation !== 'filter-tag')) throw new Error('Filter Tag Group requires a Filter Tag version.')
+  if (tag && (tag.kind !== 'component' || tagBehaviour(tag) !== 'filter')) throw new Error('Filter Tag Group requires a Tag version with Filter behaviour.')
   const selectedTag = tag?.kind === 'component' ? selectedComponentVersion(tag, firstComponentCell(openComponent(tag))) : undefined
   return filterPresentation(version, project.foundations, properties, selectedTag ? filterPresentation(selectedTag, project.foundations,
     resolveFilterValues(selectedTag, project.foundations)) : undefined)

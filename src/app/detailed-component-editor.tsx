@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
-import { addComponentAxis, availableComponentStates, changeComponentBinding, changeComponentCellDetails,
+import { addComponentAxis, addInputContractProperty, availableComponentStates, changeComponentBinding, changeComponentCellDetails, configureInputVariant,
   changePersistentActiveState, componentCellKey, componentCellLabel, componentCells,
-  componentChecks, componentConsumers, componentParts, componentStateLabel, componentTypes, firstComponentCell, hasPersistentActiveState, makeComponentVersion,
-  openComponent, publishedBindingOptions, removeComponentAxis, renameComponentAxis, resolvedComponentBindings, selectedComponentVersion,
+  changeInputOption, changeTagBehaviour, componentChecks, componentConsumers, componentParts, componentStateBehaviour, componentStateLabel, componentTypes, figmaIconButtonId,
+  firstComponentCell, hasPersistentActiveState, makeComponentVersion, makeIconButtonVersion, makeLocalTextInput, makeTextInputFamily, selectedInputProperties,
+  openComponent, publishedBindingOptions, removeComponentAxis, removeInputContractProperty, renameComponentAxis, resolvedComponentBindings, selectedComponentVersion,
   showsComponentFocus, variantComponentStates,
   type ComponentAxis, type ComponentCell, type ComponentCellDetails, type ComponentCheck, type ComponentEditorSettings, type ComponentEditScope,
   type ComponentType } from '../domain/component-editor.ts'
@@ -18,16 +19,19 @@ import type { WorkspaceDraft } from '../domain/first-time-setup.ts'
 import { PageHeader, SaveStatus } from './page-header.tsx'
 import { FigmaDraftDetails } from './figma-draft-details.tsx'
 import { makeSegmentVersion } from '../domain/segmented-pattern.ts'
-import { figmaFilterTagId, makeFilterDesignVersion } from '../domain/filter-tag-design.ts'
+import { figmaFilterTagId, tagBehaviour } from '../domain/filter-tag-design.ts'
+import { figmaInputVersion, figmaTextInputId, inputBehaviourPart, inputOptions, inputOptionKeys, inputOptionValue, inputVariants, inputVariantSources,
+  keyboardEventShortcut, parseInputShortcut, textInputFormat, type InputContractProperty, type InputFormat, type InputOption } from '../domain/text-input-design.ts'
 import { NumberInput, SelectControl, TextArea, TextInput, SelectInput } from './form-fields.tsx'
 import { IconButton } from './icon-button.tsx'
 import pencil from './assets/icon-pencil.svg'
+import trash from './assets/icon-trash.svg'
 import zoomOut from './assets/number-input-minus.svg'
 import zoomIn from './assets/number-input-plus.svg'
 import selectLayers from './assets/select-layers.svg'
 import { Switch } from './switch.tsx'
 import { SegmentedControl } from './segmented-control.tsx'
-import { readComponentDraft, writeComponentDraft, type ComponentWorkingDraft, type SaveWorkspace } from './preview-session.ts'
+import { configuredFilterTagDraftKey, readComponentDraft, writeComponentDraft, type ComponentWorkingDraft, type SaveWorkspace } from './preview-session.ts'
 import { TypographyDialog } from './typography-components.tsx'
 import { VersionHistory } from './version-history.tsx'
 import { VersionIssues } from './version-issues.tsx'
@@ -45,9 +49,8 @@ const componentTypeDescriptions: Record<ComponentType, string> = {
   'Text Input': 'Lets people enter text',
   Switch: 'Turns a setting on or off',
   'List Item': 'Displays an entry in a list',
-  Tag: 'Labels or categorises an item',
+  Tag: 'Labels an item or toggles a filter',
   Segment: 'Represents an option in a segmented control',
-  'Filter Tag': 'Toggles a filter or reveals more filters',
 }
 const groups = ['Bindings', 'Component', 'Documentation', 'Accessibility']
 const criteria = [
@@ -70,6 +73,11 @@ function itemLabel(value: string) {
 function bindingKind(key: string, value: PropertyValue | undefined, version: ComponentVersion): PropertyValue['kind'] {
   if (value && value.kind !== 'text') return value.kind
   const style = Object.entries(version.structure.styles).find(([, property]) => property === key)?.[0]
+  if (version.structure.presentation === 'text-input') {
+    if (['labelType', 'valueType', 'helperType'].includes(key)) return 'typography'
+    if (['surface', 'disabledSurface', 'hoverSurface', 'ink', 'mutedInk', 'disabledInk', 'errorInk', 'border',
+      'hoverBorder', 'disabledBorder', 'focusBorder', 'errorBorder', 'shortcutSurface', 'shortcutBorder'].includes(key)) return 'colours'
+  }
   if (version.structure.presentation === 'filter-tag' || version.structure.presentation === 'filter-tag-group') {
     if (['labelType', 'countType', 'bodyType'].includes(key)) return 'typography'
     if (['surface', 'inverseFill', 'pressedFill', 'disabledFill', 'ink', 'primaryInk', 'inverseInk', 'brandInk', 'disabledInk', 'brandBorder', 'strongBorder'].includes(key)) return 'colours'
@@ -96,17 +104,48 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
   const route = '#components/' + encodeURIComponent(key)
   const versions = Object.values(workspace.project.versions).filter((entry): entry is ComponentVersion =>
     entry?.kind === 'component' && entry.entityId === key).sort((a, b) => b.number.localeCompare(a.number, 'en', { numeric: true }))
-  const [initial] = useState(() => makeComponentVersion(entity?.id ?? 'component-' + crypto.randomUUID(), entity?.name ?? 'New component'))
+  const [inputInitial] = useState(() => {
+    if (key !== figmaTextInputId) return entity && figmaInputVersion(entity.id, release.project.foundations)
+    const sources = Object.fromEntries(Object.entries(inputVariantSources).map(([variant, id]) => {
+      const draft = persistDraft ? (readComponentDraft(workspace, id + '/configured') ?? readComponentDraft(workspace, id))?.version : undefined
+      const saved = Object.values(workspace.project.versions).filter((entry): entry is ComponentVersion =>
+        entry?.kind === 'component' && entry.entityId === id).sort((a, b) => b.number.localeCompare(a.number, 'en', { numeric: true }))[0]
+      return [variant, draft ?? saved]
+    }))
+    return makeTextInputFamily(key, 'Component name', release.project.foundations, sources)
+  })
+  const configuredKey = inputInitial ? key + (key === figmaTextInputId ? '/variants' : '/configured') : configuredFilterTagDraftKey
+  const configuredLabel = inputInitial ? entity!.name : 'Filter Tag'
+  const [initial] = useState(() => entity?.id === figmaIconButtonId
+    ? makeIconButtonVersion(entity.id, release.project.foundations)
+    : inputInitial ?? makeComponentVersion(entity?.id ?? 'component-' + crypto.randomUUID(), entity?.name ?? 'New component'))
   const [selected, setSelected] = useState(versions[0]?.id ?? '')
   const [draft, setDraft] = useState<ComponentWorkingDraft | undefined>(() => persistDraft ? readComponentDraft(workspace, key) : undefined)
+  const [configuredDraft, setConfiguredDraft] = useState<ComponentWorkingDraft | undefined>(() => persistDraft && (inputInitial || key === figmaFilterTagId)
+    ? readComponentDraft(workspace, configuredKey) : undefined)
   const [showEarlierDraft, setShowEarlierDraft] = useState(false)
   const [reviewedVersionId, setReviewedVersionId] = useState<string>()
-  const configuredFilter = key === figmaFilterTagId ? versions.find(entry => entry.structure.presentation === 'filter-tag') : undefined
-  const earlierDraft = configuredFilter && draft && draft.version.structure.presentation !== 'filter-tag' ? draft : undefined
-  const keptDraft = Boolean(earlierDraft && !showEarlierDraft)
-  const saved = keptDraft ? versions.find(version => version.id === reviewedVersionId) ?? configuredFilter!
+  const configuredPresentation = inputInitial ? 'text-input' : key === figmaFilterTagId ? 'filter-tag' : undefined
+  const isConfigured = (entry: ComponentVersion) => entry.structure.presentation === configuredPresentation &&
+    (key !== figmaTextInputId || Boolean(entry.editor?.inputVariants))
+  const configuredSaved = configuredPresentation && versions.find(isConfigured)
+  const configured = configuredSaved || inputInitial
+  const earlierDraft = configured && draft && (draft.earlierFilterTagDraft || !isConfigured(draft.version)) ? draft : undefined
+  const splitDrafts = Boolean(configured && (earlierDraft || configuredDraft || (inputInitial && !configuredSaved && versions.length && !draft)))
+  const editingEarlierDraft = Boolean(earlierDraft && showEarlierDraft)
+  const useConfiguredDraft = splitDrafts && !editingEarlierDraft
+  const keptDraft = splitDrafts && Boolean(reviewedVersionId)
+  const saved = useConfiguredDraft ? versions.find(version => version.id === reviewedVersionId) ?? configured!
     : versions.find(version => version.id === selected) ?? versions[0] ?? initial
-  const activeDraft = keptDraft ? undefined : draft
+  const activeDraft = keptDraft ? undefined : useConfiguredDraft ? configuredDraft : draft
+  const draftOptions = splitDrafts ? [
+    ...(configuredDraft || !configuredSaved ? [{ id: 'configured-draft', label: configuredLabel + ' working draft', status: 'Draft' as const,
+      meta: configuredDraft ? 'Unsaved changes' : 'Ready to edit' }] : []),
+    ...(earlierDraft ? [{ id: 'earlier-draft', label: 'Earlier working draft', status: 'Draft' as const, meta: 'Unsaved changes' }] : []),
+  ] : undefined
+  const selectedDraft = splitDrafts && !keptDraft ? useConfiguredDraft
+    ? configuredDraft || !configuredSaved ? 'configured-draft' : undefined
+    : activeDraft ? 'earlier-draft' : undefined : undefined
   const [draftStored, setDraftStored] = useState(true)
   const version = activeDraft?.version ?? saved
   const name = activeDraft?.name ?? entity?.name ?? 'New component'
@@ -118,22 +157,30 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     ?? cells.find(item => item.variant === selection.variant && item.size === selection.size) ?? firstComponentCell(settings)
   const [mode, setMode] = useState<PreviewMode>('light')
   const [measure, setMeasure] = useState(false)
-  const [previewState, setPreviewState] = useState('')
+  useEffect(() => {
+    if (!section || !version.editor?.inputVariants?.[section]) return
+    const state = variantComponentStates(openComponent(version), section)[0]
+    if (state) {
+      setSelection(previous => ({ ...previous, variant: section, state }))
+    }
+  }, [section])
   const [zoom, setZoom] = useState(100)
   const [expandedPartKey, setExpandedPartKey] = useState<string>()
   const [fixTarget, setFixTarget] = useState<NonNullable<ComponentCheck['fix']>>()
   const inlineSettings = useRef<HTMLDivElement>(null)
+  const addInputPropertyButton = useRef<HTMLButtonElement>(null)
   const [criterion, setCriterion] = useState(criteria[0]!.check)
   const [modal, setModal] = useState<{ kind: 'axis'; axis: ComponentAxis } | { kind: 'property' | 'part' | 'warning' }
     | { kind: 'removeAxis' | 'renameAxis'; axis: ComponentAxis; value: string }
     | { kind: 'renameComponent' }
     | { kind: 'publish' | 'restore' | 'switch'; version: ComponentVersion } | { kind: 'type'; type: ComponentType }>()
   const [dialogError, setDialogError] = useState('')
+  const [customProperty, setCustomProperty] = useState(false)
   const [persistentActive, setPersistentActive] = useState(false)
   const choosingState = (modal?.kind === 'axis' || modal?.kind === 'renameAxis') && modal.axis === 'states'
   const editingButtonVariant = (modal?.kind === 'axis' || modal?.kind === 'renameAxis') && modal.axis === 'variants' && settings.type === 'Button'
-  const stateOptions = choosingState ? availableComponentStates(settings, modal.kind === 'renameAxis' ? modal.value : undefined) : []
-  const previewStates = variantComponentStates(settings, cell.variant)
+  const stateOptions = choosingState ? availableComponentStates(settings, modal.kind === 'renameAxis' ? modal.value : undefined,
+    modal.kind === 'axis' ? cell.variant : undefined) : []
   const panelId = useId()
   const docsDownload = useRef<DocsDownload>(null)
   const tab = tabs.find(tab => tab.toLowerCase() === view) ?? 'Editor'
@@ -154,8 +201,15 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     setFixTarget(undefined)
   }, [fixTarget, tab])
   const current = selectedComponentVersion(version, cell)
+  const inputFormat = current.structure.presentation === 'text-input' && textInputFormat(current)
   const cellSettings = openComponent(current)
   const part = cellSettings.parts.find(item => item.id === expandedPartKey) ?? cellSettings.parts[0]!
+  const inputProperties = inputFormat ? selectedInputProperties(settings, cell.variant, inputFormat) : []
+  const removedCustomInputProperties = settings.removedInputCustomProperties?.[cell.variant] ?? []
+  const availableInputProperties: readonly InputContractProperty[] = inputFormat
+    ? [...(settings.inputVariants ? ['inputFormat' as const] : []), ...inputOptionKeys(inputFormat)]
+      .filter(property => !inputProperties.includes(property)) : []
+  const addingInputProperty = modal?.kind === 'property' && part.id === inputBehaviourPart && Boolean(inputFormat)
   const button = isButtonContract(current) ? buttonFields(current) : undefined
   const values = resolvedComponentBindings(current, release.project.foundations, release.bindings, mode)
   const dimensions = button ? buttonDimensions(current) : []
@@ -180,22 +234,31 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
   const versionRows: HistoryVersion[] = versions.map(item => ({ id: item.id, label: 'v' + item.number,
     status: item.publishedAt ? 'Published' : 'Saved', current: item === published[0],
     ...(item.savedAt ? { date: formatHistoryDate(item.publishedAt ?? item.savedAt) } : {}) }))
-  if (draft) versionRows.unshift({ id: 'draft', label: 'Working draft', status: 'Unsaved' })
+  if (splitDrafts) {
+    if (configuredDraft) versionRows.unshift({ id: 'draft', label: configuredLabel + ' working draft', status: 'Unsaved' })
+    if (earlierDraft) versionRows.unshift({ id: 'earlier-draft', label: 'Earlier working draft', status: 'Unsaved' })
+  } else if (draft) versionRows.unshift({ id: 'draft', label: 'Working draft', status: 'Unsaved' })
   const download = useMemo(() => {
     try {
-      const candidate = selectedComponentVersion(version, cell)
+      const family = Boolean(version.editor?.inputVariants)
+      const selectedCell = family ? version : selectedComponentVersion(version, cell)
+      const candidate = !family && selectedCell.structure.presentation === 'text-input' ? { ...selectedCell, properties: { ...selectedCell.properties,
+        inputState: { kind: 'text' as const, value: componentStateBehaviour(openComponent(version), cell.state) } } } : selectedCell
       const id = candidate.id || 'component-preview'
       return compositionReactDownload({ ...release.project, entities: { ...release.project.entities,
         [candidate.entityId]: { id: candidate.entityId, name, kind: 'component' } },
         versions: { ...release.project.versions, [id]: { ...candidate, id } } },
-      { ...candidate, id }, { id: candidate.entityId, name, kind: 'component' }, release.bindings, release.darkElevation)
+      { ...candidate, id }, { id: candidate.entityId, name, kind: 'component' }, release.bindings, release.darkElevation,
+      undefined, undefined, family ? cell : undefined)
     } catch { return undefined }
   }, [version, cell, release, name])
 
   function update(next: ComponentWorkingDraft | undefined) {
     if (keptDraft) return
-    setDraft(next)
-    if (persistDraft) setDraftStored(writeComponentDraft(workspace, key, next))
+    if (next && editingEarlierDraft && key === figmaFilterTagId) next = { ...next, earlierFilterTagDraft: true }
+    if (useConfiguredDraft) setConfiguredDraft(next)
+    else setDraft(next)
+    if (persistDraft) setDraftStored(writeComponentDraft(workspace, useConfiguredDraft ? configuredKey : key, next))
   }
   function revise(next: ComponentVersion) { update({ version: next, name }) }
   function reviseSettings(next: ComponentEditorSettings) { revise({ ...version, editor: next }) }
@@ -208,7 +271,6 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     setExpandedPartKey(target.partId)
     if (target.mode) {
       setMode(target.mode)
-      setPreviewState(cell.state)
     }
     setFixTarget({ ...target })
     if (tab !== 'Editor') window.location.hash = route + '/editor'
@@ -221,11 +283,12 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     revise(changeComponentBinding(base, cell, property, value, editScope))
   }
   function save() {
-    if (!dirty && versions.length) return
+    if (!dirty && saved.id) return
     const { publishedAt: _published, ...working } = version
     const newest = versions[0]?.number.split('.').map(Number)
     const number = newest ? (newest[0] || 1) + '.' + ((newest[1] || 0) + 1) : '1.0'
     const next = { ...working, id: crypto.randomUUID(), number, savedAt: new Date().toISOString() }
+    if (next.structure.presentation === 'filter-tag') next.editor = openComponent(version)
     const record: Entity = { ...entity, id: next.entityId, name: name.trim() || 'Untitled component', kind: 'component' }
     if (onSave({ ...workspace, project: { ...workspace.project, entities: { ...workspace.project.entities, [record.id]: record },
       versions: { ...workspace.project.versions, [next.id]: next } } }, 'Component version saved')) {
@@ -236,6 +299,7 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
   }
   function open(next: typeof modal) {
     setDialogError('')
+    setCustomProperty(false)
     setPersistentActive(next?.kind === 'renameAxis' && next.axis === 'variants' && hasPersistentActiveState(settings, next.value))
     setModal(next)
   }
@@ -246,12 +310,12 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     update(undefined)
   }
   function viewEarlierDraft(show: boolean) {
-    if (!earlierDraft || !configuredFilter) return
+    const target = show ? earlierDraft?.version : configuredDraft?.version ?? configured
+    if (!target) return
     setShowEarlierDraft(show)
     setReviewedVersionId(undefined)
-    setSelection(firstComponentCell(openComponent(show ? earlierDraft.version : configuredFilter)))
+    setSelection(firstComponentCell(openComponent(target)))
     setEditScope('cell')
-    setPreviewState('')
     setExpandedPartKey(undefined)
   }
   function confirm(event: FormEvent<HTMLFormElement>) {
@@ -277,7 +341,6 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
         if (next === version) { setDialogError('Enter a unique name.'); return }
         const field = axisLabel[modal.axis]
         if (cell[field] === modal.value) setSelection({ ...cell, [field]: label })
-        if (modal.axis === 'states' && previewState === modal.value) setPreviewState(label)
       }
       if (editingButtonVariant) next = changePersistentActiveState(next, label, persistentActive)
       if (next !== version) revise(next)
@@ -288,7 +351,6 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
       const next = removeComponentAxis(version, modal.axis, modal.value)
       if (next === version) return
       const field = axisLabel[modal.axis]
-      if (modal.axis === 'states' && previewState === modal.value) setPreviewState('')
       if (cell[field] === modal.value) {
         const nextSettings = openComponent(next)
         const remaining = nextSettings[modal.axis]
@@ -304,7 +366,15 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
       reviseSettings({ ...settings, parts: [...settings.parts, { id, label, properties: [] }] })
       setExpandedPartKey(id)
     } else if (modal.kind === 'property') {
-      if (!label || Object.hasOwn(version.properties, label) || settings.parts.some(item => item.properties.includes(label))) {
+      if (addingInputProperty && !customProperty) {
+        const property = [...availableInputProperties, ...removedCustomInputProperties].find(item => item === data.get('inputProperty'))
+        if (!property) { setDialogError('Choose a property.'); return }
+        revise(addInputContractProperty(version, cell, property))
+        setModal(undefined)
+        return
+      }
+      if (!label || Object.hasOwn(version.properties, label) || settings.parts.some(item => item.properties.includes(label)) ||
+        (addingInputProperty && (label === 'inputFormat' || Object.hasOwn(inputOptions, label)))) {
         setDialogError('Enter a unique property name.'); return
       }
       const kind = String(data.get('kind')) as 'text' | 'boolean' | 'choice' | 'icon'
@@ -327,7 +397,7 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
         'Component version published')) return
     } else if (modal.kind === 'type') {
       const template = modal.type === 'Segment' ? makeSegmentVersion(version.entityId, name, release.project.foundations)
-        : modal.type === 'Filter Tag' ? makeFilterDesignVersion(version.entityId, name, release.project.foundations, false)
+        : modal.type === 'Text Input' ? makeLocalTextInput(version.entityId, name, release.project.foundations)
         : makeComponentVersion(version.entityId, name, modal.type)
       if (template.structure.presentation || version.structure.presentation) {
         const label = version.structure.content ? version.properties[version.structure.content] : undefined
@@ -423,8 +493,67 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
   const isSizeShape = Boolean(button && part.id === 'sizeShape')
   const partEnabled = isButtonIcon ? showButtonIcon : isFocusPart ? showsComponentFocus(cellSettings, cell.state) : part.status !== 'na'
   const isIconOnlyLabel = Boolean(showAccessibleName && part.id === 'label')
+  const partProperties = inputFormat === 'password' ? part.properties.filter(property => property !== 'example')
+    : inputFormat === 'search' ? part.properties.filter(property => !['labelType', 'error'].includes(property))
+      : part.properties
+  const visiblePartProperties = partProperties.filter(property =>
+    !['showCounter', 'maxLength'].includes(property) &&
+    (!['shortcutBorder', 'shortcutSurface'].includes(property) || inputFormat === 'search'))
+  const inputPropertyRow = (property: string, label: string, control: ReactNode) =>
+    <div key={property} className="component-input-property">
+      {control}
+      {!keptDraft && <IconButton label={'Remove ' + label} variant="tertiary" onClick={() => {
+        addInputPropertyButton.current?.focus()
+        revise(removeInputContractProperty(version, cell, property, release.project.foundations))
+      }}><img src={trash} alt="" width={16} height={16} /></IconButton>}
+    </div>
+  const renderInputOption = (key: InputOption) => {
+    if (!inputFormat) return null
+    const spec = inputOptions[key]
+    const read = (option: InputOption) => inputOptionValue(option, values[option], inputFormat)
+    const value = read(key)
+    const change = (next: string) => revise(changeInputOption(version, cell, key, next))
+    return inputPropertyRow(key, spec.label, <div className="component-binding-editor" data-binding-editor={key}>
+      {'toggle' in spec ? <Switch label={spec.label} checked={value === 'true'} onChange={next => change(String(next))} />
+        : 'choices' in spec ? <SelectInput label={spec.label} value={value} onChange={event => change(event.currentTarget.value)}>
+          {Object.entries(spec.choices).filter(([option]) => key !== 'autocomplete' || option === '' || option === 'off' ||
+            (inputFormat === 'password') === option.endsWith('-password'))
+            .map(([option, label]) => <option key={option} value={option}>{label}</option>)}
+        </SelectInput>
+        : 'number' in spec ? <NumberInput label={spec.label} error={undefined}
+          value={value ? Number(value) : ''} min={key === 'maxRows' ? Number(read('minRows')) : 1} step={1}
+          {...(key === 'minRows' ? { max: Number(read('maxRows')) } : {})}
+          helper={key === 'maxLength' ? 'Leave blank for no limit.' : 'Applies when Growth behavior is set to Auto-grow.'}
+          onValueChange={number => {
+            if (number === undefined ? key === 'maxLength' : Number.isSafeInteger(number)) change(number === undefined ? '' : String(number))
+          }} />
+        : <TextInput label={spec.label} value={value} placeholder="Unassigned"
+          helper="Press a key combination, type one such as Mod+K, or clear the field to unset it. Mod follows the platform."
+          error={value.trim() && !parseInputShortcut(value) ? 'Enter a modifier and a letter, number, or function key.' : undefined}
+          onChange={event => change(event.currentTarget.value)}
+          onKeyDown={event => {
+            const shortcut = parseInputShortcut(keyboardEventShortcut(event))
+            if (!shortcut) return
+            event.preventDefault()
+            event.stopPropagation()
+            change(shortcut.value)
+          }} />}
+    </div>)
+  }
   const hasPublishedIcon = typeof values.icon === 'string' && Boolean(release.project.foundations.icons?.[values.icon])
-  const partSettings = <>
+  const partSettings = inputFormat && part.id === inputBehaviourPart ? <>
+    <p className="component-note">These settings apply to every size and state of {cell.variant}.</p>
+    {inputProperties.includes('inputFormat') && inputPropertyRow('inputFormat', 'Input type', <div className="component-binding-editor" data-binding-editor="inputFormat">
+      <SelectInput label="Input type" value={inputFormat} onChange={event =>
+        revise(configureInputVariant(version, cell.variant, event.currentTarget.value as InputFormat, release.project.foundations))}>
+        {Object.entries(inputVariants).map(([label, format]) => <option key={format} value={format}>{label}</option>)}
+      </SelectInput>
+    </div>)}
+    {inputOptionKeys(inputFormat).filter(key => inputProperties.includes(key)).map(renderInputOption)}
+    {part.properties.filter(property => !removedCustomInputProperties.includes(property))
+      .map(property => inputPropertyRow(property, itemLabel(property), editBinding(property)))}
+    <button ref={addInputPropertyButton} type="button" className="doc-add" onClick={() => open({ kind: 'property' })}>+ Add property</button>
+  </> : <>
     <p className="component-note">{editScope === 'variant' ? `Edits apply to all states of ${cell.variant} in size ${cell.size}.`
       : `Edits apply to ${selectedTitle}.`} Previewing {appearanceLabels[mode]}.</p>
     {isButtonIcon ? <Switch label="Show icon" checked={showButtonIcon} onChange={next => {
@@ -446,7 +575,7 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
         {...(button ? { labels: { Leading: 'Before label', Trailing: 'After label' } } : {})}
         value={cellSettings.iconPosition ?? 'Leading'} onChange={iconPosition => reviseCellDetails({ iconPosition })} />}
       <h3>Bindings</h3>
-      {part.properties.length ? part.properties.map(editBinding) : <p className="component-note">Add a property to bind it to this part.</p>}
+      {visiblePartProperties.length ? visiblePartProperties.map(editBinding) : <p className="component-note">Add a property to bind it to this part.</p>}
       {!isSizeShape && <button type="button" className="doc-add" onClick={() => open({ kind: 'property' })}>+ Add property</button>}
     </>}
   </>
@@ -468,12 +597,19 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
       status={dirty || !versions.length ? <SaveStatus state="unsaved" draftStored={persistDraft && dirty ? draftStored : undefined} />
         : <SaveStatus state="saved" />}
       control={<div className="entity-header-controls"><ComponentVersionField versions={versions}
-        selected={saved.id} dirty={dirty} keptDraft={keptDraft}
+        selected={saved.id} dirty={dirty} draftOptions={draftOptions} selectedDraft={selectedDraft}
         heading={name + ' versions'} historyHref={route + '/history'} onSelect={id => {
-        if (earlierDraft && (id === '' || id === configuredFilter?.id)) { viewEarlierDraft(id === ''); return }
+        if (id === 'earlier-draft' || id === 'configured-draft') { viewEarlierDraft(id === 'earlier-draft'); return }
         const next = versions.find(item => item.id === id)
         if (!next) return
-        if (keptDraft) { setReviewedVersionId(next.id); setSelection(firstComponentCell(openComponent(next))); setPreviewState(''); return }
+        if (splitDrafts) {
+          viewEarlierDraft(false)
+          if (configuredDraft || id !== configuredSaved?.id) {
+            setReviewedVersionId(next.id)
+            setSelection(firstComponentCell(openComponent(next)))
+          }
+          return
+        }
         if (dirty) open({ kind: 'switch', version: next })
         else selectVersion(next)
       }} />{deleteAction}</div>}
@@ -483,15 +619,15 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
         download: tab === 'Docs' ? { label: 'Download Markdown', onClick: () => docsDownload.current?.download() }
           : { label: 'Download React', disabled: !download, disabledReason: 'Resolve missing Foundation tokens before exporting.',
             onClick: () => { if (download) downloadReact(download) } },
-        save: { label: 'Save version', onClick: save, disabled: Boolean(versions.length && !dirty),
+        save: { label: 'Save version', onClick: save, disabled: Boolean(saved.id && !dirty),
           disabledReason: 'There are no unsaved changes.' },
       }} tabs={{ active: tabId, panelId, items: tabs.map(label => ({ label, id: label.toLowerCase(), href: route + '/' + label.toLowerCase() })), label: 'Component views' }} />
     <div id={panelId} role="tabpanel" aria-labelledby={panelId + '-' + tabId} tabIndex={0}>
       <VersionIssues issues={[!name.trim() ? 'This component will be saved as Untitled component.' : undefined,
         duplicateName ? 'Another component has the same name.' : undefined, ...currentIssues]} />
-      {earlierDraft && <p className="component-note">{keptDraft
-        ? `Reviewing saved version v${saved.number}. Choose Working draft in the version picker to resume your earlier edits.`
-        : `Viewing your earlier draft. Choose v${configuredFilter!.number} in the version picker to see the Filter Tag design.`}</p>}
+      {(keptDraft || earlierDraft) && <p className="component-note">{keptDraft ? `Reviewing saved version v${saved.number}. Choose a draft in Version to resume editing.`
+        : editingEarlierDraft ? `Editing the earlier draft. Switch in Version to work on the configured ${configuredLabel}.`
+          : `Your earlier draft is available in Version. Edits here are kept in the ${configuredLabel} working draft.`}</p>}
       {tab === 'Editor' && <div className="detailed-component-layout">
         <div className="component-editor-column">
           <EditorPanel title={(version.structure.presentation === 'segment' ? 'Segment' : settings.type) + ' contract'} badge={settings.parts.length + ' parts'}>
@@ -501,7 +637,7 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
               const expanded = expandedPartKey === item.id
               return <Fragment key={item.id}>
                 <ComponentEditorRow title={item.label} part={item.id}
-                  detail={button && item.id === 'icon' && !showButtonIcon ? 'Hidden' : item.status === 'na' ? 'Not applicable'
+                  detail={item.id === inputBehaviourPart ? undefined : button && item.id === 'icon' && !showButtonIcon ? 'Hidden' : item.status === 'na' ? 'Not applicable'
                     : item.properties.filter(property => current.properties[property]).length + ' bindings'}
                   selected={expanded} expanded={expanded} onSelect={() => setExpandedPartKey(expanded ? undefined : item.id)} />
                 {expanded && <div className="component-inline-settings" ref={inlineSettings} inert={keptDraft}>{partSettings}</div>}
@@ -519,12 +655,16 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
               {componentTypes.map(type => <option key={type} data-description={componentTypeDescriptions[type]}>{type}</option>)}
             </SelectControl>}>
             <div className="component-canvas-controls">{modeOptions}<div className="component-canvas-actions">
+              {settings.type === 'Tag' && <SelectInput label="Tag behaviour" value={tagBehaviour(version)} disabled={keptDraft}
+                onChange={event => {
+                  const behaviour = event.currentTarget.value === 'filter' ? 'filter' : 'label'
+                  const next = changeTagBehaviour(version, behaviour, release.project.foundations)
+                  if (next !== version) { revise(next); setSelection(firstComponentCell(openComponent(next))) }
+                }}>
+                <option value="label">Label</option>
+                <option value="filter">Filter</option>
+              </SelectInput>}
               <Switch label="Measure" checked={measure} onChange={setMeasure} />
-              <SelectInput label="Preview state" value={previewStates.includes(previewState) ? previewState : ''}
-                onChange={event => setPreviewState(event.currentTarget.value)}>
-                <option value="">Interactive</option>
-                {previewStates.map(state => <option key={state} value={state}>{componentStateLabel(state)}</option>)}
-              </SelectInput>
               <div className="component-canvas-zoom" role="group" aria-label="Zoom">
                 <IconButton variant="tertiary" label="Zoom out" disabled={zoom <= zoomLimits.min}
                   onClick={() => setZoom(current => Math.max(zoomLimits.min, current - zoomLimits.step))}>
@@ -536,8 +676,8 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
                   <img src={zoomIn} alt="" width={14} height={14} />
                 </IconButton>
               </div></div></div>
-            <InteractiveComponentPreview key={JSON.stringify([cell.variant, cell.size, previewState])}
-              {...{ version, cell, release, mode, previewState, zoom, measure }} />
+            <InteractiveComponentPreview key={JSON.stringify([componentCellKey(cell), inputFormat])}
+              {...{ version, cell, release, mode, zoom, measure }} />
             {entity?.figmaDraft && <details><summary>Figma source</summary><FigmaDraftDetails source={entity.figmaDraft} /></details>}
           </EditorPanel>
           <VariantMatrix title="Variants & States" {...{ version, cell, release, mode, checks }} onSelect={selectCell}
@@ -570,7 +710,8 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
       </EditorPanel>}
       {tab === 'History' && <VersionHistory versions={versionRows} groups={groups} preferDraft publishedIds={published.map(item => item.id)}
         getChanges={(from, to) => {
-          const target = to === 'draft' ? draft?.version : versions.find(item => item.id === to)
+          const target = to === 'earlier-draft' ? earlierDraft?.version
+            : to === 'draft' ? (splitDrafts ? configuredDraft : draft)?.version : versions.find(item => item.id === to)
           return target ? componentHistoryChanges(versions.find(item => item.id === from), target, route) : []
         }} {...(!keptDraft ? { onRestoreVersion: id => { const version = versions.find(item => item.id === id); if (version) open({ kind: 'restore', version }) } } : {})}
         onPublish={id => { const version = versions.find(item => item.id === id && !item.publishedAt); if (version) open({ kind: 'publish', version }) }} />}
@@ -592,16 +733,32 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
       <form className="reuse-editor" onSubmit={confirm}>
         {choosingState ? <SelectInput name="label" label="State" required defaultValue="" {...(dialogError ? { error: dialogError } : {})}>
           <option value="" disabled>Choose a state</option>
-          {stateOptions.map(state => <option key={state} value={state}>{componentStateLabel(state)}</option>)}
+          {['States', 'Combinations'].map((group, index) => {
+            const options = stateOptions.filter(state => state.includes(' + ') === Boolean(index))
+            return options.length > 0 && <optgroup key={group} label={group}>
+              {options.map(state => <option key={state} value={state}>{state.includes(' + ') ? state : componentStateLabel(state)}</option>)}
+            </optgroup>
+          })}
         </SelectInput> : (modal.kind === 'axis' || modal.kind === 'renameAxis' || modal.kind === 'renameComponent' ||
-          modal.kind === 'property' || modal.kind === 'part' || modal.kind === 'warning') &&
+          (modal.kind === 'property' && (!addingInputProperty || customProperty)) || modal.kind === 'part' || modal.kind === 'warning') &&
           <TextInput name="label" label={modal.kind === 'warning' ? 'Reason' : 'Name'} error={dialogError || undefined} required
             defaultValue={modal.kind === 'renameAxis' ? modal.value : modal.kind === 'renameComponent' ? name : ''} autoFocus />}
         {editingButtonVariant && <>
           <Switch label="Persistent active state" checked={persistentActive} onChange={setPersistentActive} />
           <p className="component-note">The button stays active after activation. The variant gets cells in the Active, Active Hover, and Active Focus rows when those rows exist.</p>
         </>}
-        {modal.kind === 'property' && <><SelectInput label="Property type" name="kind">
+        {addingInputProperty && !customProperty && <SelectInput label="Property" name="inputProperty" required defaultValue=""
+          {...(dialogError ? { error: dialogError } : {})} onChange={event => {
+            if (event.currentTarget.value === 'custom') setCustomProperty(true)
+          }}>
+          <option value="" disabled>Choose a property</option>
+          {availableInputProperties.map(property => <option key={property} value={property}>
+            {property === 'inputFormat' ? 'Input type' : inputOptions[property].label}
+          </option>)}
+          {removedCustomInputProperties.map(property => <option key={property} value={property}>{itemLabel(property)}</option>)}
+          <option value="custom">Custom property…</option>
+        </SelectInput>}
+        {modal.kind === 'property' && (!addingInputProperty || customProperty) && <><SelectInput label="Property type" name="kind">
           <option value="text">Text</option><option value="boolean">Boolean</option><option value="choice">Variant choice</option><option value="icon">Icon</option>
         </SelectInput><TextInput label="Options for a choice" name="options" helper="Separate values with commas." error={undefined} /></>}
         {modal.kind === 'publish' && <VersionIssues issues={publishingIssues} />}

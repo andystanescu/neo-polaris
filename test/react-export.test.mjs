@@ -8,14 +8,154 @@ import { compositionReactDownload, foundationReactDownload, workspaceReactDownlo
 import { phaseOneEntries, phaseOneProject } from '../src/fixtures/phase-one.ts'
 import { figmaSegmentId, figmaSegmentedControlId, prepareSegmentedPattern } from '../src/domain/segmented-pattern.ts'
 import { resolveComposition } from '../src/domain/composition.ts'
-import { componentCells, openComponent, selectedComponentVersion } from '../src/domain/component-editor.ts'
+import { changeTagBehaviour, componentCells, componentTypes, makeComponentVersion, openComponent, selectedComponentVersion } from '../src/domain/component-editor.ts'
 import { configureFilterTagLibrary, figmaFilterTagGroupId, figmaFilterTagId, moveFilterTagGroupToPatterns } from '../src/domain/filter-tag-design.ts'
 import { publishedFoundationState } from '../src/domain/foundation-publication.ts'
+import { addComponentAxis, changeInputOption, changeTextInputFormat, componentChecks, componentStateRows, makeTextInputFamily,
+  renameComponentAxis, variantComponentStates } from '../src/domain/component-editor.ts'
+import { figmaInputVersion, figmaPasswordInputId, figmaSearchFieldId, figmaTextInputId, makeTextInputVersion } from '../src/domain/text-input-design.ts'
 
 function importReactDownload(source) {
   const js = stripTypeScriptTypes(source).replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   return import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'))
 }
+
+const inputAssets = Object.fromEntries(Object.entries({ css: 'text-input-design.css', eye: 'assets/eye.svg',
+  eyeOff: 'assets/icon-eye-off.svg', alert: 'assets/icon-alert-triangle.svg', search: 'assets/icon-search.svg', clear: 'assets/icon-x.svg' })
+  .map(([key, path]) => [key, readFileSync(new URL('../src/app/' + path, import.meta.url), 'utf8')]))
+
+test('Text Input and Password Input share a contract and export accessible native fields', async () => {
+  const foundations = { colours: { 'colour.border.control': '#7a879f', 'colour.border.control-dark': '#8899aa' },
+    spacing: {}, radii: {}, breakpoints: {} }
+  const bindings = { 'colour.border.control': { dark: 'colour.border.control-dark' } }
+  for (const password of [false, true]) {
+    const entity = { id: password ? figmaPasswordInputId : figmaTextInputId, name: password ? 'Password Input' : 'Text Input', kind: 'component' }
+    const version = { ...makeTextInputVersion(entity.id, password ? 'Password' : 'Component name', foundations,
+      password ? 'password' : 'text'), id: 'input-v1' }
+    const settings = openComponent(version)
+    assert.equal(settings.type, 'Text Input')
+    assert.deepEqual(settings.variants, ['Default'])
+    assert.deepEqual(settings.sizes, ['M'])
+    assert.deepEqual(componentStateRows(settings), ['Default', 'Hover', 'Focus', 'Filled', ...(password ? ['Revealed'] : []), 'Error', 'Disabled'])
+    assert.deepEqual(version.properties.border, { kind: 'colours', token: 'colour.border.control' })
+    const converted = changeTextInputFormat(version, password ? 'text' : 'password')
+    assert.equal(openComponent(converted).type, 'Text Input')
+    assert.equal(componentCells(openComponent(converted)).length, password ? 6 : 7)
+    assert.deepEqual(componentCells(openComponent(changeTextInputFormat(converted, password ? 'password' : 'text'))), componentCells(settings))
+    const project = { schemaVersion: 1, foundations, entities: { [entity.id]: entity }, versions: { [version.id]: version } }
+    const { name, source } = compositionReactDownload(project, version, entity, bindings, undefined, undefined, inputAssets)
+    assert.equal(name, (password ? 'password-input' : 'text-input') + '-v1.0.tsx')
+    assert.doesNotMatch(source, /north-star|\.\/assets\//)
+    assert.match(source, /data:image\/svg\+xml/)
+    const { default: Input } = await importReactDownload(source)
+    const html = renderToStaticMarkup(createElement(Input, { id: 'field', name: 'sample', error: 'Try again.', mode: 'dark' }))
+    assert.match(html, /<label for="field"/)
+    assert.match(html, /--text-input-border:#8899aa/)
+    assert.match(html, /aria-invalid="true" aria-describedby="field-description"/)
+    assert.match(html, /id="field-description"[^>]*>/)
+    assert.match(html, new RegExp('type="' + (password ? 'password' : 'text') + '"'))
+    if (password) {
+      assert.match(html, /aria-label="Show password" aria-pressed="false" aria-controls="field"/)
+      const revealed = renderToStaticMarkup(createElement(Input, { state: 'Revealed', defaultValue: 'sample' }))
+      assert.match(revealed, /type="text"[^>]* value="sample"/)
+      assert.match(revealed, /aria-label="Hide password" aria-pressed="true"/)
+      const disabled = renderToStaticMarkup(createElement(Input, { state: 'Disabled' }))
+      assert.match(disabled, /<input[^>]* disabled=""/)
+      assert.match(disabled, /<button[^>]* disabled=""/)
+    } else {
+      assert.doesNotMatch(html, /<button/)
+    }
+  }
+})
+
+test('Search Field is a Text Input configuration with the Figma states and an accessible React export', async () => {
+  const entity = { id: figmaSearchFieldId, name: 'Search Field', kind: 'component' }
+  const foundations = { colours: {}, spacing: { 'spacing.lg': 16 }, radii: { 'radius.full': 999 }, breakpoints: {} }
+  const version = { ...figmaInputVersion(entity.id, foundations), id: 'search-v1' }
+  const settings = openComponent(version)
+  assert.equal(settings.type, 'Text Input')
+  assert.equal(settings.inputFormat, 'search')
+  assert.deepEqual(settings.variants, ['Default'])
+  assert.deepEqual(settings.sizes, ['M'])
+  assert.deepEqual(componentStateRows(settings), ['Default', 'Hover', 'Focus', 'Filled', 'Disabled'])
+  const converted = changeTextInputFormat(makeTextInputVersion(entity.id, 'Search', foundations), 'search', foundations)
+  assert.deepEqual(converted.properties.radius, version.properties.radius)
+  assert.deepEqual(converted.properties.placeholder, version.properties.placeholder)
+  const project = { schemaVersion: 1, foundations, entities: { [entity.id]: entity }, versions: { [version.id]: version } }
+  const { name, source } = compositionReactDownload(project, version, entity, {}, undefined, undefined, inputAssets)
+  assert.equal(name, 'search-field-v1.0.tsx')
+  assert.doesNotMatch(source, /\.\/assets\//)
+  const { default: SearchField } = await importReactDownload(source)
+  const markup = props => renderToStaticMarkup(createElement(SearchField, props)).split('</style>')[1]
+  const empty = markup({})
+  assert.match(empty, /role="search"/)
+  assert.match(empty, /type="search"[^>]*aria-label="Search"/)
+  assert.match(empty, /class="form-icon form-icon-search"/)
+  assert.match(empty, /<kbd[^>]*>Ctrl K<\/kbd>/)
+  assert.doesNotMatch(empty, /Clear search/)
+  assert.match(markup({ defaultValue: 'button' }), /<button type="button"[^>]*aria-label="Clear search"/)
+  assert.match(markup({ value: 'button', onChange() {} }), /aria-label="Clear search"/)
+  const disabled = markup({ state: 'Disabled', defaultValue: 'button' })
+  assert.match(disabled, /<input[^>]* disabled=""/)
+  assert.doesNotMatch(disabled, /Clear search/)
+})
+
+test('one Text Input version exports all four native variants and keeps their separate state bindings', async () => {
+  const entity = { id: figmaTextInputId, name: 'Text Input', kind: 'component' }
+  const foundations = { colours: {}, spacing: {}, radii: {}, breakpoints: {} }
+  const search = makeTextInputVersion(figmaSearchFieldId, 'Library search', foundations, 'search')
+  const source = { ...search, properties: { ...search.properties, placeholder: { kind: 'text', value: 'Find an item' } } }
+  const version = { ...makeTextInputFamily(entity.id, 'Title', foundations, { Search: source }), id: 'input-family-v1' }
+  const settings = openComponent(version)
+  assert.deepEqual(settings.variants, ['Text', 'Textarea', 'Password', 'Search'])
+  assert.deepEqual(variantComponentStates(settings, 'Textarea'), ['Default', 'Focus', 'Error', 'Disabled'])
+  assert.deepEqual(variantComponentStates(settings, 'Search'), ['Default', 'Hover', 'Focus', 'Filled', 'Disabled'])
+  assert.equal(variantComponentStates(settings, 'Password').includes('Revealed'), true)
+  const renamed = renameComponentAxis(version, 'variants', 'Search', 'Find')
+  assert.deepEqual(variantComponentStates(openComponent(renamed), 'Find'), variantComponentStates(settings, 'Search'))
+  const project = { schemaVersion: 1, foundations, entities: { [entity.id]: entity }, versions: { [version.id]: renamed } }
+  const { source: react } = compositionReactDownload(project, renamed, entity, {}, undefined, undefined, inputAssets,
+    { variant: 'Find', state: 'Focus', size: 'M' })
+  const { default: Input } = await importReactDownload(react)
+  const markup = props => renderToStaticMarkup(createElement(Input, props)).split('</style>')[1]
+  assert.match(markup({}), /placeholder="Find an item"[^>]*type="search"/)
+  assert.match(markup({ variant: 'Textarea', defaultValue: 'First\nSecond' }), /<textarea[^>]*maxlength="280"[^>]*>First\nSecond<\/textarea>/i)
+  assert.match(markup({ variant: 'Textarea', defaultValue: 'First\nSecond' }), /12 \/ 280/)
+  assert.match(markup({ variant: 'Password' }), /type="password"/)
+  assert.match(markup({ variant: 'Text' }), /type="text"/)
+})
+
+test('input contract settings are shared across a variant and remain configurable in the React export', async () => {
+  const entity = { id: figmaTextInputId, name: 'Text Input', kind: 'component' }
+  const foundations = { colours: {}, spacing: {}, radii: {}, breakpoints: {} }
+  const cell = (variant, size = 'M', state = 'Default') => ({ variant, size, state })
+  let version = { ...makeTextInputFamily(entity.id, 'Title', foundations), id: 'input-settings-v1' }
+  version = addComponentAxis(version, cell('Password'), 'sizes', 'L')
+  const settings = [
+    ['Password', 'startMasked', 'false'], ['Password', 'showVisibilityToggle', 'false'], ['Password', 'autocomplete', 'new-password'],
+    ['Textarea', 'growth', 'auto'], ['Textarea', 'minRows', '2'], ['Textarea', 'maxRows', '4'], ['Textarea', 'maxLength', ''],
+    ['Text', 'keyboard', 'email'], ['Text', 'autocomplete', 'email'], ['Text', 'required', 'true'], ['Text', 'readOnly', 'true'],
+    ['Search', 'shortcut', 'Alt+Shift+H'], ['Search', 'showClear', 'false'],
+  ]
+  for (const [variant, key, value] of settings) version = changeInputOption(version, cell(variant, 'L', 'Focus'), key, value)
+  for (const size of ['M', 'L']) for (const state of ['Default', 'Focus', 'Filled']) {
+    assert.equal(selectedComponentVersion(version, cell('Password', size, state)).properties.startMasked.value, 'false')
+    assert.equal(selectedComponentVersion(version, cell('Text', size, state)).properties.startMasked, undefined)
+  }
+  const conflicted = changeInputOption(version, cell('Search'), 'shortcut', 'Mod+K')
+  assert.ok(componentChecks(conflicted, cell('Search'), foundations, {}).some(check => check.result === 'warning' && check.fix?.property === 'shortcut'))
+  const project = { schemaVersion: 1, foundations, entities: { [entity.id]: entity }, versions: { [version.id]: version } }
+  const { source } = compositionReactDownload(project, version, entity, {}, undefined, undefined, inputAssets)
+  const { default: Input } = await importReactDownload(source)
+  const markup = props => renderToStaticMarkup(createElement(Input, props)).split('</style>')[1]
+  assert.match(markup({ variant: 'Text' }), /required="" readonly="" inputMode="email"[^>]*autoComplete="email"/i)
+  assert.match(markup({ variant: 'Password' }), /type="text"[^>]*autoComplete="new-password"/i)
+  assert.doesNotMatch(markup({ variant: 'Password' }), /field-reveal/)
+  assert.match(markup({ variant: 'Textarea' }), /--text-input-min-rows:2;--text-input-max-rows:4[^>]*data-growth="auto"/)
+  assert.doesNotMatch(markup({ variant: 'Textarea' }), /maxlength=/i)
+  assert.match(markup({ variant: 'Search' }), /aria-keyshortcuts="Alt\+Shift\+H"[^]*Alt Shift H/)
+  assert.doesNotMatch(markup({ variant: 'Search', defaultValue: 'example' }), /Clear search/)
+})
 
 test('Filter Tag and Filter Tag Group match the source matrix and export with published bindings', async () => {
   const tag = { id: figmaFilterTagId, kind: 'component', name: 'Filter Tag' }
@@ -28,6 +168,16 @@ test('Filter Tag and Filter Tag Group match the source matrix and export with pu
   const release = publishedFoundationState(workspace)
   const project = configureFilterTagLibrary(workspace.project, release.project.foundations, '2026-12-02T00:00:00Z')
   const [tagVersion, groupVersion] = Object.values(project.versions)
+  assert.equal(openComponent(tagVersion).type, 'Tag')
+  assert.equal(componentTypes.includes('Filter Tag'), false)
+  const legacyTag = { ...tagVersion, editor: { ...tagVersion.editor, type: 'Filter Tag' } }
+  assert.equal(openComponent(legacyTag).type, 'Tag')
+  assert.deepEqual(componentCells(openComponent(legacyTag)), componentCells(openComponent(tagVersion)))
+  const plainTag = makeComponentVersion(tag.id, 'Custom label', 'Tag')
+  const newFilter = changeTagBehaviour(plainTag, 'filter', release.project.foundations)
+  assert.equal(newFilter.properties.label.value, 'Custom label')
+  assert.equal(newFilter.properties.height.value, '36px')
+  assert.equal(componentCells(openComponent(newFilter)).length, 28)
   const cells = componentCells(openComponent(tagVersion))
   assert.equal(cells.length, 28)
   assert.equal(cells.some(cell => cell.variant === 'More' && cell.state === 'Disabled'), false)
@@ -47,6 +197,13 @@ test('Filter Tag and Filter Tag Group match the source matrix and export with pu
   assert.match(tagMarkup, /--filter-inverseFill:#222833/)
   assert.match(tagMarkup, /data-preview-state="focus"/)
   assert.doesNotMatch(tagMarkup, /#ff0000|\.\/assets\/icon-tag-/)
+  const labelVersion = changeTagBehaviour(tagVersion, 'label', release.project.foundations)
+  assert.equal(componentCells(openComponent(labelVersion)).length, 28)
+  assert.deepEqual(labelVersion.properties, tagVersion.properties)
+  const Label = await exportFor(labelVersion, tag)
+  assert.match(renderToStaticMarkup(createElement(Label)), /<span class="filter-tag"/)
+  assert.doesNotMatch(renderToStaticMarkup(createElement(Label)), /<button|aria-pressed/)
+  assert.deepEqual(changeTagBehaviour(labelVersion, 'filter', release.project.foundations).editor.cells, tagVersion.editor.cells)
   const Group = await exportFor({ ...groupVersion, properties: { ...groupVersion.properties, layout: { kind: 'text', value: 'collapsed' } } }, group)
   const groupMarkup = renderToStaticMarkup(createElement(Group))
   assert.match(groupMarkup, /aria-live="polite"[^>]*>Showing 8 of 34 articles/)

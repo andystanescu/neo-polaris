@@ -69,7 +69,8 @@ export type ComponentVersion = VersionRecord<'component'> & {
   readonly publishedAt?: string
   readonly structure: {
     readonly element: 'button' | 'span'
-    readonly presentation?: 'segment' | 'filter-tag' | 'filter-tag-group'
+    readonly presentation?: 'segment' | 'filter-tag' | 'filter-tag-group' | 'text-input'
+    readonly tagBehaviour?: 'label' | 'filter'
     readonly filterTag?: Reference<'component'>
     readonly content?: string
     readonly styles: Readonly<Record<string, string>>

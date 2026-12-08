@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { listRegionOptions, resolveComposition } from '../src/domain/composition.ts'
 import { entityDeletion, listPropertyTokenOptions } from '../src/domain/project.ts'
-import { readComponentDraft, readWorkspace, saveWorkspace, writeComponentDraft } from '../src/app/preview-session.ts'
+import { configuredFilterTagDraftKey, readComponentDraft, readWorkspace, saveWorkspace, writeComponentDraft } from '../src/app/preview-session.ts'
+import { figmaFilterTagId } from '../src/domain/filter-tag-design.ts'
 import { phaseOneEntries, phaseOneProject } from '../src/fixtures/phase-one.ts'
 
 test('deletes each kind and all its versions while keeping compositions available for repair', () => {
@@ -35,17 +36,35 @@ test('persists a deletion together with cleanup of only that component draft', t
   })
 
   const { entityId, versionId } = phaseOneEntries.component
-  const workspace = { name: 'Polaris test', madeBy: 'Test', project: phaseOneProject }
+  const filterTag = { id: figmaFilterTagId, kind: 'component', name: 'Filter Tag' }
+  const workspace = { name: 'Polaris test', madeBy: 'Test', project: { ...phaseOneProject,
+    entities: { ...phaseOneProject.entities, [filterTag.id]: filterTag } } }
   const draft = { name: 'Draft button', version: phaseOneProject.versions[versionId] }
   const newDraft = { ...draft, version: { ...draft.version, entityId: 'component-new' } }
   assert.equal(saveWorkspace(workspace), true)
   assert.equal(writeComponentDraft(workspace, entityId, draft), true)
   assert.equal(writeComponentDraft(workspace, 'new', newDraft), true)
+  const earlierFilterDraft = { name: 'Earlier work', version: { ...draft.version, entityId: filterTag.id } }
+  const configuredFilterDraft = { name: 'Configured work', version: { ...earlierFilterDraft.version,
+    structure: { ...earlierFilterDraft.version.structure, presentation: 'filter-tag' } } }
+  assert.equal(writeComponentDraft(workspace, filterTag.id, earlierFilterDraft), true)
+  assert.equal(writeComponentDraft(workspace, configuredFilterTagDraftKey, configuredFilterDraft), true)
   assert.equal(saveWorkspace({ ...workspace, project: entityDeletion(workspace.project, entityId).project }), true)
   const saved = readWorkspace()
   assert.equal(saved.project.entities[entityId], undefined)
   assert.equal(readComponentDraft(saved, entityId), undefined)
   assert.deepEqual(readComponentDraft(saved, 'new'), newDraft)
+  assert.deepEqual(readComponentDraft(saved, filterTag.id), earlierFilterDraft)
+  assert.deepEqual(readComponentDraft(saved, configuredFilterTagDraftKey), configuredFilterDraft)
+  assert.equal(writeComponentDraft(saved, configuredFilterTagDraftKey), true)
+  assert.deepEqual(readComponentDraft(saved, filterTag.id), earlierFilterDraft)
+  assert.equal(writeComponentDraft(saved, configuredFilterTagDraftKey, configuredFilterDraft), true)
+  assert.equal(writeComponentDraft(saved, filterTag.id), true)
+  assert.deepEqual(readComponentDraft(saved, configuredFilterTagDraftKey), configuredFilterDraft)
+  assert.equal(writeComponentDraft(saved, filterTag.id, earlierFilterDraft), true)
+  assert.equal(saveWorkspace({ ...saved, project: entityDeletion(saved.project, filterTag.id).project }), true)
+  assert.equal(readComponentDraft(saved, filterTag.id), undefined)
+  assert.equal(readComponentDraft(saved, configuredFilterTagDraftKey), undefined)
 })
 
 test('resolves the Phase 1 composition with responsive arrangements and populated regions only', () => {

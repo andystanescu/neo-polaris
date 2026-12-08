@@ -1,5 +1,6 @@
-import { useId, useState, type CSSProperties } from 'react'
+import { useId, useState, type CSSProperties, type HTMLAttributes } from 'react'
 import type { SegmentedPresentation } from '../domain/composition.ts'
+import { componentStateHas } from '../domain/component-states.ts'
 import './segmented-control.css'
 
 export function SegmentedControl<Value extends string>({ label, options, value, onChange, trackStyle, showLabel = true, previewState }: {
@@ -36,10 +37,15 @@ export function SegmentedPatternPreview({ presentation, interactive }: { present
     trackStyle={presentation.track} showLabel={false} />
 }
 
-export function SegmentSpecimen({ label, style, interactive, selected, state }: {
-  label: string; style: CSSProperties; interactive: boolean; selected: boolean; state: string
+export function SegmentSpecimen({ label, style, interactive, selected, state, interaction }: {
+  label: string; style: CSSProperties; interactive: boolean; selected: boolean; state: string; interaction?: HTMLAttributes<HTMLElement> | undefined
 }) {
   const [value, setValue] = useState(selected ? 'selected' : '')
+  if (interactive && interaction) return <div role="radiogroup" aria-label="Segment preview">
+    <button {...interaction} type="button" role="radio" className="segmented-control-option segment-specimen-button"
+      aria-checked={selected} aria-current={componentStateHas(state, 'current') || undefined} disabled={componentStateHas(state, 'disabled')}
+      data-selected={selected} data-preview-state={state}><span style={style}>{label}</span></button>
+  </div>
   return interactive ? <SegmentedControl label="Segment preview" options={[{ label, value: 'selected', style }]}
     value={value} onChange={setValue} showLabel={false} previewState={state} trackStyle={{ background: 'transparent', padding: 0 }} />
     : <span className="segmented-control-option" data-selected={selected} data-preview-state={state}><span style={style}>{label}</span></span>

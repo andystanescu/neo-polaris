@@ -9,7 +9,7 @@ import type { ComponentVersion } from '../domain/project.ts'
 import type { IconSettings } from '../domain/icon-library.ts'
 import type { NavigatorProfile } from './user-menu.tsx'
 import { cleanWorkspaceTokenNames, type StoredTokenDrafts } from '../domain/token-name-cleanup.ts'
-import { moveFilterTagGroupToPatterns } from '../domain/filter-tag-design.ts'
+import { figmaFilterTagId, moveFilterTagGroupToPatterns } from '../domain/filter-tag-design.ts'
 
 export const previewNavigator: NavigatorProfile = {
   name: 'Navigator Admin',
@@ -22,7 +22,8 @@ const workspaceKey = 'polaris.preview.workspace'
 export type SaveWorkspace = (draft: WorkspaceDraft, notice?: string, colourDraft?: ColourWorkingDraft | null,
   expectedColourHistory?: readonly ColourHistory[], options?: { requirePersistence: true }) => boolean
 type StoredWorkspace = WorkspaceDraft & StoredTokenDrafts
-export type ComponentWorkingDraft = { name: string; version: ComponentVersion }
+export type ComponentWorkingDraft = { name: string; version: ComponentVersion; earlierFilterTagDraft?: true }
+export const configuredFilterTagDraftKey = figmaFilterTagId + '/configured'
 export type SimpleFoundationDraft = {
   values?: Readonly<Record<string, string | number | undefined>>
   documentation?: Documentation
@@ -169,7 +170,10 @@ export function saveWorkspace(workspace: WorkspaceDraft, draft?: ColourWorkingDr
     const previous = currentWorkspace(workspace)
     if (expectedColourHistory && JSON.stringify(previous?.colourHistory ?? []) !== JSON.stringify(expectedColourHistory)) return false
     const componentDrafts = previous?.componentDrafts && Object.fromEntries(Object.entries(previous.componentDrafts)
-      .filter(([key]) => key === 'new' || !previous.project.entities[key] || workspace.project.entities[key]))
+      .filter(([key]) => {
+        const entityId = key === configuredFilterTagDraftKey ? figmaFilterTagId : key
+        return key === 'new' || !previous.project.entities[entityId] || workspace.project.entities[entityId]
+      }))
     const colourDraft = draft === undefined ? readColourDraft(workspace) : draft ?? undefined
     localStorage.setItem(workspaceKey, JSON.stringify({ ...recordSetupCompletion(workspace), colourDraft,
       typographyDraft: readTypographyDraft(workspace), dimensionsDraft: readDimensionsDraft(workspace), elevationDraft: readElevationDraft(workspace),

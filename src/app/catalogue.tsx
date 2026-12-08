@@ -7,6 +7,8 @@ import { paletteShadeSteps, splitColours, type Colours, type ColourWorkingDraft,
 import { ComponentCard } from './component-card.tsx'
 import { SegmentedPatternPreview } from './segmented-control.tsx'
 import { FilterTagPreview } from './filter-tag-preview.tsx'
+import { TextInputPreview } from './text-input-preview.tsx'
+import { figmaInputVersion } from '../domain/text-input-design.ts'
 import { ComponentSpecimen, InteractiveCompositionSpecimen, type FoundationRelease, type PreviewMode } from './component-editor-controls.tsx'
 import { FoundationTokenGroups } from './foundation-token-groups.tsx'
 import { dimensionKinds, dimensionValue, openDimensions, type DimensionSettings } from '../domain/dimensions.ts'
@@ -31,6 +33,7 @@ export function CompositionPreview({ node, width, interactive }: {
   if (node.kind === 'pattern' && node.segmented) return <SegmentedPatternPreview presentation={node.segmented} interactive={Boolean(interactive)} />
   if (node.kind === 'pattern' && node.filter) return <FilterTagPreview design={node.filter} interactive={Boolean(interactive)} />
   if (node.kind === 'component') {
+    if (node.element.textInput) return <TextInputPreview design={node.element.textInput} interactive={Boolean(interactive)} />
     if (node.element.filter) return <FilterTagPreview design={node.element.filter} interactive={Boolean(interactive)} />
     const type = node.version.editor?.type
     if (interactive && (type ? type === 'Button' || type === 'Switch' || type === 'Text Input' : node.element.element === 'button')) {
@@ -86,7 +89,8 @@ export function EntityCard({ release, entity, mode, library = false }: {
 }) {
   const project = release.project
   const version = library ? libraryVersion(project, entity) : currentVersion(project, entity)
-  let preview
+  const inputDraft = !version && entity.kind === 'component' && figmaInputVersion(entity.id, project.foundations)
+  let preview = inputDraft ? <ComponentCardSpecimen version={inputDraft} release={release} mode={mode} /> : undefined
   let invalid = false
   if (version) {
     if (version.kind === 'component') preview = <ComponentCardSpecimen version={version} release={release} mode={mode} />

@@ -51,6 +51,7 @@ import type { JsonImportReview, ReviewedJsonFile, ReviewedJsonImport } from '../
 import { entityDeletion, type Project, type Version } from '../domain/project.ts'
 import { figmaSegmentId, figmaSegmentedControlId, prepareSegmentedPattern } from '../domain/segmented-pattern.ts'
 import { configureFilterTagLibrary, figmaFilterTagGroupId, figmaFilterTagId } from '../domain/filter-tag-design.ts'
+import { figmaTextInputId, legacyInputVariant } from '../domain/text-input-design.ts'
 import arrowLeft from './assets/icon-arrow-left.svg'
 import arrowRight from './assets/icon-arrow-right.svg'
 import check from './assets/icon-check.svg'
@@ -460,11 +461,18 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   const entities = Object.values(project.entities).filter(entity => entity !== undefined)
   const visibleEntities = entities.filter(entity => area.id === 'library' || area.id === entityAreas[entity.kind])
   const selectedEntity = !setupItem && !libraryDocument ? visibleEntities.find(entity => encodeURIComponent(entity.id) === item) : undefined
+  const hasTextInputFamily = Boolean(project.entities[figmaTextInputId])
   useEffect(() => {
     if (area.id === 'components' && item === figmaFilterTagGroupId && workspace?.project.entities[figmaFilterTagGroupId]?.kind === 'pattern') {
       window.location.hash = `patterns/${figmaFilterTagGroupId}/${view === 'docs' || view === 'accessibility' ? view : 'configure'}`
     }
   }, [area.id, item, view, workspace])
+  useEffect(() => {
+    const variant = selectedEntity && legacyInputVariant(selectedEntity.id)
+    if (hasTextInputFamily && variant && (area.id === 'components' || area.id === 'library') && (!view || view === 'editor')) {
+      window.location.replace(`#components/${figmaTextInputId}/editor/${variant}`)
+    }
+  }, [area.id, hasTextInputFamily, selectedEntity, view])
   const componentEditor = workspace && release && area.id === 'components' && (selectedEntity?.kind === 'component' || item === 'new')
   const canDelete = workspace && selectedEntity && area.id === entityAreas[selectedEntity.kind]
   const compositionVersions = canDelete && selectedEntity.kind !== 'component'
@@ -665,7 +673,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
         <p><a href={iconsLibraryDoc}>Icons documentation</a></p>
       </section>}
       {!setupItem && !selectedEntity && !componentEditor && !libraryDocument && ['components','patterns','layouts','library'].includes(area.id) && (release && visibleEntities.length
-        ? <ul className="catalogue-grid" aria-label={area.label}>{visibleEntities.map(entity =>
+        ? <ul className="catalogue-grid" aria-label={area.label}>{visibleEntities.filter(entity => !hasTextInputFamily || !legacyInputVariant(entity.id)).map(entity =>
           <EntityCard key={entity.id} release={release} entity={entity} mode={theme} library={area.id === 'library' && entity.kind === 'component'} />)}</ul>
         : <p>This workspace has no {area.id === 'library' ? 'library items' : area.id} yet.</p>)}
       {workspace && isHome && <WorkspaceImportDialog dialogRef={importDialog} workspace={workspace} initialFiles={returnToImport}

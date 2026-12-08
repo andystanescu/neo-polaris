@@ -1,4 +1,5 @@
-import { useId, type CSSProperties } from 'react'
+import { useId, type CSSProperties, type HTMLAttributes } from 'react'
+import { componentStateHas } from '../domain/component-states.ts'
 import './filter-tag.css'
 
 type FilterTagProps = {
@@ -9,6 +10,7 @@ type FilterTagProps = {
   countStyle?: CSSProperties | undefined
   previewState?: string | undefined
   specimen?: boolean
+  interaction?: HTMLAttributes<HTMLElement> | undefined
 } & (
   | { kind?: 'tag'; selected: boolean; count?: number; disabledReason?: string }
   | { kind: 'more'; expanded: boolean; controls: string }
@@ -16,7 +18,7 @@ type FilterTagProps = {
 
 export function FilterTag(props: FilterTagProps) {
   const id = useId()
-  const { label, size = 'medium', onClick, style, countStyle, previewState, specimen } = props
+  const { label, size = 'medium', onClick, style, countStyle, previewState, specimen, interaction } = props
   const more = props.kind === 'more'
   const count = more ? undefined : props.count
   const disabledReason = more ? undefined : props.disabledReason
@@ -28,11 +30,12 @@ export function FilterTag(props: FilterTagProps) {
     {more && <span className="filter-tag-chevron" aria-hidden="true" />}
     {description && !specimen && <span className="sr-only" id={id}>{description}</span>}
   </>
+  const disabled = previewState !== undefined && componentStateHas(previewState, 'disabled')
   const state = { className: 'filter-tag', style, 'data-size': size, 'data-preview-state': previewState,
-    'data-selected': !more && props.selected, 'data-more': more, 'data-disabled': Boolean(disabledReason || previewState === 'disabled') }
+    'data-selected': !more && props.selected, 'data-more': more, 'data-disabled': Boolean(disabledReason || disabled) }
   if (specimen) return <span {...state}>{content}</span>
-  return <button type="button" {...state} aria-label={label} disabled={previewState === 'disabled'}
+  return <button {...interaction} type="button" {...state} aria-label={label} disabled={disabled}
     aria-describedby={description ? id : undefined} aria-disabled={disabledReason ? true : undefined}
     aria-pressed={more ? undefined : props.selected} aria-expanded={more ? props.expanded : undefined}
-    aria-controls={more ? props.controls : undefined} onClick={disabledReason ? undefined : onClick}>{content}</button>
+    aria-controls={more ? props.controls : undefined} onClick={disabledReason ? undefined : interaction?.onClick ?? onClick}>{content}</button>
 }

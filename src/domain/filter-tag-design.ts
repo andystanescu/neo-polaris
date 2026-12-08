@@ -9,6 +9,10 @@ export const filterTagStates = ['Default', 'Hover', 'Focus', 'Pressed', 'Disable
 export const filterTagVariants = ['Unselected', 'Selected', 'More'] as const
 export const filterTagSizes = ['Medium', 'Large'] as const
 export const filterGroupLayouts = ['Wrapped', 'Collapsed'] as const
+
+export function tagBehaviour(version: ComponentVersion): 'label' | 'filter' {
+  return version.structure.presentation === 'filter-tag' ? version.structure.tagBehaviour ?? 'filter' : 'label'
+}
 export const filterTopics = [
   ['Accessibility', 6], ['WCAG', 4], ['Design Systems', 9], ['UX Design', 5], ['Design Governance', 7],
   ['Product Design', 3], ['AI-Assisted Design', 4], ['Design Leadership', 2], ['Design Operations', 5],
@@ -63,7 +67,7 @@ export function makeFilterDesignVersion(entityId: string, label: string, publish
     },
     structure: { element: 'span', content: 'label', presentation: group ? 'filter-tag-group' : 'filter-tag',
       styles: group ? {} : { minHeight: 'height', paddingInline: 'padding', borderRadius: 'radius', gap: 'innerGap' } },
-    ...(!group ? { editor: { type: 'Filter Tag', variants, sizes, states, cells,
+    ...(!group ? { editor: { type: 'Tag', variants, sizes, states, cells,
       custom: [{ name: 'showCount', kind: 'boolean' }],
       parts: [
         { id: 'label', label: 'Label and count', required: true, properties: ['label', 'moreLabel', 'count', 'showCount', 'labelType', 'countType'] },
@@ -98,7 +102,7 @@ export function configureFilterTagLibrary(project: Project, published: Foundatio
   if (tag?.kind !== 'component' || group?.kind !== 'pattern') return
   const records = Object.values(project.versions)
   const currentTag = records.find((entry): entry is ComponentVersion =>
-    entry?.entityId === tag.id && entry.kind === 'component' && entry.structure.presentation === 'filter-tag')
+    entry?.entityId === tag.id && entry.kind === 'component' && tagBehaviour(entry) === 'filter')
   const currentGroup = records.find((entry): entry is PatternVersion =>
     entry?.entityId === group.id && entry.kind === 'pattern' && entry.presentation === 'filter-tag-group')
   if (currentTag && currentGroup) return
@@ -147,7 +151,8 @@ export function filterPresentation(version: ComponentVersion | PatternVersion, f
     resultStyle: typography('bodyType', { fontSize: 12, fontWeight: 400, lineHeight: '16px' }),
     ...(values.showCount === 'true' && count !== undefined && Number.isFinite(count) ? { count } : {}),
     moreLabel: String(values.moreLabel ?? 'More'), selected: values.selected === 'true', more: values.kind === 'more',
-    collapsed: values.layout === 'collapsed', medium: sizeStyle(false), large: sizeStyle(true), ...(tag ? { tag } : {}) }
+    collapsed: values.layout === 'collapsed', medium: sizeStyle(false), large: sizeStyle(true), ...(tag ? { tag } : {}),
+    ...(version.kind === 'component' && version.structure.presentation === 'filter-tag' && tagBehaviour(version) === 'label' ? { staticLabel: true } : {}) }
 }
 
 export function resolveFilterValues(version: ComponentVersion, foundations: Foundations) {
@@ -158,6 +163,7 @@ export type FilterPresentation = {
   group: boolean; label: string; style: Style; countStyle: Style; resultStyle: Style; count?: number
   moreLabel: string; selected: boolean; more: boolean; collapsed: boolean; tag?: FilterPresentation
   medium: Style; large: Style
+  staticLabel?: true
 }
 
 export const filterDemoTopics = filterTopics.map(([label, count], index) => ({ id: String(index), label, count,

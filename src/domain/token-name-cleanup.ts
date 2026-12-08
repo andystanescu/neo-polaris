@@ -20,7 +20,7 @@ export type StoredTokenDrafts = {
     values?: Readonly<Record<string, string | number | undefined>>
     documentation?: Documentation; iconSettings?: IconSettings
   }>>
-  componentDrafts?: Record<string, { name: string; version: ComponentVersion }>
+  componentDrafts?: Record<string, { name: string; version: ComponentVersion; earlierFilterTagDraft?: true }>
 }
 
 type Kind = TokenNameConflict['category']

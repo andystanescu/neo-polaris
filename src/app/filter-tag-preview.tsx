@@ -1,17 +1,28 @@
-import { useId, useState } from 'react'
+import { useId, useState, type HTMLAttributes } from 'react'
+import { componentStateHas } from '../domain/component-states.ts'
 import { filterDemoTopics, type FilterPresentation } from '../domain/filter-tag-design.ts'
 import { FilterTag } from './filter-tag.tsx'
 
-export function FilterTagPreview({ design, interactive, state }: { design: FilterPresentation; interactive: boolean; state?: string }) {
+export function FilterTagPreview({ design, interactive, state, interaction }: {
+  design: FilterPresentation; interactive: boolean; state?: string; interaction?: HTMLAttributes<HTMLElement> | undefined
+}) {
   const id = useId()
   const [selected, setSelected] = useState(design.selected)
   const [expanded, setExpanded] = useState(false)
   if (design.group) return <FilterTagGroupPreview design={design} interactive={interactive} />
-  const props = { style: design.style, countStyle: design.countStyle, previewState: state, specimen: !interactive }
+  if (design.staticLabel) return <FilterTag label={design.label} selected={false} specimen style={design.style}
+    countStyle={design.countStyle} {...(design.count === undefined ? {} : { count: design.count })} onClick={() => {}} />
+  const props = { style: design.style, countStyle: design.countStyle, previewState: state, specimen: !interactive, interaction }
+  const has = (feature: string) => componentStateHas(state ?? '', feature)
+  const previewSelected = interaction?.['aria-pressed'] === undefined
+    ? has('selected') || (!has('unselected') && (interactive ? selected : design.selected)) : interaction['aria-pressed'] === true
+  const previewExpanded = interaction?.['aria-expanded'] === undefined ? has('expanded') || expanded : interaction['aria-expanded'] === true
   return design.more ? <>
-    <FilterTag {...props} kind="more" label={design.moreLabel} expanded={expanded} controls={id} onClick={() => setExpanded(value => !value)} />
-    {interactive && <div id={id} hidden={!expanded}><FilterTag label="Design Systems" selected={false} onClick={() => setExpanded(false)} {...props} /></div>}
-  </> : <FilterTag {...props} label={design.label} selected={interactive ? selected : design.selected}
+    <FilterTag {...props} kind="more" label={design.moreLabel} expanded={previewExpanded} controls={id} onClick={() => setExpanded(value => !value)} />
+    {interactive && <div id={id} hidden={!previewExpanded}><FilterTag {...props}
+      interaction={interaction?.onClick ? { onClick: interaction.onClick } : undefined} label="Design Systems" selected={false}
+      onClick={() => setExpanded(false)} /></div>}
+  </> : <FilterTag {...props} label={design.label} selected={previewSelected}
     {...(design.count === undefined ? {} : { count: design.count })} onClick={() => setSelected(value => !value)} />
 }
 

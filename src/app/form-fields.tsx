@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { ComponentPropsWithRef, ReactNode } from 'react'
+import type { ComponentPropsWithRef, CSSProperties, ReactNode } from 'react'
 import { SelectControl, type SelectControlProps } from './select-control.tsx'
 import './reused-components.css'
 
@@ -12,20 +12,29 @@ type FieldProps = ComponentPropsWithRef<'input'> & {
   accessory?: ReactNode
   leadingAccessory?: ReactNode
   hideLabel?: boolean
+  fieldClassName?: string
+  fieldRole?: 'search'
+  fieldState?: string
+  fieldStyle?: CSSProperties
+  labelStyle?: CSSProperties
+  descriptionStyle?: CSSProperties
 }
 
-export function TextInput({ label, error, helper, accessory, leadingAccessory, hideLabel, ...input }: FieldProps) {
-  const id = useId()
+export function TextInput({ label, error, helper, accessory, leadingAccessory, hideLabel, fieldClassName, fieldRole, fieldState,
+  fieldStyle, labelStyle, descriptionStyle, id: suppliedId, ...input }: FieldProps) {
+  const generatedId = useId()
+  const id = suppliedId ?? generatedId
   const description = error ?? helper
   const field = <input {...input} id={id} aria-invalid={error ? true : undefined}
     aria-describedby={description ? id + '-description' : undefined} />
 
   return (
-    <div className="field" data-disabled={input.disabled || undefined}>
-      <label className={hideLabel ? 'sr-only' : undefined} htmlFor={id}>{label}</label>
+    <div className={fieldClassName ? `field ${fieldClassName}` : 'field'} data-disabled={input.disabled || undefined}
+      role={fieldRole} data-state={fieldState} style={fieldStyle}>
+      <label className={hideLabel ? 'sr-only' : undefined} htmlFor={id} style={labelStyle}>{label}</label>
       {accessory || leadingAccessory ? <div className="field-accessory">{leadingAccessory}{field}{accessory}</div> : field}
       {description && (
-        <small className={error ? 'field-error' : 'field-helper'} id={id + '-description'}>
+        <small className={error ? 'field-error' : 'field-helper'} id={id + '-description'} style={descriptionStyle}>
           {error && <span className="form-icon form-icon-alert" aria-hidden="true" />}{description}
         </small>
       )}
@@ -33,19 +42,29 @@ export function TextInput({ label, error, helper, accessory, leadingAccessory, h
   )
 }
 
-export function PasswordInput({ revealed, onReveal, ...input }: Omit<FieldProps, 'accessory' | 'type'> & {
+export function PasswordInput({ revealed, onReveal, showVisibilityToggle = true, ...input }: Omit<FieldProps, 'accessory' | 'type'> & {
   revealed: boolean
   onReveal: () => void
+  showVisibilityToggle?: boolean
 }) {
-  return <TextInput {...input} type={revealed ? 'text' : 'password'} autoComplete="current-password"
-    accessory={
+  const id = useId()
+  return <TextInput {...input} id={input.id ?? id} type={revealed ? 'text' : 'password'} autoComplete={input.autoComplete ?? 'current-password'}
+    accessory={showVisibilityToggle &&
       <button type="button" className="field-reveal" disabled={input.disabled}
-        aria-label={revealed ? 'Hide password' : 'Show password'}
+        aria-label={revealed ? 'Hide password' : 'Show password'} aria-pressed={revealed} aria-controls={input.id ?? id}
         onMouseDown={event => {
           const sibling = event.currentTarget.previousElementSibling
           if (document.activeElement === sibling) event.preventDefault()
         }}
-        onClick={onReveal}>
+        onClick={event => {
+          const field = event.currentTarget.previousElementSibling
+          const selection = field instanceof HTMLInputElement ? [field.selectionStart, field.selectionEnd, field.selectionDirection] as const : undefined
+          onReveal()
+          if (field instanceof HTMLInputElement && selection?.[0] != null && selection[1] != null) {
+            const [start, end, direction] = selection
+            requestAnimationFrame(() => field.setSelectionRange(start, end, direction ?? undefined))
+          }
+        }}>
         <span className={revealed ? 'form-icon form-icon-eye-off' : 'form-icon form-icon-eye'} aria-hidden="true" />
       </button>
     } />
@@ -67,12 +86,20 @@ export function SelectInput({ label, helper, error, ...props }: SelectControlPro
   </div>
 }
 
-export function TextArea({ label, helper, error, ...props }: ComponentPropsWithRef<'textarea'> & SupplementalField) {
+export function TextArea({ label, helper, error, fieldClassName, fieldState, fieldStyle, labelStyle, descriptionStyle, counter, growth, ...props }:
+  ComponentPropsWithRef<'textarea'> & SupplementalField & Pick<FieldProps, 'fieldClassName' | 'fieldState' | 'fieldStyle' | 'labelStyle' | 'descriptionStyle'>
+  & { counter?: string; growth?: string }) {
   const id = useId()
-  return <div className="field editor-field">
-    <label htmlFor={id}>{label}</label>
-    <textarea {...props} id={id} aria-invalid={Boolean(error)} aria-describedby={error || helper ? id + '-detail' : undefined} />
-    {(error || helper) && <small id={id + '-detail'}>{error ?? helper}</small>}
+  const describedBy = [props['aria-describedby'], error || helper || counter ? id + '-detail' : undefined].filter(Boolean).join(' ') || undefined
+  return <div className={fieldClassName ? 'field ' + fieldClassName : 'field editor-field'} style={fieldStyle}
+    data-state={fieldState} data-growth={growth} data-disabled={props.disabled || undefined}>
+    <label htmlFor={id} style={labelStyle}>{label}</label>
+    <textarea {...props} id={id} aria-invalid={Boolean(error)} aria-describedby={describedBy} />
+    {(error || helper || counter) && <small id={id + '-detail'} style={descriptionStyle}
+      className={fieldClassName ? error ? 'field-error' : 'field-helper' : undefined}>
+      {fieldClassName && error && <span className="form-icon form-icon-alert" aria-hidden="true" />}{error ?? helper}
+      {counter && <span className="text-input-counter">{counter}</span>}
+    </small>}
   </div>
 }
 

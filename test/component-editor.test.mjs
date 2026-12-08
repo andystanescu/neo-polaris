@@ -1,13 +1,41 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addComponentAxis, availableComponentStates, changeComponentBinding, changeComponentCellDetails,
+import { addComponentAxis, addInputContractProperty, availableComponentStates, changeComponentBinding, changeComponentCellDetails,
+  changeInputOption, configureInputVariant, selectedInputProperties,
   changePersistentActiveState, componentCellKey, componentCells, componentChecks, componentStateBehaviour, componentStateLabel, componentStateRows, firstComponentCell,
-  hasPersistentActiveState, makeComponentVersion, openComponent, publishedBindingOptions, removeComponentAxis, renameComponentAxis,
+  componentTypes, figmaIconButtonId, hasPersistentActiveState, makeComponentVersion, makeIconButtonVersion, openComponent, publishedBindingOptions, removeComponentAxis, renameComponentAxis,
   selectedComponentVersion, showsComponentFocus, variantComponentStates } from '../src/domain/component-editor.ts'
 import { phaseOneProject } from '../src/fixtures/phase-one.ts'
 import { buttonAccessibleName, buttonColourOptions } from '../src/domain/button-contract.ts'
 import { resolveComposition } from '../src/domain/composition.ts'
 import { compositionReactDownload } from '../src/domain/react-export.ts'
+import { componentStateKey, matchingPreviewState } from '../src/domain/component-states.ts'
+
+test('locally authored inputs can add built-in properties and configure a variant without changing its siblings', () => {
+  const foundations = { colours: {}, spacing: {}, radii: {}, breakpoints: {} }
+  let version = makeComponentVersion('local-input', 'Local input', 'Text Input')
+  const text = firstComponentCell(openComponent(version))
+  assert.deepEqual(openComponent(version).variants, ['Text'])
+  assert.deepEqual(selectedInputProperties(openComponent(version), 'Text', 'text'), [])
+  const password = { ...text, variant: 'Password' }
+  version = addComponentAxis(version, text, 'variants', password.variant)
+  version = addInputContractProperty(version, password, 'inputFormat')
+  version = configureInputVariant(version, password.variant, 'password', foundations)
+  version = addInputContractProperty(version, password, 'startMasked')
+  version = changeInputOption(version, password, 'startMasked', 'false')
+  assert.deepEqual(selectedInputProperties(openComponent(version), 'Password', 'password'), ['inputFormat', 'startMasked'])
+  assert.ok(variantComponentStates(openComponent(version), 'Password').includes('Revealed'))
+  assert.equal(variantComponentStates(openComponent(version), 'Text').includes('Revealed'), false)
+  assert.equal(selectedComponentVersion(version, { ...password, state: 'Focus' }).properties.startMasked.value, 'false')
+  assert.equal(selectedComponentVersion(version, text).properties.startMasked, undefined)
+  version = configureInputVariant(version, 'Text', 'textarea', foundations)
+  assert.equal(selectedComponentVersion(version, text).properties.height.value, '112px')
+  assert.equal(selectedComponentVersion(version, password).properties.height.value, '44px')
+  assert.equal(selectedComponentVersion(version, password).properties.inputFormat.value, 'password')
+  assert.deepEqual(variantComponentStates(openComponent(version), 'Text'), ['Default', 'Focus', 'Error', 'Disabled'])
+  version = renameComponentAxis(version, 'variants', 'Password', 'Secret')
+  assert.deepEqual(selectedInputProperties(openComponent(version), 'Secret', 'password'), ['inputFormat', 'startMasked'])
+})
 
 test('new matrix cells copy the selected cell and keep later edits isolated', () => {
   const initial = makeComponentVersion('component-example', 'Example')
@@ -166,16 +194,40 @@ test('the state picker offers unused states and a replacement follows its new na
   const initial = makeComponentVersion('state-picker', 'Continue')
   const base = firstComponentCell(openComponent(initial))
   const version = addComponentAxis(initial, base, 'states', 'focus')
-  assert.deepEqual(availableComponentStates(openComponent(version)), ['Hover', 'Disabled', 'Pressed'])
+  assert.deepEqual(availableComponentStates(openComponent(version)).filter(state =>
+    ['Hover', 'Focus', 'Disabled', 'Pressed'].includes(state)), ['Hover', 'Disabled', 'Pressed'])
   const focus = { ...base, state: 'focus' }
   const binding = { kind: 'text', value: 'Continue with focus' }
   const withBinding = changeComponentBinding(version, focus, 'label', binding)
   const changed = renameComponentAxis(withBinding, 'states', 'focus', 'Pressed')
   assert.equal(componentStateBehaviour(openComponent(changed), 'Pressed'), 'pressed')
   assert.deepEqual(selectedComponentVersion(changed, { ...base, state: 'Pressed' }).properties.label, binding)
-  assert.deepEqual(availableComponentStates(openComponent(changed)), ['Hover', 'Focus', 'Disabled'])
+  assert.deepEqual(availableComponentStates(openComponent(changed)).filter(state =>
+    ['Hover', 'Focus', 'Disabled', 'Pressed'].includes(state)), ['Hover', 'Focus', 'Disabled'])
 })
 
+test('state choices are type-specific and a combined state matches selection and keyboard focus together', () => {
+  const segment = makeComponentVersion('new-segment', 'Segment', 'Segment')
+  const base = firstComponentCell(openComponent(segment))
+  const available = availableComponentStates(openComponent(segment))
+  assert.ok(available.includes('Selected + Focus visible'))
+  assert.ok(available.includes('Selected + Disabled'))
+  assert.ok(!available.includes('Masked'))
+  assert.ok(!available.includes('On'))
+  const states = ['Selected', 'Focus', 'Focus visible', 'Selected + Focus visible']
+  const version = states.reduce((current, state) => addComponentAxis(current, base, 'states', state), segment)
+  assert.equal(addComponentAxis(version, base, 'states', 'Focus visible + Selected'), version)
+  assert.ok(showsComponentFocus(openComponent(version), 'Selected + Focus visible'))
+  const candidates = states.map(name => ({ name, behaviour: componentStateKey(name) }))
+  assert.equal(matchingPreviewState(candidates, new Set(['selected', 'focus', 'focus visible'])), 'Selected + Focus visible')
+  assert.equal(matchingPreviewState(candidates, new Set(['selected', 'focus'])), 'Focus')
+  assert.equal(matchingPreviewState(candidates, new Set(['selected'])), 'Selected')
+  const input = makeComponentVersion('new-input', 'Text', 'Text Input')
+  assert.ok(availableComponentStates(openComponent(input)).includes('Filled + Invalid + Focus visible'))
+  assert.ok(!availableComponentStates(openComponent(input)).includes('Selected'))
+  const toggle = makeComponentVersion('new-switch', 'Switch', 'Switch')
+  assert.ok(availableComponentStates(openComponent(toggle)).includes('On + Disabled'))
+})
 test('shared state rows are ordered and active cells follow variant eligibility', () => {
   const initial = makeComponentVersion('component-example', 'Example')
   const base = firstComponentCell(openComponent(initial))
@@ -403,4 +455,28 @@ test('size and shape edits and the icon-only button name are scoped to the selec
   const hidden = changeComponentBinding(version, cell, 'showIcon', { kind: 'text', value: 'false' })
   assert.equal(selectedComponentVersion(hidden, cell).properties.accessibleName.value, 'Search items')
   assert.ok(!componentChecks(hidden, cell, foundations, {}).some(check => check.label.startsWith('Icon on fill')))
+})
+
+test('the imported Icon Button uses the Button contract and the published search icon', () => {
+  const foundations = { ...phaseOneProject.foundations, icons: { 'icon.search': '<svg />' }, sizes: { 'size.control.m': 44 } }
+  const version = { ...makeIconButtonVersion(figmaIconButtonId, foundations), id: 'search-v1' }
+  const settings = openComponent(version)
+  assert.equal(settings.type, 'Button')
+  assert.equal(componentTypes.includes('Icon Button'), false)
+  assert.equal(componentCells(settings).length, 8)
+  assert.equal(settings.parts.find(part => part.id === 'label').status, 'na')
+  assert.deepEqual(version.properties.icon, { kind: 'text', value: 'icon.search' })
+  const entity = { id: figmaIconButtonId, kind: 'component', name: 'Icon Button' }
+  const project = { ...phaseOneProject, foundations, entities: { [entity.id]: entity }, versions: { [version.id]: version } }
+  const node = resolveComposition(project, { kind: 'component', entityId: entity.id, versionId: version.id })
+  assert.equal(node.element.element, 'button')
+  assert.equal(node.element.content, undefined)
+  assert.equal(node.element.accessibleName, 'Search')
+  assert.equal(node.element.styles.width, 44)
+  assert.equal(node.element.styles.minHeight, 44)
+  assert.equal(node.element.icon.size, 20)
+  assert.match(compositionReactDownload(project, version, entity).source, /"accessibleName": "Search"/)
+  const unbound = makeIconButtonVersion(figmaIconButtonId, phaseOneProject.foundations)
+  assert.deepEqual(componentChecks(unbound, firstComponentCell(openComponent(unbound)), phaseOneProject.foundations, {})
+    .find(check => check.label === 'Icon binding')?.fix, { partId: 'icon', property: 'icon' })
 })
