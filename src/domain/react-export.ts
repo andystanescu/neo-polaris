@@ -8,6 +8,7 @@ import type { DarkElevationStyles } from './elevation.ts'
 import { filterReactRuntime, filterTagReactSource, type FilterExportAssets } from './filter-tag-export.ts'
 import { textInputReactRuntime, type TextInputExportAssets } from './text-input-export.ts'
 import { componentStateBehaviour, openComponent, selectedComponentVersion, variantComponentStates, type ComponentCell } from './component-editor.ts'
+import { cssComponentReactSource, type CssExportCombination } from './css-component-react-export.ts'
 
 export type ReactDownload = { name: string; source: string }
 type TokenCategory = Exclude<Category, 'colours' | 'typography'>
@@ -93,15 +94,37 @@ export function compositionReactDownload(project: Project, version: Version, ent
   darkElevation?: DarkElevationStyles, filterAssets?: FilterExportAssets, inputAssets?: TextInputExportAssets, inputCell?: ComponentCell,
   embedIcon = true): ReactDownload {
   const owner = { kind: version.kind, entityId: version.entityId, versionId: version.id }
-  const resolveMode = (mode: 'light' | 'dark') => resolveComposition({
-    ...project, foundations: { ...project.foundations, colours: resolveSemanticColours(project.foundations.colours, bindings, mode) },
-  }, owner, mode === 'dark' ? darkElevation : undefined)
-  const lightTree = resolveMode('light')
   const hasDark = Object.values(bindings).some(binding => binding?.dark || binding?.darkDirect) || Object.keys(darkElevation ?? {}).length > 0
-  const darkTree = hasDark ? resolveMode('dark') : lightTree
+  const projectForMode = (mode: 'light' | 'dark'): Project => ({
+    ...project, foundations: { ...project.foundations, colours: resolveSemanticColours(project.foundations.colours, bindings, mode) },
+  })
   const slug = entity.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || entity.kind
   const versionSlug = version.number.replace(/[^a-z0-9.-]/gi, '-') || '1'
   const name = 'Polaris' + slug.split('-').map(part => part[0]?.toUpperCase() + part.slice(1)).join('')
+  if (version.kind === 'component' && version.cssImport && !version.structure.presentation) {
+    const settings = openComponent(version)
+    const defaults = {
+      variant: settings.variants.find(variant => variant === inputCell?.variant) ?? settings.variants[0]!,
+      size: settings.sizes.find(size => size === inputCell?.size) ?? settings.sizes[0]!,
+    }
+    const designs = (mode: 'light' | 'dark'): CssExportCombination[] => {
+      const themed = projectForMode(mode)
+      const elevation = mode === 'dark' ? darkElevation : undefined
+      return settings.variants.flatMap(variant => {
+        const states = variantComponentStates(settings, variant)
+        return settings.sizes.map(size => ({ variant, size, states: states.map(state => {
+          const resolved = resolveComposition(themed, owner, elevation, { variant, size, state })
+          if (resolved.kind !== 'component') throw new Error('CSS component could not be exported.')
+          return { name: state, features: componentStateBehaviour(settings, state).split(' + '), element: resolved.element }
+        }) }))
+      })
+    }
+    const light = designs('light')
+    const dark = hasDark ? designs('dark') : light
+    return { name: `${slug}-v${versionSlug}.tsx`, source: cssComponentReactSource(name, entity.id, light, dark, defaults, embedIcon) }
+  }
+  const lightTree = resolveComposition(projectForMode('light'), owner)
+  const darkTree = hasDark ? resolveComposition(projectForMode('dark'), owner, darkElevation) : lightTree
   const hasInput = hasCompositionInput(lightTree)
   if (hasInput && !inputAssets) throw new Error('Text Input export requires its stylesheet and icon assets.')
   if (lightTree.kind === 'component' && lightTree.element.textInput && darkTree.kind === 'component' && darkTree.element.textInput) {

@@ -1,4 +1,4 @@
-function crc32(bytes: Uint8Array) {
+export function crc32(bytes: Uint8Array) {
   let crc = 0xffffffff
   for (const byte of bytes) {
     crc ^= byte

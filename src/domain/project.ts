@@ -65,6 +65,7 @@ type VersionRecord<K extends Kind> = {
 
 export type ComponentVersion = VersionRecord<'component'> & {
   readonly editor?: ComponentEditorSettings
+  readonly cssImport?: { source: string; findings: readonly import('./css-component-import.ts').CssFinding[] }
   readonly savedAt?: string
   readonly publishedAt?: string
   readonly structure: {

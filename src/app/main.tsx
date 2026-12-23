@@ -119,7 +119,7 @@ function App() {
   const completeOnboarding: SaveWorkspace = (draft, notice = definedWorkspace ? 'Changes saved' : 'Workspace created',
     colourDraft, expectedColourHistory, options) => {
     const completed = recordSetupCompletion({ ...draft, onboardingCompleted: true })
-    const saved = !replayOnboarding && saveWorkspace(completed, colourDraft, expectedColourHistory)
+    const saved = !replayOnboarding && saveWorkspace(completed, colourDraft, expectedColourHistory, options)
     if (!saved && !replayOnboarding && options?.requirePersistence) return false
     if (!saved && !replayOnboarding && (colourDraft !== undefined || expectedColourHistory)) {
       toast.show({ tone: 'danger', title: 'Colour version could not be updated',

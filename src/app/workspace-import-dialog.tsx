@@ -99,6 +99,10 @@ export function WorkspaceImportDialog({ dialogRef, workspace, initialFiles, onUp
         {busy && <p role="status">Reading Figma…</p>}
         {prepared && <FigmaImportReport report={prepared.report} />}
       </>}
+      {path === 'file' && !!workspace.pendingImportAssets?.length && <details>
+        <summary>Artwork to add later ({workspace.pendingImportAssets.length})</summary>
+        <ul>{workspace.pendingImportAssets.map(path => <li key={path}>{path}</li>)}</ul>
+      </details>}
       <div className="workspace-import-actions">
         <button className="onboarding-button" type="button" onClick={event => event.currentTarget.closest('dialog')?.close()}>Cancel</button>
         {path === 'file' ? <button className="onboarding-button" data-primary="true" type="button" disabled={reading || !files.length}

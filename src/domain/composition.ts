@@ -8,7 +8,7 @@ import type { Arrangement, ComponentVersion, LayoutVersion, PatternVersion, Proj
 import type { DarkElevationStyles } from './elevation.ts'
 import { buttonAccessibleName, buttonBindingEnabled, buttonPartEnabled, buttonPresentation, isButtonContract,
   type ButtonFocus } from './button-contract.ts'
-import { componentDarkElevation, firstComponentCell, openComponent, selectedComponentVersion } from './component-editor.ts'
+import { componentDarkElevation, firstComponentCell, openComponent, selectedComponentVersion, type ComponentCell } from './component-editor.ts'
 
 type ResolvedArrangement = Omit<Arrangement, 'gap'> & { readonly gapPx: number }
 
@@ -55,8 +55,8 @@ function resolveArrangement(foundations: Foundations, arrangement: Arrangement):
   }
 }
 
-export function resolveComposition(project: Project, root: Reference, darkElevation?: DarkElevationStyles): ResolvedComposition {
-  return resolveTree(project, resolveVersion(project, root), darkElevation)
+export function resolveComposition(project: Project, root: Reference, darkElevation?: DarkElevationStyles, cell?: ComponentCell): ResolvedComposition {
+  return resolveTree(project, resolveVersion(project, root), darkElevation, cell)
 }
 
 function regionAccepts(
@@ -152,10 +152,10 @@ export function segmentStyles(version: ComponentVersion, foundations: Foundation
   }
 }
 
-function resolveTree(project: Project, version: Version, darkElevation?: DarkElevationStyles): ResolvedComposition {
+function resolveTree(project: Project, version: Version, darkElevation?: DarkElevationStyles, cell?: ComponentCell): ResolvedComposition {
   const { foundations } = project
   const current = version.kind === 'component' && version.editor
-    ? selectedComponentVersion(version, firstComponentCell(openComponent(version))) : version
+    ? selectedComponentVersion(version, cell ?? firstComponentCell(openComponent(version))) : version
   const properties = Object.fromEntries(Object.entries(current.properties).filter(([key]) =>
     current.kind !== 'component' || !isButtonContract(current) || buttonBindingEnabled(current, key)).map(([name, value]) =>
     [name, value.kind === 'elevation' && darkElevation && Object.hasOwn(darkElevation, value.token)

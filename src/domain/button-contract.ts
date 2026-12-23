@@ -57,12 +57,13 @@ export function buttonDimensions(version: ComponentVersion) {
 export function buttonParts(version: ComponentVersion, previous: readonly ComponentPart[] = []): ComponentPart[] {
   const keys = buttonFields(version)
   const styles = version.structure.styles
-  const geometry = buttonDimensions(version).map(field => field.property)
+  const cssGap = version.cssImport && styles.gap ? [styles.gap] : []
+  const geometry = [...buttonDimensions(version).map(field => field.property), ...cssGap]
   const parts: ComponentPart[] = [
     { id: 'container', label: 'Background fill', required: true, properties: [keys.fill, keys.shadow] },
     { id: 'label', label: 'Label', required: true, properties: [keys.label, keys.ink, keys.typeStyle,
       ...[styles.fontSize, styles.fontWeight].filter((key): key is string => Boolean(key))] },
-    { id: 'icon', label: 'Icon', properties: ['icon', 'iconColour', keys.iconGap] },
+    { id: 'icon', label: 'Icon', properties: ['icon', 'iconColour', ...(!cssGap.length ? [keys.iconGap] : [])] },
     { id: 'outline', label: 'Outline', properties: [keys.outline, keys.outlineWidth] },
     { id: 'focus', label: 'Focus indicator', required: true, properties: [keys.focus, keys.focusWidth, keys.focusOffset] },
     { id: 'sizeShape', label: 'Size & shape', properties: geometry },
@@ -84,7 +85,7 @@ export function buttonBindingRule(version: ComponentVersion, property: string): 
   if (property === key.label) return { kind: 'text', label: 'Label text' }
   if (property === key.typeStyle) return { kind: 'typography', label: 'Type style' }
   if (property === key.shadow) return { kind: 'elevation', label: 'Elevation' }
-  if (property === key.iconGap) return { kind: 'spacing', label: 'Icon spacing' }
+  if (property === key.iconGap) return { kind: 'spacing', label: version.cssImport ? 'Gap' : 'Icon spacing' }
   const dimension = buttonDimensions(version).find(field => field.property === property)
   if (dimension) return dimension
   if (property === key.outlineWidth) return { kind: 'text', label: 'Outline width' }
@@ -146,10 +147,11 @@ export function buttonPresentation(version: ComponentVersion, values: Readonly<S
     if (styles.boxShadow === undefined && values[key.shadow]) styles.boxShadow = values[key.shadow]
   }
   for (const field of buttonDimensions(version)) {
+    if (version.cssImport && (values[field.property] === undefined || values[field.property] === '')) continue
     if (styles.padding !== undefined && field.style.startsWith('padding') && values[field.property] === undefined) continue
     styles[field.style] = buttonDimensionValue(version, values, field)
   }
-  if (version.structure.styles.height && !version.structure.styles.minHeight) delete styles.height
+  if (!version.cssImport && version.structure.styles.height && !version.structure.styles.minHeight) delete styles.height
   if (buttonPartEnabled(version, 'label')) {
     styles.color = values[key.ink] || 'ButtonText'
     const style = version.properties[key.typeStyle]
@@ -165,15 +167,22 @@ export function buttonPresentation(version: ComponentVersion, values: Readonly<S
     const value = Number.parseFloat(String(values[field] ?? ''))
     return Number.isFinite(value) ? value : fallback
   }
-  if (buttonPartEnabled(version, 'outline') && values[key.outline]) {
+  const cssBorder = version.cssImport && buttonPartEnabled(version, 'outline')
+  if (!cssBorder && buttonPartEnabled(version, 'outline') && values[key.outline]) {
     styles.boxShadow = [`inset 0 0 0 ${Math.max(0, measure(key.outlineWidth, 1))}px ${values[key.outline]}`, styles.boxShadow].filter(Boolean).join(', ')
   }
-  styles.border = 0
-  for (const field of ['borderColor', 'borderWidth', 'outlineColor', 'outlineWidth', 'outlineOffset']) delete styles[field]
+  if (!cssBorder) {
+    styles.border = 0
+    delete styles.borderColor
+    delete styles.borderWidth
+  }
+  if (!(version.cssImport && styles.outline)) {
+    for (const field of ['outlineColor', 'outlineWidth', 'outlineOffset']) delete styles[field]
+  }
   const showIcon = buttonIconVisible(version)
   if (showIcon) styles.gap = values[key.iconGap] === '' ? 8 : values[key.iconGap] ?? 8
-  else delete styles.gap
-  const focus: ButtonFocus | undefined = buttonPartEnabled(version, 'focus') ? {
+  else if (!version.cssImport) delete styles.gap
+  const focus: ButtonFocus | undefined = buttonPartEnabled(version, 'focus') && !(version.cssImport && styles.outline) ? {
     colour: String(values[key.focus] ?? '').trim() || 'currentColor', width: Math.max(1, measure(key.focusWidth, 2)), offset: measure(key.focusOffset, 0),
   } : undefined
   return { styles, focus, showIcon }

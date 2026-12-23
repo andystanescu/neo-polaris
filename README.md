@@ -24,7 +24,7 @@ In the repository settings, go to **Pages → Build and deployment** and choose 
 
 To check the Pages build locally, run `npm run build:pages` and then `npx vite preview --mode pages`. Open the preview at `/neo-polaris/`.
 
-The hosted preview uses the same demo sign-in as the local preview. Workspaces and uploaded assets are stored in the current browser for the hosted site. JSON file imports and the bundled Polaris Figma snapshot work on Pages. Live Figma link imports require the local preview server.
+The hosted preview uses the same demo sign-in as the local preview. Workspaces and uploaded assets are stored in the current browser for the hosted site. Design file imports and the bundled Polaris Figma snapshot work on Pages. Live Figma link imports require the local preview server.
 
 ## Platform version
 
@@ -74,6 +74,39 @@ The fixture's names, labels, primitive structure and region contents are project
 The Phase 1 fixture is in memory. Separate entity and version IDs preserve explicit dependency relationships as the save, recovery and publication workflows are added. The contracts hold purpose, intended use, behaviour and accessibility requirements for each version. Rendering and React source generation will use the resolved tree. The consuming application supplies its action callback and owns the business logic.
 
 The Phase 1 implementation is complete when supported edits reach component, pattern and layout previews, responsive rules and empty-region handling agree across previews and export, and the generated composition runs in a separate React project.
+
+### Import design files
+
+In Home, choose **Import → Upload a file**. Select JSON tokens, a platform
+design inventory, CSS stylesheets, SVGs, or a ZIP containing those files. In
+review, choose the ready items you want to import. Polaris remembers referenced
+artwork that still needs to be added. SVGs uploaded without an assignment go
+to the Icons library.
+
+When a component or Foundation token shares a name with a different item,
+compare their attributes in **Duplicate names** and choose which to keep.
+Replacing a component adds a saved version to the existing component.
+
+A ZIP can include a `polaris-import.json` file at its root to assign artwork.
+Paths are relative to the ZIP root. The logo slots are `full`, `dark`, and
+`small`, and optional icon IDs let you keep the same identity across uploads.
+
+```json
+{
+  "schemaVersion": 1,
+  "logos": { "full": "brand/logo.svg", "small": "brand/mark.svg" },
+  "icons": [{ "id": "arrow-left", "path": "icons/chevron-left.svg" }]
+}
+```
+
+CSS import creates an editable component from an individual class rule, with
+supported pseudo-classes represented in the editor's state matrix. Named
+references can bind to published Foundation tokens. Other supported values
+are imported as editable styles. Use the component editor's **Download React**
+action to export all variants and sizes with interactive states. Pass the
+`variant` and `size` props to choose a combination. CSS cannot supply the original JSX
+structure. Review scoped selectors and unsupported declarations in the import
+review or under **Unmapped CSS** in the relevant component.
 
 ### Import from Figma locally
 

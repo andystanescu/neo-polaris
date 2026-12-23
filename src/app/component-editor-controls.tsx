@@ -115,7 +115,7 @@ export function ComponentSpecimen({ version, cell, release, mode, compact = fals
   if (button?.focus && focused) Object.assign(styles, {
     outline: button.focus.width + 'px solid ' + button.focus.colour, outlineOffset: button.focus.offset,
   })
-  if (!button && focused) {
+  if (!button && focused && !(current.cssImport && styles.outline)) {
     styles.outline = '2px solid ' + String(values.focus || styles.outlineColor || 'currentColor')
     styles.outlineOffset = 2
   }

@@ -33,10 +33,10 @@ export function getReviewAreas(foundations: Foundations, fillGaps: boolean, colo
     if (found.length) return { id, label, items: found, source: 'JSON' }
     return { id, label, items: [] }
   })
-  return [...result, { id: 'components', label: 'Components', items: [] }]
+  return result
 }
 
-export function getImportJobs(areas: ReviewArea[], selected: ReadonlySet<string>, useStarter: boolean): ImportJob[] {
+export function getImportJobs(areas: ReviewArea[], selected: ReadonlySet<string>, useStarter: boolean, hasOtherItems = false): ImportJob[] {
   const jobs = areas.flatMap(area => {
     const items = area.items.filter(item => selected.has(item.id))
     if (!items.length) return []
@@ -58,8 +58,8 @@ export function getImportJobs(areas: ReviewArea[], selected: ReadonlySet<string>
     id: 'checks', label: 'Run checks', count: 0,
     run(draft) {
       if (useStarter) resolveComposition(draft, phaseOneEntries.layout)
-      else if (!categories.some(kind => Object.keys(draft.foundations[kind] ?? {}).length)) {
-        throw new Error('Choose at least one supported token, then try the import again.')
+      else if (!hasOtherItems && !categories.some(kind => Object.keys(draft.foundations[kind] ?? {}).length)) {
+        throw new Error('Choose at least one supported item, then try the import again.')
       }
       return draft
     },

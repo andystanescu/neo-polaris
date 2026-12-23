@@ -207,6 +207,11 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     setFixTarget(undefined)
   }, [fixTarget, tab])
   const current = selectedComponentVersion(version, cell)
+  const cssFindings = version.cssImport?.findings.filter(finding => {
+    if (!finding.property || !finding.state) return true
+    const value = selectedComponentVersion(version, { ...cell, state: finding.state }).properties[finding.property]
+    return !value || value.kind === 'text' && !value.value
+  })
   const inputFormat = current.structure.presentation === 'text-input' && textInputFormat(current)
   const cellSettings = openComponent(current)
   const part = cellSettings.parts.find(item => item.id === expandedPartKey) ?? cellSettings.parts[0]!
@@ -248,7 +253,8 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     const source = dependencyVersion ?? linkedDraft?.version ?? version
     const sourceCell = source === version ? cell : firstComponentCell(openComponent(source))
     const family = Boolean(source.editor?.inputVariants)
-    const selectedCell = family ? source : selectedComponentVersion(source, sourceCell)
+    const exportStates = family || Boolean(source.cssImport && !source.structure.presentation)
+    const selectedCell = exportStates ? source : selectedComponentVersion(source, sourceCell)
     const candidate = !family && selectedCell.structure.presentation === 'text-input' ? { ...selectedCell, properties: { ...selectedCell.properties,
       inputState: { kind: 'text' as const, value: componentStateBehaviour(openComponent(source), sourceCell.state) } } } : selectedCell
     const id = candidate.id || 'component-preview'
@@ -256,7 +262,7 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
     const targetVersion = { ...candidate, id }
     return { project: { ...release.project, entities: { ...release.project.entities, [candidate.entityId]: targetEntity },
       versions: { ...release.project.versions, [id]: targetVersion } },
-    version: targetVersion, entity: targetEntity, ...(family ? { inputCell: sourceCell } : {}) }
+    version: targetVersion, entity: targetEntity, ...(exportStates ? { inputCell: sourceCell } : {}) }
   }, [version, cell, release, name, dependencyVersion, linkedDraft, entity?.name])
   const reactDownloadMenu = useReactAssetDownloadMenu(exportTarget, release,
     unclassified ? 'Choose a component type before exporting.' : undefined)
@@ -696,6 +702,20 @@ export function DetailedComponentEditor({ workspace, release, entity, view, sect
             })}
             {!keptDraft && <button type="button" className="doc-add" onClick={() => open({ kind: 'part' })}>+ Add custom part</button>}
           </EditorPanel>
+          {!!cssFindings?.length && <EditorPanel title="Unmapped CSS" badge={String(cssFindings.length)}>
+            <p className="component-note">Source file {version.cssImport?.source}</p>
+            <ul className="onboarding-list">{cssFindings.map((finding, index) => <li key={index}>
+              <strong>{finding.selector}</strong><div><code>{finding.declaration}</code></div>
+              <p className="component-note">{finding.reason}</p>
+              {!keptDraft && finding.property && finding.state && settings.states.includes(finding.state) && <button
+                type="button" className="doc-add" onClick={() => {
+                  const part = settings.parts.find(item => item.properties.includes(finding.property!))
+                  if (!part) return
+                  selectCell({ ...cell, state: finding.state! })
+                  openCheckFix({ partId: part.id, property: finding.property! })
+                }}>Map {itemLabel(finding.property)}</button>}
+            </li>)}</ul>
+          </EditorPanel>}
         </div>
         <div className="component-editor-column">
           <EditorPanel title={name.trim() || 'New component'} className="component-canvas-panel"

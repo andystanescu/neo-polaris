@@ -12,6 +12,64 @@ const dimension = value => ({ $type: 'dimension', $value: { value, unit: 'px' } 
 const json = (name, tokens) => new File([JSON.stringify(tokens)], name)
 const read = (files, existing) => readJsonTokenFiles(files, new AbortController().signal, existing)
 
+test('imports platform inventory base styles, dimensions, and semantic modes while explaining source references', async () => {
+  const root = value => [{ value, selector: [':root,\n[data-theme="light"]'] }]
+  const { reviewed, errors } = await read([json('platform-design-inventory.json', {
+    schemaVersion: 1,
+    primitives: { '--colour-sand-50': root('#fff'), '--colour-sand-950': root('#111') },
+    semanticTokens: { '--bg-canvas': [...root('var(--colour-sand-50)'),
+      { value: 'var(--colour-sand-950)', selector: ['[data-theme="dark"]'] }],
+      '--bg-page': root('var(--bg-canvas)') },
+    foundations: {
+      tokens: { '--font-family-heading': root('"Inter", sans-serif'), '--space-200': root('16px'),
+        '--hero-space-after': [...root('var(--space-200)'), { value: '4px', selector: ['@media (max-width: 600px)', ':root'] }],
+        '--radius-md': root('8px'), '--layout-content-width': root('1280px') },
+      typographyClasses: { '.heading-large': [
+        { context: [], declarations: { 'font-family': 'var(--font-family-heading)', 'font-size': '32px', 'line-height': '1.2' } },
+        { context: ['@media (max-width: 600px)'], declarations: { 'font-size': '24px' } },
+      ] },
+      brandAndIcons: { assets: ['public/icon.svg'] },
+    },
+    components: [{ name: 'Header', source: 'src/header.tsx' }],
+  })])
+  assert.deepEqual(errors, [])
+  const result = reconcileJsonTokenFiles(reviewed)
+  const areas = getReviewAreas(result.foundations, false, result.colourModes)
+  const selected = new Set(areas.flatMap(area => area.items.map(item => item.id)))
+  const project = getImportJobs(areas, selected, false).reduce((draft, job) => job.run(draft), emptyWorkspaceProject)
+  assert.deepEqual(project.foundations.typography['typography.heading.large'],
+    { fontFamily: '"Inter", sans-serif', fontSize: 32, lineHeight: 1.2 })
+  assert.equal(project.foundations.spacing['spacing.hero-space-after'], 16)
+  assert.equal(project.foundations.radii['radius.md'], 8)
+  assert.equal(project.foundations.sizes['size.layout-content-width'], 1280)
+  assert.deepEqual(mergeImportedColourBindings(result, selected, {}, {}, project.foundations.colours)['colour.bg.page'],
+    { light: 'colour.sand.50', dark: 'colour.sand.950' })
+  assert.equal(result.skipped, 0)
+  assert.match(result.notes.map(note => note.reason).join(' '), /Contextual overrides.*source references/)
+  assert.deepEqual(result.missingAssets, ['public/icon.svg'])
+})
+
+test('imports the grouped platform inventory without treating provenance as tokens', async () => {
+  const { reviewed, errors } = await read([json('platform-design-inventory.json', {
+    schemaVersion: 2, name: 'Platform inventory',
+    primitives: { colour: { '--colour-sand-50': { value: '#fff', source: 'globals.css' },
+      '--colour-sand-950': { value: '#111', source: 'globals.css' } } },
+    semanticTokens: { modes: ['light', 'dark'], colour: { '--bg-canvas': { light: '#fff', dark: '#111', source: 'globals.css' } } },
+    foundations: { spacing: { '--space-200': { value: '16px' } }, typography: {
+      tokens: { '--font-family-body': { value: 'Inter, sans-serif' } },
+      classes: { '.body-default': [{ context: [], declarations: { 'font-family': 'var(--font-family-body)', 'font-size': '16px' } }] },
+    } },
+    provenance: { generator: 'inventory.js', referencesWithoutCssDefinition: { '--shadow-level-1': ['button.css'] } },
+  })])
+  assert.deepEqual(errors, [])
+  const review = reconcileJsonTokenFiles(reviewed)
+  assert.equal(review.skipped, 0)
+  assert.equal(review.foundations.spacing['spacing.200'], 16)
+  assert.equal(review.foundations.typography['typography.body.default'].fontFamily, 'Inter, sans-serif')
+  assert.deepEqual(review.colourModes['colour.bg.canvas'], { light: '#fff', dark: '#111' })
+  assert.match(review.notes[0].reason, /referenced without shadow values/)
+})
+
 test('imports one colour token with Light and Dark values through review and persistence', async () => {
   const { reviewed, errors } = await read([
     json('system-dark.json', { surface: colour('#121212'), space: dimension(8) }),

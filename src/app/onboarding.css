@@ -472,3 +472,7 @@
   .import-mobile-label { display: inline; margin-inline-end: 8px; color: var(--polaris-color-text-secondary); }
   .floating-navigation { inset: 20px auto auto 16px; }
 }
+.import-attributes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

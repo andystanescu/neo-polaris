@@ -10,6 +10,7 @@ import type { ElevationVersion } from './elevation.ts'
 import type { SimpleFoundationHistories } from './foundation-publication.ts'
 import type { BrandingVersion } from './branding.ts'
 import type { TokenNameConflict } from './token-name-cleanup.ts'
+import type { ImportBaseline } from './workspace-import.ts'
 
 export type WorkspaceDraft = {
   name: string
@@ -32,6 +33,9 @@ export type WorkspaceDraft = {
   brandingHistory?: readonly BrandingVersion[]
   figmaImports?: readonly FigmaReport[]
   tokenNameConflicts?: readonly TokenNameConflict[]
+  importBaseline?: ImportBaseline
+  pendingImportAssets?: readonly string[]
+  importedCssComponents?: readonly string[]
   onboardingCompleted?: true
   firstTimeSetupCompleted?: true
   firstSystemVersion?: { savedAt: string; project: Project }

@@ -1,12 +1,14 @@
 import { decodeDependencySection, EntityDependencyPanel } from './asset-dependencies-panel.tsx'
 import { entityDependencyHref, foundationEditorHref, type FoundationAssetKind } from '../domain/asset-dependencies.ts'
 import { useReactAssetDownloadMenu } from './react-asset-download.ts'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { keepSidePanelsPinned } from './workspace-side-panels.ts'
-import { readColourDraft, type SaveWorkspace } from './preview-session.ts'
+import { readBrandingDraft, readColourDraft, type SaveWorkspace } from './preview-session.ts'
+import { emptyBranding } from '../domain/branding.ts'
+import { storeLogoAsset } from './branding-assets.ts'
 import { colourDocIssues, coloursLibraryDoc, PublishedColoursDocs, publishedColourDocs, workingColourDocs } from './colours-docs.tsx'
 import type { ReactNode } from 'react'
-import { TextInput } from './form-fields.tsx'
+import { SelectInput, TextInput } from './form-fields.tsx'
 import { FloatingNavigation, PolarisIsland } from './floating-navigation.tsx'
 import { Stepper } from './stepper.tsx'
 import { UserMenu } from './user-menu.tsx'
@@ -19,7 +21,7 @@ import type { SearchEntry } from './search-index.ts'
 import { PageHeader } from './page-header.tsx'
 import { TypographyDialog } from './typography-components.tsx'
 import { savedVersionOptions, VersionPicker } from './version-picker.tsx'
-import { FirstTimeSetupPanel, setupItems } from './first-time-setup-panel.tsx'
+import { FirstTimeSetupPanel, setupItems, type SetupAction } from './first-time-setup-panel.tsx'
 import { SetupDestination } from './setup-destination.tsx'
 import { currentVersion, libraryVersion, ComponentsCatalogue, EntityCard, FoundationCards, FoundationDetails } from './catalogue.tsx'
 import { categories, categoryNames, entityAreas } from '../domain/catalogue.ts'
@@ -49,9 +51,12 @@ import type { NavigatorProfile } from './user-menu.tsx'
 import { ImportAreaRow } from './import-rows.tsx'
 import { ImportProgress } from './import-progress.tsx'
 import { getDefaultJobs, getImportJobs, getReviewAreas, mapStarterColours } from './onboarding-import.ts'
+import { addCssComponents, cssComponentVersion, cssImportSelection } from '../domain/css-component-import.ts'
+import { emptyFoundationGroups } from '../domain/json-foundations.ts'
 import type { ImportJob } from './onboarding-import.ts'
 import { phaseOneProject } from '../fixtures/phase-one.ts'
-import { emptyWorkspaceProject, mergeImportedColourBindings, rebaseColourDraftAfterImport, reconcileJsonTokenFiles, reviewImportedColourMappings } from '../domain/workspace-import.ts'
+import { emptyWorkspaceProject, mergeImportedColourBindings, protectWorkspaceImports, recordWorkspaceImport, type ImportChoices,
+  rebaseColourDraftAfterImport, reconcileJsonTokenFiles, reviewImportedColourMappings } from '../domain/workspace-import.ts'
 import { lockedShadeTokens } from '../domain/colours.ts'
 import type { JsonImportReview, ReviewedJsonFile, ReviewedJsonImport } from '../domain/workspace-import.ts'
 import { entityDeletion, type Project, type Version } from '../domain/project.ts'
@@ -73,7 +78,7 @@ import { firstTimeSetup, type WorkspaceDraft } from '../domain/first-time-setup.
 const steps = ['Workspace', 'Start', 'Review', 'Import'].map((label, index) => ({ id: String(index + 1), label }))
 const colourTokenCount = Object.values(phaseOneProject.foundations).reduce((count, group) => count + Object.keys(group).length, 0)
 const choices = [
-  { id: 'json', label: 'Import JSON files', detail: 'Import foundation tokens from local files.', icon: layers },
+  { id: 'json', label: 'Import design files', detail: 'Import tokens, stylesheets and artwork from files or a ZIP bundle.', icon: layers },
   { id: 'defaults', label: 'Use Polaris defaults', detail: `${colourTokenCount} foundation tokens and the Phase 1 starter composition.`, icon: palette },
   { id: 'empty', label: 'Start empty', detail: 'The Polaris structure with nothing in it. You build every token yourself.', icon: plus },
 ] as const
@@ -93,6 +98,12 @@ function Action({ children, direction = 'forward', primary = true, onClick, type
   </button>
 }
 
+function selectableImportIds(review: JsonImportReview, fillGaps: boolean) {
+  return [...getReviewAreas(review.foundations, fillGaps).flatMap(area => area.items.map(item => item.id)),
+    ...(review.cssComponents ?? []).map(item => cssImportSelection(item.id)),
+    ...Object.keys(review.logos ?? {}).map(slot => 'branding:' + slot)]
+}
+
 export function Onboarding({ navigator, onComplete, onSignOut, onClearWorkspace, startEmpty = false, jsonImportWorkspace, initialImport, onReturnToImport }: {
   navigator: NavigatorProfile; onComplete: SaveWorkspace; onSignOut: () => void
   onClearWorkspace?: () => boolean; startEmpty?: boolean
@@ -106,13 +117,18 @@ export function Onboarding({ navigator, onComplete, onSignOut, onClearWorkspace,
   const [start, setStart] = useState<StartChoice>(importingJson ? 'json' : startEmpty ? 'empty' : 'defaults')
   const [files, setFiles] = useState<ReviewedJsonFile[]>(initialImport?.files ?? [])
   const [reading, setReading] = useState(false)
-  const [imported, setImported] = useState<JsonImportReview | undefined>(initialImport?.result)
-  const [included, setIncluded] = useState(() => new Set(initialImport
-    ? getReviewAreas(initialImport.result.foundations, false).flatMap(area => area.items.map(item => item.id))
-    : []))
+  const [duplicateChoices, setDuplicateChoices] = useState<ImportChoices>({})
+  const publishedFoundations = useMemo(() => jsonImportWorkspace
+    ? publishedFoundationState(jsonImportWorkspace).project.foundations : emptyFoundationGroups(), [jsonImportWorkspace])
+  const [imported, setImported] = useState<JsonImportReview | undefined>(() => initialImport && jsonImportWorkspace
+    ? protectWorkspaceImports(initialImport.result, jsonImportWorkspace, readBrandingDraft(jsonImportWorkspace), {}, publishedFoundations)
+    : initialImport?.result)
+  const [included, setIncluded] = useState(() => new Set(imported ? selectableImportIds(imported, false) : []))
   const [fillGaps, setFillGaps] = useState(!importingJson)
   const [jobs, setJobs] = useState<ImportJob[]>([])
   const [project, setProject] = useState<Project>()
+  const [finishing, setFinishing] = useState(false)
+  const [importError, setImportError] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
   const nameField = useRef<HTMLInputElement>(null)
   const reviewAreas = imported ? getReviewAreas(imported.foundations, fillGaps, imported.colourModes) : []
@@ -120,7 +136,7 @@ export function Onboarding({ navigator, onComplete, onSignOut, onClearWorkspace,
   const unmappedAliases = step === 3 && imported ? reviewImportedColourMappings(imported, included, jsonImportWorkspace?.semanticColourBindings,
     existingColours, { ...existingColours, ...Object.fromEntries(reviewAreas.find(area => area.id === 'colours')?.items
       .filter(item => included.has(item.id)).map(item => [item.token, item.value]) ?? []) }).unmapped : []
-  const sourceLabel = files.length === 1 ? files[0]?.file.name : `${files.length} JSON files`
+  const sourceLabel = files.length === 1 ? files[0]?.file.name : `${files.length} source files`
   const importCount = included.size
   const activeSteps = importingJson
     ? steps.slice(2)
@@ -153,10 +169,33 @@ export function Onboarding({ navigator, onComplete, onSignOut, onClearWorkspace,
 
   function reviewFiles() {
     const result = reconcileJsonTokenFiles(files)
+    setDuplicateChoices({})
     setImported(result)
     setFillGaps(true)
-    setIncluded(new Set(getReviewAreas(result.foundations, true).flatMap(area => area.items.map(item => item.id))))
+    setIncluded(new Set(selectableImportIds(result, true)))
     setStep(3)
+  }
+
+  function chooseDuplicate(id: string, choice: string) {
+    if (!imported) return
+    const next = { ...duplicateChoices, [id]: choice }
+    const foundations = jsonImportWorkspace?.project.foundations
+    const reconciled = reconcileJsonTokenFiles(files, foundations?.colours, jsonImportWorkspace?.colourLocks, foundations, next)
+    let review = reconciled
+    if (jsonImportWorkspace) {
+      const branding = readBrandingDraft(jsonImportWorkspace)
+      review = protectWorkspaceImports(reconciled, jsonImportWorkspace, branding, next, publishedFoundations)
+      const stale = review.decisions?.filter(decision => decision.id !== id && decision.current && next[decision.id] &&
+        imported.decisions?.find(previous => previous.id === decision.id)?.options[0]?.detail !== decision.options[0]?.detail)
+      if (stale?.length) {
+        for (const decision of stale) delete next[decision.id]
+        review = protectWorkspaceImports(reconciled, jsonImportWorkspace, branding, next, publishedFoundations)
+      }
+    }
+    const previousIds = new Set(selectableImportIds(imported, fillGaps))
+    setIncluded(new Set(selectableImportIds(review, fillGaps).filter(item => included.has(item) || !previousIds.has(item))))
+    setDuplicateChoices(next)
+    setImported(review)
   }
 
   function returnToFile() {
@@ -164,17 +203,69 @@ export function Onboarding({ navigator, onComplete, onSignOut, onClearWorkspace,
     else setStep(2)
   }
 
+  async function finishImport() {
+    if (!project || finishing) return
+    setFinishing(true)
+    setImportError('')
+    try {
+      const result = start === 'json' ? imported : undefined
+      let workspace: WorkspaceDraft = { ...jsonImportWorkspace, name, madeBy, project: result?.cssComponents?.length
+        ? addCssComponents(project, result.cssComponents, included, publishedFoundations) : project }
+      if (result) workspace = { ...workspace,
+        semanticColourBindings: mergeImportedColourBindings(result, included, jsonImportWorkspace?.semanticColourBindings,
+          jsonImportWorkspace?.project.foundations.colours, project.foundations.colours),
+        ...(jsonImportWorkspace ? { colourLocks: lockedShadeTokens(
+          jsonImportWorkspace.project.foundations.colours, jsonImportWorkspace.colourLocks,
+        ) } : {}),
+      }
+      const starterColourIds = reviewAreas.find(area => area.id === 'colours' && area.source === 'Polaris defaults')?.items
+        .filter(item => included.has(item.id)).map(item => item.id)
+      if (start === 'defaults') workspace = mapStarterColours(workspace)
+      else if (starterColourIds?.length) workspace = mapStarterColours(workspace, new Set(starterColourIds))
+      let brandingDraft = jsonImportWorkspace && readBrandingDraft(jsonImportWorkspace)
+      let failedLogos = 0
+      let importedLogos = 0
+      let branding = workspace.brandingHistory?.[0]?.branding ?? emptyBranding
+      for (const slot of ['full', 'dark', 'small'] as const) {
+        const artwork = result?.logos?.[slot]
+        if (!artwork || !included.has('branding:' + slot)) continue
+        try {
+          const asset = await storeLogoAsset(artwork.file, new AbortController().signal)
+          const apply = (target: typeof branding) => slot === 'small' ? { ...target, small: asset }
+            : { ...target, artwork: { ...target.artwork, [slot === 'full' ? 'light' : 'dark']: asset } }
+          branding = apply(branding)
+          if (brandingDraft) brandingDraft = apply(brandingDraft)
+          importedLogos++
+        } catch { failedLogos++ }
+      }
+      if (importedLogos) workspace = { ...workspace, brandingHistory: [
+        { savedAt: new Date().toISOString(), branding }, ...workspace.brandingHistory ?? [],
+      ] }
+      if (failedLogos && failedLogos === importCount) {
+        setImportError('The selected artwork could not be stored. Check the files or browser storage and try again.')
+        return
+      }
+      if (result) workspace = recordWorkspaceImport(workspace, result, included)
+      const draft = jsonImportWorkspace && rebaseColourDraftAfterImport(jsonImportWorkspace, workspace, readColourDraft(jsonImportWorkspace))
+      if (!onComplete(workspace, failedLogos ? `Ready items imported. ${failedLogos} logo file(s) could not be stored.`
+        : result ? 'Design files imported' : 'Workspace created', draft, undefined,
+      result ? { requirePersistence: true, importDrafts: brandingDraft ? { branding: brandingDraft } : {} } : undefined)) {
+        setImportError('The workspace could not be saved. Your current import selections are still available.')
+      }
+    } finally { setFinishing(false) }
+  }
+
   const title = step === 1 ? 'Define your workspace' : step === 2 ? 'How do you want to start?'
     : step === 3 ? 'Review what Polaris found' : project ? 'Polaris is ready' : 'Importing into Polaris'
   const description = step === 1 ? 'A workspace holds one design system: its tokens, components, patterns and versions. Give it a name to get started.'
     : step === 2 ? 'Pick a starting point for Polaris. Everything can be changed afterwards, and nothing is shared until you publish v1.0.'
     : step === 3 ? `Read from ${sourceLabel}. Choose which items to import.`
-    : start === 'defaults' ? 'Set up a draft with the Polaris Phase 1 defaults.' : `${importCount} selected tokens from ${sourceLabel}.`
+    : start === 'defaults' ? 'Set up a draft with the Polaris Phase 1 defaults.' : `${importCount} selected items from ${sourceLabel}.`
 
   return <div className="onboarding">
     <header className="onboarding-header">
       <PolarisIsland />
-      <Stepper steps={activeSteps} current={String(step)} label={importingJson ? 'JSON import progress' : 'Onboarding progress'} />
+      <Stepper steps={activeSteps} current={String(step)} label={importingJson ? 'Design import progress' : 'Onboarding progress'} />
       <UserMenu navigator={navigator} onboarding={!importingJson} onSignOut={onSignOut} onClearWorkspace={onClearWorkspace}
         hasUnsavedChanges={importingJson ? files.length > 0 : Boolean(name || madeBy || files.length || start !== (startEmpty ? 'empty' : 'defaults'))} />
     </header>
@@ -219,7 +310,7 @@ export function Onboarding({ navigator, onComplete, onSignOut, onClearWorkspace,
           </label>)}
         </fieldset>
         {start === 'json' && <section className="onboarding-panel" aria-labelledby="onboarding-tokens-file">
-          <h2 id="onboarding-tokens-file">Tokens files</h2>
+          <h2 id="onboarding-tokens-file">Design files</h2>
           <JsonFileUpload files={files} onChange={setFiles} onReadingChange={setReading} />
         </section>}
         <div className="onboarding-actions">
@@ -239,13 +330,29 @@ export function Onboarding({ navigator, onComplete, onSignOut, onClearWorkspace,
             {files.map(({ file, mode }, index) => <small key={index}>{file.name} · {mode === 'shared' ? 'Both modes' : mode === 'light' ? 'Light' : 'Dark'}</small>)}</div>
           <button className="onboarding-button" type="button" onClick={returnToFile}>Edit files</button>
         </section>
-        <div className="onboarding-badges"><span className="onboarding-badge" role="status">{importCount} selected</span>
-          {!!imported.skipped && <span className="onboarding-badge" data-warning="true">{imported.skipped} unsupported · skipped</span>}
+        <div className="onboarding-badges"><span className="onboarding-badge" role="status">{importCount} ready to import</span>
+          {!!imported.skipped && <span className="onboarding-badge" data-warning="true">{imported.skipped} need review</span>}
         </div>
-        {imported.conflicts.length > 0 && <section className="onboarding-panel">
-          <h2>Conflicting values</h2>
-          <p>These names match more than one value or workspace token. Review the matching entries before importing them.</p>
-          <ul>{imported.conflicts.map(({ token, files }) => <li key={token}>{token} · {files.join(', ')}</li>)}</ul>
+        {(Boolean(imported.decisions?.length) || imported.conflicts.length > 0) && <section className="onboarding-panel">
+          <h2>Duplicate names</h2>
+          {imported.decisions?.map(decision => <div key={decision.id}>
+            <SelectInput label={decision.name} value={duplicateChoices[decision.id] ?? ''} onChange={event =>
+              chooseDuplicate(decision.id, event.currentTarget.value)}>
+              <option value="">{decision.keep}</option>
+              {decision.options.map((option, index) => <option key={index} value={String(index)}>
+                {option.label}{decision.options.length > 1 ? ' · Option ' + (index + 1) : ''}
+              </option>)}
+            </SelectInput>
+            <details><summary>Compare attributes</summary><dl>
+              {decision.current && <><dt>Workspace</dt><dd className="import-attributes">{decision.current}</dd></>}
+              {decision.options.map((option, index) => <Fragment key={index}>
+                <dt>{option.label}{decision.options.length > 1 ? ' · Option ' + (index + 1) : ''}</dt>
+                <dd className="import-attributes">{option.detail}</dd>
+              </Fragment>)}
+            </dl></details>
+          </div>)}
+          {imported.conflicts.length > 0 && <ul>{imported.conflicts.map(({ token, files }, index) =>
+            <li key={index}>{token} · {files.join(', ')}</li>)}</ul>}
         </section>}
         <section className="onboarding-panel import-review">
           <table className="onboarding-table" role="table">
@@ -260,23 +367,66 @@ export function Onboarding({ navigator, onComplete, onSignOut, onClearWorkspace,
                 setIncluded(next)
               }} /></tbody>)}
             {imported.skipped > 0 && <tbody role="rowgroup"><ImportAreaRow
-              area={{ id: 'unsupported', label: 'Unsupported', items: [], source: 'JSON',
-                unsupported: imported.skipped, detail: 'See the unmapped tokens below.' }}
+              area={{ id: 'unsupported', label: 'Needs review', items: [], source: 'Import',
+                unsupported: imported.skipped, detail: 'See the unmapped source items below.' }}
               selected={[]} onChange={() => {}} /></tbody>}
           </table>
         </section>
+        {!!imported.cssComponents?.length && <section className="onboarding-panel">
+          <h2>Components from CSS</h2>
+          <p>Polaris creates an editable component for each supported class. Review the generated label and any unmapped styles in the component editor.</p>
+          {imported.cssComponents.map(item => {
+            const id = cssImportSelection(item.id)
+            const findings = cssComponentVersion(item, publishedFoundations).cssImport?.findings ?? []
+            return <div key={id}>
+              <label className="import-fill"><input type="checkbox" checked={included.has(id)} onChange={event => {
+                const next = new Set(included)
+                if (event.currentTarget.checked) next.add(id)
+                else next.delete(id)
+                setIncluded(next)
+              }} />{item.name} · {item.source}</label>
+              {!!findings.length && <details><summary>{findings.length} CSS declarations to review</summary>
+                <ul>{findings.map((finding, index) => <li key={index}><code>{finding.selector} · {finding.declaration}</code> · {finding.reason}</li>)}</ul>
+              </details>}
+            </div>
+          })}
+        </section>}
+        {!!Object.keys(imported.logos ?? {}).length && <section className="onboarding-panel">
+          <h2>Brand artwork</h2>
+          {Object.entries(imported.logos ?? {}).map(([slot, item]) => item && <label key={slot} className="import-fill">
+            <input type="checkbox" checked={included.has('branding:' + slot)} onChange={event => {
+              const next = new Set(included)
+              if (event.currentTarget.checked) next.add('branding:' + slot)
+              else next.delete('branding:' + slot)
+              setIncluded(next)
+            }} />{slot === 'full' ? 'Full logo' : slot === 'dark' ? 'Dark logo' : 'Small logo'} · {item.file.name}</label>)}
+        </section>}
+        {!!imported.kept?.length && <details className="onboarding-panel">
+          <summary>Existing workspace items kept ({imported.kept.length})</summary>
+          <p>Import keeps existing edits and mappings when they differ from the last import.</p>
+          <ul>{imported.kept.map(token => <li key={token}>{token}</li>)}</ul>
+        </details>}
+        {!!imported.missingAssets?.length && <details className="onboarding-panel">
+          <summary>Add artwork later ({imported.missingAssets.length} files)</summary>
+          <p>Import the ready items now. Add these SVGs through Import when you have them.</p>
+          <ul>{imported.missingAssets.map(path => <li key={path}>{path}</li>)}</ul>
+        </details>}
         {imported.lockedShades.length > 0 && <details className="onboarding-panel">
           <summary>Locked shades skipped ({imported.lockedShades.length})</summary>
           <p>Unlock these shades in Primitives before importing new values for them.</p>
           <ul>{imported.lockedShades.map(token => <li key={token}><code>{token}</code></li>)}</ul>
         </details>}
         {imported.unsupported.length > 0 && <details className="onboarding-panel">
-          <summary>Unmapped tokens</summary>
+          <summary>Unmapped source items</summary>
           <ul>{imported.unsupported.map(({ token, reason }, index) => <li key={index}><strong>{token}</strong> · {reason}</li>)}</ul>
+        </details>}
+        {!!imported.notes?.length && <details className="onboarding-panel">
+          <summary>Inventory notes</summary>
+          <ul>{imported.notes.map(({ token, reason }, index) => <li key={index}><strong>{token}</strong> · {reason}</li>)}</ul>
         </details>}
         {unmappedAliases.length > 0 && <details className="onboarding-panel">
           <summary>Unmapped colour aliases ({unmappedAliases.length})</summary>
-          <p>These semantic colours can be imported, but the listed modes need a matching primitive from the same Figma collection.</p>
+          <p>These semantic colours can be imported. The listed modes need a matching primitive shade.</p>
           <ul>{unmappedAliases.map(({ token, mode, reason }) => <li key={`${token}:${mode}`}>
             <strong>{token} · {mode === 'light' ? 'Light' : 'Dark'}</strong> · {reason}
           </li>)}</ul>
@@ -285,39 +435,25 @@ export function Onboarding({ navigator, onComplete, onSignOut, onClearWorkspace,
           <h2>What happens when you import</h2>
           {!importingJson && <label className="import-fill"><input type="checkbox" checked={fillGaps} onChange={event => toggleDefaults(event.currentTarget.checked)} />
             Fill gaps with Polaris defaults</label>}
-          <p>{importingJson ? 'Selected tokens are merged into your existing workspace.'
+          <p>{importingJson ? 'Selected items are merged into your existing workspace.'
             : 'Selected items are added to your draft. Polaris starter tokens can fill missing colours and dimensions.'}</p>
           {replacementCount > 0 && <p>{replacementCount === 1 ? 'One selected token replaces an existing value.'
             : `${replacementCount} selected tokens replace existing values.`} Deselect any values you want to keep.</p>}
         </section>
         <div className="onboarding-actions">
           <Action direction="back" primary={false} onClick={returnToFile}>Back</Action>
-          <Action disabled={!importCount} onClick={() => startImport(getImportJobs(reviewAreas, included, false))}>
+          <Action disabled={!importCount} onClick={() => startImport(getImportJobs(reviewAreas, included, false,
+            [...included].some(id => id.startsWith('branding:') || id.startsWith('components:'))))}>
             Import {importCount} {importCount === 1 ? 'item' : 'items'}
           </Action>
         </div>
       </>}
       {step === 4 && <>
         <ImportProgress jobs={jobs} onReady={setProject} baseProject={jsonImportWorkspace?.project ?? emptyWorkspaceProject} />
+        {importError && <p role="alert">{importError}</p>}
         <div className="onboarding-actions">
           {!project && <Action primary={false} direction="back" onClick={() => setStep(start === 'json' ? 3 : 2)}>Cancel import</Action>}
-          <Action disabled={!project} onClick={() => {
-            if (!project) return
-            const importedWorkspace = { ...jsonImportWorkspace, name, madeBy, project,
-              ...(imported && start === 'json' ? {
-                semanticColourBindings: mergeImportedColourBindings(imported, included, jsonImportWorkspace?.semanticColourBindings,
-                  jsonImportWorkspace?.project.foundations.colours, project.foundations.colours),
-                ...(jsonImportWorkspace ? { colourLocks: lockedShadeTokens(
-                  jsonImportWorkspace.project.foundations.colours, jsonImportWorkspace.colourLocks,
-                ) } : {}),
-              } : {}) }
-            const starterColourIds = reviewAreas.find(area => area.id === 'colours' && area.source === 'Polaris defaults')?.items
-              .filter(item => included.has(item.id)).map(item => item.id)
-            const next = start === 'defaults' ? mapStarterColours(importedWorkspace) : starterColourIds?.length
-              ? mapStarterColours(importedWorkspace, new Set(starterColourIds)) : importedWorkspace
-            const draft = jsonImportWorkspace && rebaseColourDraftAfterImport(jsonImportWorkspace, next, readColourDraft(jsonImportWorkspace))
-            onComplete(next, start === 'json' ? 'JSON tokens imported' : 'Workspace created', draft)
-          }}>Go to Home</Action>
+          <Action disabled={!project || finishing} onClick={() => void finishImport()}>{finishing ? 'Saving import…' : 'Go to Home'}</Action>
         </div>
       </>}
     </main>
@@ -339,8 +475,10 @@ const reviewAreas = [
 ]
 const workspaceRoutes = [...workspaceAreas, ...reviewAreas]
 
-function workspaceLocation() {
+function workspaceLocation(hasWorkspace: boolean) {
   let hash = window.location.hash.split('?')[0] ?? ''
+  const oldSetup = setupItems.find(step => step.area === 'foundations' && hash === `#foundations/setup/${step.id}`)
+  if (oldSetup) hash = hasWorkspace ? oldSetup.href : `#home/setup/workspace/${oldSetup.id}`
   const legacyFoundation = /^#foundations\/([^/]+)\/dependencies(?:\/([^/]+))?$/.exec(hash)
   if (legacyFoundation) {
     const oldTarget = decodeDependencySection(legacyFoundation[2])
@@ -391,11 +529,13 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
 }) {
   const title = useRef<HTMLHeadingElement>(null)
   const importDialog = useRef<HTMLDialogElement>(null)
-  const [location, setLocation] = useState(workspaceLocation)
+  const hasWorkspace = Boolean(workspace)
+  const [location, setLocation] = useState(() => workspaceLocation(hasWorkspace))
   const [deleteTarget, setDeleteTarget] = useState<string>()
   const [deleteFailed, setDeleteFailed] = useState(false)
   const [versionSelection, setVersionSelection] = useState<{ entityId: string; versionId: string }>()
-  const setupItem = location.item === 'setup' ? setupItems.find(step => step.area === location.area.id && step.id === location.view) : undefined
+  const setupItem = location.item === 'setup' ? setupItems.find((step): step is SetupAction =>
+    step.area !== 'foundations' && step.area === location.area.id && step.id === location.view) : undefined
   const { area, item, view, section } = workspace || setupItem ? location
     : { area: homeArea, item: undefined, view: undefined, section: undefined }
   const typographyLibrary = area.id === 'library' && item === 'typography-doc'
@@ -453,10 +593,10 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
   }, [])
   useEffect(() => {
     if (!document.activeElement?.closest('.matrix-inspector')) title.current?.focus()
-    function followHash() { setLocation(workspaceLocation()) }
+    function followHash() { setLocation(workspaceLocation(hasWorkspace)) }
     window.addEventListener('hashchange', followHash)
     return () => window.removeEventListener('hashchange', followHash)
-  }, [])
+  }, [hasWorkspace])
   useEffect(() => {
     if (!returnToImport || !importDialog.current) return
     importDialog.current.showModal()
@@ -472,7 +612,7 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
     const subpage = category === 'spacing' || category === 'sizes' || category === 'radii'
       ? `dimensions/${dimensionLabels[category].toLowerCase()}/` : category === 'elevation' ? 'elevation/levels/' : category ? category + '/' : ''
     window.location.hash = entry ? `${id}/${subpage}${encodeURIComponent(entry.id)}` : id
-    setLocation(workspaceLocation())
+    setLocation(workspaceLocation(hasWorkspace))
     if (entry && area.id === id && item === encodeURIComponent(entry.id)) {
       content.current?.querySelector<HTMLElement>(`[data-search-target="${CSS.escape(item)}"]`)?.focus()
     }
@@ -621,7 +761,8 @@ export function WorkspaceHome({ navigator, workspace, workspaceSaved, replayOnbo
           <ul>{names.map(name => <li key={name}><code>{name}</code></li>)}</ul>
         </li>)}</ul>
       </section>}
-      {setupItem ? <SetupDestination key={setupItem.id} item={setupItem} workspace={workspace} onSave={onSaveWorkspace} titleRef={title} />
+      {setupItem ? <SetupDestination key={setupItem.id} item={setupItem} workspace={workspace} onSave={onSaveWorkspace} titleRef={title}
+        afterSave={setupItem.id === 'workspace' ? setupItems.find(step => step.area === 'foundations' && step.id === section)?.href : undefined} />
         : coloursPage ? <ColoursPage workspace={workspace} view={view ?? (item !== 'colours' ? item : undefined)}
           section={section} titleRef={title} onSave={onSaveWorkspace} persistDraft={!replayOnboarding} />
         : typographyPage ? <TypographyPage workspace={workspace} view={view ?? (item !== 'typography' ? item : undefined)}

@@ -32,6 +32,7 @@ export type ComponentCellDetails = {
 export type ComponentEditorSettings = {
   type: ComponentType; variants: readonly string[]; sizes: readonly string[]; states: readonly string[]
   cells: Readonly<Record<string, CellBindings>>
+  cssInteraction?: boolean
   variantStates?: Readonly<Record<string, readonly string[]>>
   persistentActive?: Readonly<Record<string, boolean>>
   variantBehaviours?: Readonly<Record<string, ComponentBehaviours>>
@@ -86,6 +87,7 @@ export function componentStateRows(settings: ComponentEditorSettings) {
 }
 
 function stateChoices(settings: ComponentEditorSettings, variant: string) {
+  if (settings.type === 'Tag' && settings.cssInteraction) return ['Default', 'Hover', 'Focus', 'Focus visible', 'Pressed', 'Disabled']
   return componentStateChoices(settings.type, { inputFormat: settings.inputVariants?.[variant] ?? settings.inputFormat,
     behaviours: componentVariantBehaviours(settings, variant), reveal: settings.inputReveal?.[variant] !== false,
     persistent: hasPersistentActiveState(settings, variant) })
